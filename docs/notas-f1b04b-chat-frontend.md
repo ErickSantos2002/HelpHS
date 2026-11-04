@@ -128,3 +128,17 @@ ignora evento depois de substituído.
   depois de um `act` vazio. Não é regressão; os casos novos não têm o
   problema.
 - **Changelog do app** (`frontend/src/data/changelog.ts`): pede versão nova.
+
+---
+
+## 4. Conferência visual (04/11/2026)
+
+Feita no navegador contra backend e banco locais (pgserver, Redis falso).
+Viewport real: 844 px de largura. Celular: iframe de 390 px dentro da
+mesma aba — **emulado**, sem toque nem densidade de pixel de aparelho.
+
+- **D1 (corrigido, 5a205fe):** o aviso "Não foi possível atualizar a conversa
+  depois da reconexão" ficava no topo da lista rolável, invisível para quem
+  estava no fim. Agora é faixa acima da lista.
+- O desenho da recuperação por sequência no servidor está em
+  `docs/estudo-sequencia-do-chat.md` — desenho, não implementado.
