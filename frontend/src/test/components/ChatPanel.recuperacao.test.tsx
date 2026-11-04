@@ -15,6 +15,14 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+/*
+ * Vários casos desenham de 100 a 300 bolhas: 1,7 a 2,8 s isolados, e o padrão
+ * de 5 s do Vitest estourou em casos diferentes a cada rodada da suíte
+ * completa (04/11/2026) — carga da máquina, não defeito. O limite maior é do
+ * arquivo, como no ReportsPage.test.tsx, para o motivo ficar num lugar só.
+ */
+vi.setConfig({ testTimeout: 20000 });
+
 vi.mock("../../services/chatService", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../services/chatService")>();
   return {
@@ -488,7 +496,10 @@ describe("reconexão e recuperação", () => {
     await passa(1000);
     await abre();
 
-    expect(screen.getByText(/Não foi possível atualizar a conversa/)).toBeInTheDocument();
+    const aviso = screen.getByText(/Não foi possível atualizar a conversa/);
+    // FORA da lista rolável: dentro dela, ficava no topo, fora da vista de quem
+    // está no fim da conversa (conferência visual de 04/11/2026).
+    expect(screen.getByTestId("lista-do-chat").contains(aviso)).toBe(false);
     expect(naTela()).toEqual([1]);
 
     await act(async () => {

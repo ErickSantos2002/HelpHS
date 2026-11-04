@@ -771,6 +771,24 @@ function PainelDoChamado({
         </div>
       )}
 
+      {recuperacaoFalhou && (
+        // Escrito, com saída, e FORA da lista rolável: a conversa na tela pode
+        // estar incompleta, e quem lê está quase sempre no fim dela. Dentro da
+        // lista, o aviso ficava no topo, fora da vista (conferência visual de
+        // 04/11/2026).
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-center gap-2 border-b border-borda bg-surface-elevated px-4 py-2 shrink-0"
+        >
+          <p className="text-xs text-on-tint-danger">
+            Não foi possível atualizar a conversa depois da reconexão.
+          </p>
+          <Button variant="secondary" size="sm" onClick={recarrega}>
+            Tentar de novo
+          </Button>
+        </div>
+      )}
+
       {/* Message list */}
       <div
         ref={listaRef}
@@ -787,18 +805,6 @@ function PainelDoChamado({
               loading={carregandoAnteriores}
             >
               Carregar mensagens anteriores
-            </Button>
-          </div>
-        )}
-        {recuperacaoFalhou && (
-          // Escrito, e com saída: a conversa na tela pode estar incompleta, e
-          // quem lê não teria como saber.
-          <div className="flex flex-wrap items-center justify-center gap-2 pb-2">
-            <p className="text-xs text-on-tint-danger">
-              Não foi possível atualizar a conversa depois da reconexão.
-            </p>
-            <Button variant="secondary" size="sm" onClick={recarrega}>
-              Tentar de novo
             </Button>
           </div>
         )}
