@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { QuickReplyPicker } from "./QuickReplyPicker";
 import {
@@ -14,19 +14,17 @@ import { TOM_STATUS, type VarianteStatus } from "../../lib/status";
 import { dataHoraDoAnexo, type EventoDeAnexo } from "../../lib/anexoNaConversa";
 import type { Attachment } from "../../services/attachmentService";
 import {
-  WS_ACEITE_POLITICA_PENDENTE,
-  avisaAceitePoliticaPendente,
-} from "../../services/aceitePolitica";
-import {
-  buildWsUrl,
-  getChatMessages,
   improveMessage,
-  normalizaMensagem,
   suggestReply,
-  sendMessageWithLibraryFile,
   summarizeConversation,
   type ChatMessage,
 } from "../../services/chatService";
+import {
+  useConversaDoChat,
+  type EnvioPendente,
+  type EstadoDoSocket,
+  type MotivoDoEncerramento,
+} from "../../lib/useConversaDoChat";
 import {
   getLibraryFileUrl,
   getLibraryFiles,
@@ -57,6 +55,17 @@ function tamanhoLegivel(bytes: number): string {
 function AnexoDaBiblioteca({ msg }: { msg: ChatMessage }) {
   const [baixando, setBaixando] = useState(false);
 
+  // O arquivo existia e quem lê não pode mais vê-lo: o backend manda os quatro
+  // campos nulos — nem o nome vaza — e só esta marca. Sem ela, a bolha ficava
+  // sem rastro de que houve um anexo.
+  if (!msg.library_file_id && msg.library_file_unavailable) {
+    return (
+      <div className="mt-2 flex items-center gap-2 rounded-lg border border-borda bg-surface px-2.5 py-2">
+        <Icon name="paperclip" size={16} strokeWidth={2} className="shrink-0 text-conteudo-muted" />
+        <p className="text-xs italic text-conteudo-muted">Arquivo indisponível</p>
+      </div>
+    );
+  }
   if (!msg.library_file_id) return null;
   const nome = msg.library_file_name ?? "Arquivo da biblioteca";
 
@@ -272,7 +281,7 @@ function EventoAnexo({
 
 // ── WS status indicator ───────────────────────────────────────
 
-type WsStatus = "connecting" | "connected" | "disconnected";
+type WsStatus = EstadoDoSocket;
 
 /**
  * O ponto do socket, no vocabulário de variante do resto do sistema.
@@ -293,12 +302,32 @@ const VARIANTE_DO_SOCKET: Record<WsStatus, VarianteStatus> = {
   connecting: "warning",
   connected: "primary",
   disconnected: "muted",
+  encerrado: "danger",
 };
 
 const TITULO_DO_SOCKET: Record<WsStatus, string> = {
   connecting: "Conectando…",
   connected: "Conectado",
   disconnected: "Desconectado",
+  encerrado: "Encerrado",
+};
+
+/** O texto ao lado do ponto. Desconectado diz que está tentando de novo. */
+const ROTULO_DO_SOCKET: Record<WsStatus, string> = {
+  connecting: "conectando…",
+  connected: "ao vivo",
+  disconnected: "reconectando…",
+  encerrado: "desconectado",
+};
+
+/**
+ * Por que o chat parou de tentar, ESCRITO. São recusas do servidor e não
+ * quedas: a pessoa precisa saber que esperar não resolve.
+ */
+const FALA_DO_ENCERRAMENTO: Record<MotivoDoEncerramento, string> = {
+  sessao: "Sua sessão expirou. Entre de novo para continuar a conversa.",
+  chamado: "Este chamado não está disponível para você.",
+  politica: "Falta aceitar a Política de Privacidade vigente para usar o chat.",
 };
 
 function StatusDot({ status }: { status: WsStatus }) {
@@ -332,6 +361,9 @@ interface ChatPanelProps {
   onAbrirAnexo?: (anexo: Attachment) => void;
 }
 
+/** Distância do fim da lista, em px, abaixo da qual a pessoa "está no fim". */
+const FOLGA_DO_FIM = 64;
+
 /** O que a lista desenha: mensagem ou acontecimento, na ordem do tempo. */
 type ItemDaConversa =
   | { tipo: "mensagem"; quando: number; msg: ChatMessage }
@@ -339,7 +371,24 @@ type ItemDaConversa =
 
 const SEM_EVENTOS: EventoDeAnexo[] = [];
 
-export function ChatPanel({
+/** A identidade do item na lista — a mesma da `key` com que ele é desenhado. */
+function chaveDoItem(item: ItemDaConversa | undefined): string | null {
+  if (item === undefined) return null;
+  return item.tipo === "mensagem" ? item.msg.id : `anexo-${item.evento.id}`;
+}
+
+/**
+ * A rota do chamado não tem `key`: trocar de chamado reaproveitaria esta
+ * instância, e o rascunho, o arquivo escolhido, o resumo e o envio pendente de
+ * um chamado iriam parar no próximo — um texto escrito para o chamado A,
+ * enviado no B. A `key` aqui faz cada chamado nascer com o painel próprio, e o
+ * socket do anterior fecha no desmonte.
+ */
+export function ChatPanel(props: ChatPanelProps) {
+  return <PainelDoChamado key={props.ticketId} {...props} />;
+}
+
+function PainelDoChamado({
   ticketId,
   currentUserId,
   currentUserRole,
@@ -352,10 +401,39 @@ export function ChatPanel({
   const isStaff =
     currentUserRole === "admin" || currentUserRole === "technician";
 
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [wsStatus, setWsStatus] = useState<WsStatus>("connecting");
   const [input, setInput] = useState("");
-  const [sending, setSending] = useState(false);
+
+  // O rascunho só sai do campo quando o servidor confirma. Se a pessoa mexeu
+  // no texto depois (o campo destrava quando a confirmação não vem), o que ela
+  // escreveu fica.
+  function aoConfirmar(envio: EnvioPendente) {
+    setInput((atual) => (atual.trim() === envio.conteudo ? "" : atual));
+    if (envio.arquivoId) setAnexo((a) => (a?.id === envio.arquivoId ? null : a));
+    inputRef.current?.focus();
+  }
+
+  const {
+    mensagens: messages,
+    temAnteriores,
+    carregado,
+    carregandoAnteriores,
+    erroHistorico: loadError,
+    recuperacaoFalhou,
+    estadoDoSocket: wsStatus,
+    encerramento,
+    pendente,
+    carregaAnteriores,
+    enviarTexto,
+    enviarComArquivo,
+    recarrega,
+  } = useConversaDoChat({
+    ticketId,
+    currentUserId,
+    onStatusChange,
+    onConfirmado: aoConfirmar,
+  });
+  const sending = pendente?.estado === "enviando";
+  const semSocket = wsStatus === "disconnected" || wsStatus === "encerrado";
 
   // ── Anexo da biblioteca ─────────────────────────────────────
   //
@@ -369,7 +447,6 @@ export function ChatPanel({
   const [buscaArquivo, setBuscaArquivo] = useState("");
   const [arquivos, setArquivos] = useState<LibraryFile[]>([]);
   const [carregandoArquivos, setCarregandoArquivos] = useState(false);
-  const [loadError, setLoadError] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [improving, setImproving] = useState(false);
   const [summarizing, setSummarizing] = useState(false);
@@ -379,15 +456,7 @@ export function ChatPanel({
   const [activeReply, setActiveReply] = useState(0);
   const [pickerDismissed, setPickerDismissed] = useState(false);
 
-  const wsRef = useRef<WebSocket | null>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Auto-scroll to bottom when new messages arrive
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, eventosDeAnexo]);
 
   // Ordena por data e, no empate, mantém a ordem de chegada — `sort` é estável.
   const itens: ItemDaConversa[] = [
@@ -403,6 +472,75 @@ export function ChatPanel({
     })),
   ].sort((a, b) => a.quando - b.quando);
 
+  // ── Rolagem ─────────────────────────────────────────────────
+  //
+  // Antes, toda mudança na lista rolava até o fim — inclusive a foto renovada
+  // de uma mensagem antiga, e inclusive enquanto a pessoa lia lá em cima.
+  // Agora:
+  //
+  //   • chegou item no FIM e a pessoa estava no fim (ou é a primeira carga,
+  //     ou a mensagem é dela): desce junto;
+  //   • chegou item no fim e ela estava lendo acima: não mexe, e avisa;
+  //   • entraram mensagens ANTIGAS no topo: mantém na tela o que ela via. Sem
+  //     isso, o conteúdo empurrado para baixo tirava a leitura do lugar.
+  const listaRef = useRef<HTMLDivElement>(null);
+  const noFimRef = useRef(true);
+  const restauraRef = useRef<{ altura: number; topo: number } | null>(null);
+  const extremosRef = useRef<{ primeiro: string | null; ultimo: string | null }>({
+    primeiro: null,
+    ultimo: null,
+  });
+  const [novasAbaixo, setNovasAbaixo] = useState(false);
+
+  const primeiroItem = chaveDoItem(itens[0]);
+  const ultimo = itens[itens.length - 1];
+  const ultimoItem = chaveDoItem(ultimo);
+  const ultimoEhMeu = ultimo?.tipo === "mensagem" && ultimo.msg.sender_id === currentUserId;
+
+  useLayoutEffect(() => {
+    const el = listaRef.current;
+    const antes = extremosRef.current;
+    extremosRef.current = { primeiro: primeiroItem, ultimo: ultimoItem };
+    if (!el) return;
+
+    const restaura = restauraRef.current;
+    if (restaura && primeiroItem !== antes.primeiro) {
+      restauraRef.current = null;
+      el.scrollTop = el.scrollHeight - restaura.altura + restaura.topo;
+      return;
+    }
+    if (ultimoItem === antes.ultimo) return;
+    if (noFimRef.current || antes.ultimo === null || ultimoEhMeu) {
+      el.scrollTop = el.scrollHeight;
+      noFimRef.current = true;
+      setNovasAbaixo(false);
+    } else {
+      setNovasAbaixo(true);
+    }
+  }, [primeiroItem, ultimoItem, ultimoEhMeu]);
+
+  function aoRolar() {
+    const el = listaRef.current;
+    if (!el) return;
+    noFimRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= FOLGA_DO_FIM;
+    if (noFimRef.current) setNovasAbaixo(false);
+  }
+
+  function irParaOFim() {
+    const el = listaRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    noFimRef.current = true;
+    setNovasAbaixo(false);
+  }
+
+  async function carregarAnteriores() {
+    const el = listaRef.current;
+    // A medida é tirada ANTES de a página entrar: depois, a altura já é outra.
+    restauraRef.current = el ? { altura: el.scrollHeight, topo: el.scrollTop } : null;
+    const entrou = await carregaAnteriores();
+    if (!entrou) restauraRef.current = null;
+  }
+
   // Auto-resize textarea as content grows (max ~8 lines)
   useEffect(() => {
     const el = inputRef.current;
@@ -410,17 +548,6 @@ export function ChatPanel({
     el.style.height = "auto";
     el.style.height = Math.min(el.scrollHeight, 200) + "px";
   }, [input]);
-
-  // Load initial history via REST
-  useEffect(() => {
-    // A rota não tem `key`: trocar de chamado reaproveita esta instância, e o
-    // arquivo escolhido num chamado iria parar no próximo.
-    setAnexo(null);
-    setSeletorAberto(false);
-    getChatMessages(ticketId, { limit: 100 })
-      .then((res) => setMessages(res.items))
-      .catch(() => setLoadError(true));
-  }, [ticketId]);
 
   // Respostas rápidas — só a equipe usa o menu "/"
   useEffect(() => {
@@ -454,94 +581,6 @@ export function ChatPanel({
     inputRef.current?.focus();
   }
 
-  // WebSocket lifecycle
-  const connect = useCallback(() => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) return;
-
-    setWsStatus("connecting");
-    const ws = new WebSocket(buildWsUrl(ticketId));
-    wsRef.current = ws;
-
-    ws.onopen = () => setWsStatus("connected");
-
-    ws.onmessage = (event) => {
-      try {
-        const payload = JSON.parse(event.data as string) as {
-          type: string;
-          detail?: string;
-          data?: ChatMessage & { status?: string };
-        };
-        if (payload.type === "error" && payload.detail) {
-          toast.error(payload.detail);
-          return;
-        }
-        if (payload.type === "status_update" && payload.data?.status) {
-          onStatusChange?.(payload.data.status);
-        }
-        if (payload.type === "message" && payload.data) {
-          // O frame passa pela MESMA normalização do histórico: sem ela, a foto
-          // de uma mensagem nova quebraria com a API em outro domínio e só
-          // apareceria depois de recarregar.
-          const recebida = normalizaMensagem(payload.data);
-          setMessages((prev) => {
-            // Deduplicate by id
-            if (prev.some((m) => m.id === recebida.id)) return prev;
-            return [...prev, recebida];
-          });
-        }
-      } catch {
-        // ignore malformed frames
-      }
-    };
-
-    ws.onclose = (ev) => {
-      setWsStatus("disconnected");
-      // Falta aceitar a Política vigente: reconectar só repetiria o 4428 a
-      // cada 3 s, sem fim. O mesmo aviso do 428 leva à tela de aceite.
-      if (ev.code === WS_ACEITE_POLITICA_PENDENTE) {
-        avisaAceitePoliticaPendente();
-        return;
-      }
-      // Auto-reconnect unless deliberately closed (code 1000) or auth error
-      if (ev.code !== 1000 && ev.code !== 4001 && ev.code !== 4003) {
-        reconnectTimer.current = setTimeout(connect, 3000);
-      }
-    };
-
-    ws.onerror = () => {
-      setWsStatus("disconnected");
-    };
-    // `onStatusChange` fica FORA das deps de propósito, e não por esquecimento.
-    //
-    // O pai (TicketDetailPage) passa uma arrow inline, então a prop ganha
-    // identidade nova a cada render dele. Se ela entrar aqui, `connect` muda de
-    // identidade junto, o efeito abaixo reexecuta, o cleanup fecha o socket e
-    // ele reconecta: tempestade de reconexão no chat a cada tecla digitada na
-    // página do chamado.
-    //
-    // A closure velha é inofensiva porque o único uso da prop é chamar
-    // `setTicket` com atualização funcional: o setter do `useState` tem
-    // identidade estável por garantia do React, e o updater recebe `prev`
-    // fresco. Não há dado velho a capturar.
-    //
-    // ⚠️ Esta isenção vale enquanto essa condição valer. Se algum dia o
-    // `onStatusChange` do pai passar a LER uma variável do render (props,
-    // estado, contexto) em vez de só chamar um setter estável, a closure velha
-    // passa a mentir e o certo aí é o padrão de ref para o callback mais
-    // recente — não incluir a dep. `ChatPanel.test.tsx` prende as duas metades:
-    // que o socket é construído uma vez só, e que a mudança de status ainda
-    // chega ao pai depois de vários re-renders.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ticketId]);
-
-  useEffect(() => {
-    connect();
-    return () => {
-      if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
-      wsRef.current?.close(1000);
-    };
-  }, [connect]);
-
   // Busca ao abrir e a cada digitação. Sem debounce próprio: a lista é curta e
   // o `limit` de 20 é o teto do backend por página.
   useEffect(() => {
@@ -571,28 +610,23 @@ export function ChatPanel({
    * resto do payload — um `library_file_id` mandado por lá sumiria em
    * silêncio, e a mensagem chegaria sem o anexo sem ninguém ver erro.
    *
-   * Não reinsere a mensagem na lista: o próprio `POST` transmite pelo
-   * WebSocket, então ela volta pelo mesmo caminho das outras.
+   * Os dois saem com `client_message_id`, e o campo só esvazia quando o
+   * servidor confirma (`aoConfirmar`): antes o texto sumia no clique, e uma
+   * queda no meio levava a mensagem sem deixar rastro de que ela não foi.
    */
   async function send() {
     const content = input.trim();
     if (!content || wsStatus !== "connected" || sending) return;
-    setSending(true);
+    if (!anexo) {
+      enviarTexto(content);
+      return;
+    }
     try {
-      if (anexo) {
-        await sendMessageWithLibraryFile(ticketId, content, anexo.id);
-        setAnexo(null);
-      } else {
-        wsRef.current?.send(JSON.stringify({ content }));
-      }
-      setInput("");
-      inputRef.current?.focus();
+      await enviarComArquivo(content, anexo.id);
     } catch (err) {
       // O 422 do item interno traz a razão escrita, e ela é para o técnico
       // ler: é ele quem precisa entender por que aquele arquivo não pode ir.
       toast.error(getApiError(err, "Não foi possível enviar a mensagem."));
-    } finally {
-      setSending(false);
     }
   }
 
@@ -697,11 +731,7 @@ export function ChatPanel({
           <div className="flex items-center gap-1.5">
             <StatusDot status={wsStatus} />
             <span className="text-xs text-conteudo-muted">
-              {wsStatus === "connected"
-                ? "ao vivo"
-                : wsStatus === "connecting"
-                  ? "conectando…"
-                  : "desconectado"}
+              {ROTULO_DO_SOCKET[wsStatus]}
             </span>
           </div>
         </div>
@@ -742,7 +772,36 @@ export function ChatPanel({
       )}
 
       {/* Message list */}
-      <div className="h-[320px] overflow-y-auto lg:h-auto lg:flex-1 lg:overflow-y-auto px-4 py-3 space-y-0">
+      <div
+        ref={listaRef}
+        onScroll={aoRolar}
+        data-testid="lista-do-chat"
+        className="relative h-[320px] overflow-y-auto lg:h-auto lg:flex-1 lg:overflow-y-auto px-4 py-3 space-y-0"
+      >
+        {temAnteriores && (
+          <div className="flex justify-center pb-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={carregarAnteriores}
+              loading={carregandoAnteriores}
+            >
+              Carregar mensagens anteriores
+            </Button>
+          </div>
+        )}
+        {recuperacaoFalhou && (
+          // Escrito, e com saída: a conversa na tela pode estar incompleta, e
+          // quem lê não teria como saber.
+          <div className="flex flex-wrap items-center justify-center gap-2 pb-2">
+            <p className="text-xs text-on-tint-danger">
+              Não foi possível atualizar a conversa depois da reconexão.
+            </p>
+            <Button variant="secondary" size="sm" onClick={recarrega}>
+              Tentar de novo
+            </Button>
+          </div>
+        )}
         {loadError && (
           // `text-on-tint-danger` e não `text-danger`: o degrau cheio da rampa
           // como cor de TEXTO dá 3,76:1 sobre a superfície. O par da tinta dá
@@ -751,7 +810,7 @@ export function ChatPanel({
             Não foi possível carregar o histórico.
           </p>
         )}
-        {!loadError && itens.length === 0 && (
+        {!loadError && carregado && itens.length === 0 && (
           <p className="text-xs text-conteudo-muted text-center py-8">
             Nenhuma mensagem ainda. Seja o primeiro a escrever.
           </p>
@@ -771,7 +830,13 @@ export function ChatPanel({
             />
           ),
         )}
-        <div ref={bottomRef} />
+        {novasAbaixo && (
+          <div className="sticky bottom-0 flex justify-center pt-2">
+            <Button variant="secondary" size="sm" onClick={irParaOFim}>
+              Novas mensagens
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Input */}
@@ -795,7 +860,7 @@ export function ChatPanel({
                   size="sm"
                   onClick={handleSuggest}
                   loading={suggesting}
-                  disabled={wsStatus === "disconnected"}
+                  disabled={semSocket}
                   icon={<Icon name="lightbulb" size={14} strokeWidth={2} />}
                 >
                   {suggesting ? "Gerando…" : "Sugerir resposta (IA)"}
@@ -806,7 +871,7 @@ export function ChatPanel({
                   size="sm"
                   onClick={handleImprove}
                   loading={improving}
-                  disabled={!input.trim() || wsStatus === "disconnected"}
+                  disabled={!input.trim() || semSocket}
                   icon={<Icon name="edit" size={14} strokeWidth={2} />}
                   title="Melhorar gramática e clareza do texto digitado"
                 >
@@ -860,7 +925,10 @@ export function ChatPanel({
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                disabled={wsStatus === "disconnected"}
+                disabled={semSocket}
+                // Travado, e não vazio, enquanto espera a confirmação: o texto
+                // é o rascunho até o servidor dizer que gravou.
+                readOnly={sending}
               />
               {/* Era `bg-primary` com `text-white`: 3,83:1 nos DOIS temas,
                   porque o degrau 500 é absoluto e não inverte. O `Button`
@@ -879,7 +947,7 @@ export function ChatPanel({
                   aria-label="Anexar arquivo da biblioteca"
                   title="Anexar arquivo da biblioteca"
                   onClick={() => setSeletorAberto(true)}
-                  disabled={wsStatus === "disconnected"}
+                  disabled={semSocket}
                   icon={<Icon name="paperclip" size={16} strokeWidth={2} />}
                 />
               )}
@@ -888,14 +956,26 @@ export function ChatPanel({
                 className="shrink-0"
                 aria-label="Enviar mensagem"
                 onClick={send}
+                loading={sending}
                 disabled={!input.trim() || sending || wsStatus !== "connected"}
                 icon={<Icon name="send" size={16} strokeWidth={2} />}
               />
             </div>
-            <p className="text-xs text-conteudo-muted mt-1 pl-1">
-              Enter para enviar · Shift+Enter para nova linha
-              {anexo && " · o anexo vai junto da mensagem, que não pode ir vazia"}
-            </p>
+            {encerramento ? (
+              <p className="text-xs text-on-tint-danger mt-1 pl-1">
+                {FALA_DO_ENCERRAMENTO[encerramento]}
+              </p>
+            ) : pendente?.estado === "nao_confirmado" ? (
+              <p className="text-xs text-on-tint-warning mt-1 pl-1">
+                Envio não confirmado. A mensagem continua no campo — enviar de novo não a
+                duplica.
+              </p>
+            ) : (
+              <p className="text-xs text-conteudo-muted mt-1 pl-1">
+                Enter para enviar · Shift+Enter para nova linha
+                {anexo && " · o anexo vai junto da mensagem, que não pode ir vazia"}
+              </p>
+            )}
           </>
         )}
       </div>

@@ -638,7 +638,13 @@ describe("seletor da biblioteca", () => {
     });
 
     await waitFor(() =>
-      expect(sendMessageWithLibraryFile).toHaveBeenCalledWith("t-1", "Segue o manual.", "lib-7"),
+      expect(sendMessageWithLibraryFile).toHaveBeenCalledWith(
+        "t-1",
+        "Segue o manual.",
+        "lib-7",
+        // A chave de envio (D4): é ela que torna o reenvio seguro.
+        expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
+      ),
     );
     expect(ws.enviados).toHaveLength(0);
   });

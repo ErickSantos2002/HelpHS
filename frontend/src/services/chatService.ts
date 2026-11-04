@@ -32,6 +32,11 @@ export interface ChatMessage {
   library_file_name: string | null;
   library_file_mime: string | null;
   library_file_size: number | null;
+  // Havia um arquivo, e quem lê não pode vê-lo (item que voltou a ser interno,
+  // visto pelo cliente): os quatro campos acima vêm nulos e a bolha diz só que
+  // o arquivo está indisponível. Opcional porque backend anterior ao #105 não
+  // o manda.
+  library_file_unavailable?: boolean;
 
   // ── Foto de quem falou (Fase 3B) ───────────────────────────────
   //
@@ -40,6 +45,14 @@ export interface ChatMessage {
   // regra do backend não deixa mostrar. Opcional porque o frame do WebSocket
   // de um backend anterior não o traz.
   sender_avatar_url?: string | null;
+
+  // ── Chave do envio (F1-B-04a, D4) ──────────────────────────────
+  //
+  // O eco da chave com que a mensagem foi enviada. É por ela que quem enviou
+  // reconhece a própria mensagem — no `ack`, no frame da sala ou no histórico
+  // relido depois de uma queda — e apaga o rascunho. Nula para mensagem
+  // enviada sem chave.
+  client_message_id?: string | null;
 }
 
 /**
@@ -54,19 +67,33 @@ export function normalizaMensagem(msg: ChatMessage): ChatMessage {
 }
 
 export interface ChatMessageListResponse {
+  /** Sempre em ordem cronológica, `(created_at, id)`, nos dois modos. */
   items: ChatMessage[];
   total: number;
   limit: number;
   offset: number;
+  /** Há mensagens mais ANTIGAS que a primeira de `items`. */
+  has_more?: boolean;
+  /** Cursor para a página anterior; nulo sem página anterior e no modo `offset`. */
+  next_before?: string | null;
 }
 
+/**
+ * Histórico da conversa.
+ *
+ * Sem `offset`, o modo por cursor do backend (F1-B-04a): sem `before`, as
+ * `limit` mensagens MAIS RECENTES; com `before`, as imediatamente anteriores
+ * ao cursor. Com `offset`, o contrato legado — do começo da conversa. O
+ * backend recusa os dois juntos com 422.
+ */
 export async function getChatMessages(
   ticketId: string,
-  params: { limit?: number; offset?: number } = {}
+  params: { limit?: number; offset?: number; before?: string } = {}
 ): Promise<ChatMessageListResponse> {
   const p = new URLSearchParams();
   if (params.limit !== undefined) p.set("limit", String(params.limit));
   if (params.offset !== undefined) p.set("offset", String(params.offset));
+  if (params.before !== undefined) p.set("before", params.before);
   const { data } = await api.get<ChatMessageListResponse>(`/tickets/${ticketId}/messages?${p}`);
   return { ...data, items: data.items.map(normalizaMensagem) };
 }
@@ -90,15 +117,22 @@ export async function getChatMessages(
  *
  * ⚠️ `content` é obrigatório no schema (`min_length=1`). Não existe mensagem só
  * com arquivo, e quem chamar daqui com texto vazio recebe 422 de validação.
+ *
+ * `clientMessageId` é a chave de idempotência (D4): repetir o pedido com a
+ * mesma chave e o mesmo conteúdo devolve a mensagem já gravada (200) em vez de
+ * gravar outra; a mesma chave com outro conteúdo é 409. Ausente, o corpo não a
+ * leva — o contrato de antes.
  */
 export async function sendMessageWithLibraryFile(
   ticketId: string,
   content: string,
   libraryFileId: string,
+  clientMessageId?: string,
 ): Promise<ChatMessage> {
   const { data } = await api.post<ChatMessage>(`/tickets/${ticketId}/messages`, {
     content,
     library_file_id: libraryFileId,
+    ...(clientMessageId !== undefined && { client_message_id: clientMessageId }),
   });
   return normalizaMensagem(data);
 }

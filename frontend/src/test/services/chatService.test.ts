@@ -112,6 +112,19 @@ describe("getChatMessages", () => {
     expect(mockGet).toHaveBeenCalledWith("/tickets/t1/messages?limit=0&offset=0");
   });
 
+  it("manda o cursor em `before`, escapado, e devolve has_more e next_before", async () => {
+    // O cursor é base64url, mas a tela não deve confiar no formato dele.
+    mockGet.mockResolvedValue({
+      data: { ...pagina, has_more: true, next_before: "prox" },
+    });
+
+    const r = await getChatMessages("t1", { limit: 100, before: "a+b/c=" });
+
+    expect(mockGet).toHaveBeenCalledWith("/tickets/t1/messages?limit=100&before=a%2Bb%2Fc%3D");
+    expect(r.has_more).toBe(true);
+    expect(r.next_before).toBe("prox");
+  });
+
   it("usa o id recebido para montar o caminho", async () => {
     mockGet.mockResolvedValue({ data: pagina });
 
@@ -302,6 +315,18 @@ describe("sendMessageWithLibraryFile", () => {
     expect(mockPost).toHaveBeenCalledWith("/tickets/t1/messages", {
       content: "Segue o manual.",
       library_file_id: "lib-7",
+    });
+  });
+
+  it("leva a chave de envio no corpo quando ela vem (D4)", async () => {
+    mockPost.mockResolvedValue({ data: mensagem });
+
+    await sendMessageWithLibraryFile("t1", "Segue.", "lib-7", "chave-1");
+
+    expect(mockPost).toHaveBeenCalledWith("/tickets/t1/messages", {
+      content: "Segue.",
+      library_file_id: "lib-7",
+      client_message_id: "chave-1",
     });
   });
 
