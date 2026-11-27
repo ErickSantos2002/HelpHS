@@ -1,4 +1,4 @@
-export const APP_VERSION = "v1.23.1";
+export const APP_VERSION = "v1.23.2";
 
 export type EntryType = "novidade" | "corrigido" | "melhoria";
 
@@ -14,6 +14,16 @@ export interface ChangelogVersion {
 }
 
 export const CHANGELOG: ChangelogVersion[] = [
+  {
+    version: "v1.23.2",
+    date: "27/11/2026",
+    entries: [
+      {
+        type: "corrigido",
+        text: "Corrigido problema que impedia abrir chamados na categoria \"Outro\". A opção foi retirada do formulário: quando nenhuma categoria se encaixar, use \"Geral\". Se algum dado do chamado não puder ser aceito, o formulário agora indica qual campo revisar e mantém o que já foi preenchido.",
+      },
+    ],
+  },
   {
     version: "v1.23.1",
     date: "24/11/2026",

@@ -14,6 +14,28 @@ Trabalho que ainda **não** entrou numa versão do produto. Confira: se um
 item aqui já está em produção, ou ele foi para a versão errada, ou falta
 publicar uma versão nova.
 
+### Categoria "Outro" e erro ao abrir chamado (INC-01, v1.23.2, PREPARADA em 27/11/2026, NÃO publicada)
+
+Hotfix só de frontend, preparado como v1.23.2 sobre a v1.23.1 (PR #122 na
+main, TaskHS #2734). **Sem migration**, sem variável nova, sem mudança de
+contrato, de permissão nem de backend.
+
+- **O defeito:** o PR #28 tirou `other` do enum `TicketCategory` em
+  18/09/2026, e a API passou a responder 422 a ele. O front continuou
+  oferecendo "Outro", e o `catch {}` vazio de `TicketFormPage.submitForm`
+  trocava o 422 por "Erro ao salvar o chamado. Tente novamente.", mesmo com a
+  tentativa repetida falhando igual.
+- **A correção:** "Outro" sai de `lib/categoria.ts`, e o `TicketFilters`
+  deriva a lista dela. O 422 de campo volta ao formulário com o campo marcado
+  e os dados preservados. Qualquer outro erro mostra só o motivo seguro da
+  API: `pareceInterno` barra traceback, SQL, quadro de pilha, HTML, URL de
+  conexão e IP. O `apiError.ts` vem da main (F1-B-02, blob `211438a`), só
+  esse arquivo e o teste dele.
+- **Prevenção:** `backend/tests/test_categoria_contrato_front.py` compara a
+  lista do front com o enum no CI.
+- **O que NÃO faz:** não mexe no backend implantado. Os filtros
+  `?category=` inválidos seguem dando 500 até a frente C (PR próprio) subir.
+
 ### Edição de chamado preserva os equipamentos (TICKET-EDIT-01, v1.23.1, 24/11/2026)
 
 Hotfix só de frontend, publicado como v1.23.1 sobre a v1.23.0 (PR #120 na
