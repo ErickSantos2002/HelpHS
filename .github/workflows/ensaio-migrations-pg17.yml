@@ -121,11 +121,16 @@ jobs:
           done
           docker exec "$PG" pg_isready -U ensaio
           mkdir -p "$RUNNER_TEMP/evid"
+          # `-d postgres`: sem ele o psql procura um banco com o nome do usuário,
+          # que não existe. Fora do `echo`, para a falha da consulta parar o passo.
+          servidor=$(docker exec "$PG" psql -U ensaio -d postgres -Atc 'SHOW server_version')
+          pgvector=$(docker exec "$PG" psql -U ensaio -d postgres -Atc "SELECT default_version FROM pg_available_extensions WHERE name='vector'")
+          [ -n "$servidor" ] && [ -n "$pgvector" ] || { echo "::error::não foi possível ler a versão do servidor ou do pgvector"; exit 1; }
           {
             echo "imagem: $IMAGEM"
             echo "digest: $(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGEM")"
-            echo "servidor: $(docker exec "$PG" psql -U ensaio -Atc 'SHOW server_version')"
-            echo "pgvector disponível: $(docker exec "$PG" psql -U ensaio -Atc "SELECT default_version FROM pg_available_extensions WHERE name='vector'")"
+            echo "servidor: $servidor"
+            echo "pgvector disponível: $pgvector"
             echo "sha ensaiado: $SHA"
             echo "revision base: $BASE_REV"
           } | tee "$RUNNER_TEMP/evid/ambiente.txt"
