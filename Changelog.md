@@ -14,11 +14,18 @@ Trabalho que ainda **não** entrou numa versão do produto. Confira: se um
 item aqui já está em produção, ou ele foi para a versão errada, ou falta
 publicar uma versão nova.
 
-### Categoria "Outro" e erro ao abrir chamado (INC-01, v1.23.2, PREPARADA em 27/11/2026, publicação prevista para 30/11/2026, NÃO publicada)
+### Categoria "Outro" e erro ao abrir chamado (INC-01, v1.23.2, PREPARADA em 27/11/2026, publicação PREVISTA para 01/12/2026, data provisória, NÃO publicada)
 
-Hotfix só de frontend, preparado como v1.23.2 sobre a v1.23.1 (PR #122 na
-main, TaskHS #2734). **Sem migration**, sem variável nova, sem mudança de
-contrato, de permissão nem de backend.
+Hotfix só de frontend, preparado como v1.23.2 sobre a v1.23.1 a partir dos 3
+commits do PR #122 (TaskHS #2734). Na main, a correção entrou em 30/11/2026
+pelo commit `9f707223da40e324d5fcd97cabb007658346fe26`, squash local do #122
+(fluxo Git local). Os 12 arquivos são idênticos aos desta release. O #122 foi
+fechado administrativamente, sem merge pelo GitHub. **Sem migration**, sem
+variável nova, sem mudança de contrato, de permissão nem de backend.
+
+A data do changelog do app (`frontend/src/data/changelog.ts`) é a data em
+que a release foi fechada. Se a publicação cair em outro dia, a data real fica
+registrada aqui quando a versão sair.
 
 - **O defeito:** o PR #28 tirou `other` do enum `TicketCategory` em
   18/09/2026, e a API passou a responder 422 a ele. O front continuou
@@ -31,6 +38,15 @@ contrato, de permissão nem de backend.
   API: `pareceInterno` barra traceback, SQL, quadro de pilha, HTML, URL de
   conexão e IP. O `apiError.ts` vem da main (F1-B-02, blob `211438a`), só
   esse arquivo e o teste dele.
+- **Mensagens de erro em outras telas:** o `apiError.ts` da main passa a ler
+  o `message` do 422 que o backend manda. Antes, todo 422 de validação virava
+  "Alguns campos não foram preenchidos corretamente." em Login, Cadastro,
+  Recuperar e Redefinir senha, Confirmar e-mail, Usuários, Produtos, Perfil,
+  Biblioteca e nos avisos (`toastApiError`). Agora a tela mostra o motivo, e
+  traceback em `detail` não aparece mais. A API publicada desde 30/11/2026
+  (`94e2037`, medida) já devolve essas mensagens em português e sem o prefixo
+  "Value error, ". Esses dois efeitos só aconteciam com a API anterior
+  (`0450129`), no e-mail inválido e em telefone/CNPJ.
 - **Prevenção:** `backend/tests/test_categoria_contrato_front.py` compara a
   lista do front com o enum no CI.
 - **O que NÃO faz:** não mexe no backend implantado. Os filtros

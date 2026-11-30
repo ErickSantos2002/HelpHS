@@ -22,6 +22,10 @@ export const CHANGELOG: ChangelogVersion[] = [
         type: "corrigido",
         text: "Corrigido problema que impedia abrir chamados na categoria \"Outro\". A opção foi retirada do formulário: quando nenhuma categoria se encaixar, use \"Geral\". Se algum dado do chamado não puder ser aceito, o formulário agora indica qual campo revisar e mantém o que já foi preenchido.",
       },
+      {
+        type: "melhoria",
+        text: "Mensagens de erro de formulário mais claras: quando um dado não é aceito, a tela passa a dizer o motivo, em vez de um aviso genérico.",
+      },
     ],
   },
   {
