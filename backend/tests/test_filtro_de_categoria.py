@@ -162,6 +162,6 @@ def test_openapi_mantem_o_tipo_e_lista_os_valores(rota) -> None:
     ]
     assert param["required"] is False
     assert param["schema"]["anyOf"] == [{"type": "string"}, {"type": "null"}]
-    for categoria in TicketCategory:
+    for categoria in list(TicketCategory):
         assert categoria.value in param["description"]
     assert "other" not in param["description"]
