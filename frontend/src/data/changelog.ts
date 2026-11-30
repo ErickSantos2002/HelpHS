@@ -16,7 +16,7 @@ export interface ChangelogVersion {
 export const CHANGELOG: ChangelogVersion[] = [
   {
     version: "v1.23.2",
-    date: "27/11/2026",
+    date: "30/11/2026",
     entries: [
       {
         type: "corrigido",

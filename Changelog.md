@@ -14,7 +14,7 @@ Trabalho que ainda **não** entrou numa versão do produto. Confira: se um
 item aqui já está em produção, ou ele foi para a versão errada, ou falta
 publicar uma versão nova.
 
-### Categoria "Outro" e erro ao abrir chamado (INC-01, v1.23.2, PREPARADA em 27/11/2026, NÃO publicada)
+### Categoria "Outro" e erro ao abrir chamado (INC-01, v1.23.2, PREPARADA em 27/11/2026, publicação prevista para 30/11/2026, NÃO publicada)
 
 Hotfix só de frontend, preparado como v1.23.2 sobre a v1.23.1 (PR #122 na
 main, TaskHS #2734). **Sem migration**, sem variável nova, sem mudança de
