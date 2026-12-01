@@ -14,7 +14,7 @@ Trabalho que ainda **não** entrou numa versão do produto. Confira: se um
 item aqui já está em produção, ou ele foi para a versão errada, ou falta
 publicar uma versão nova.
 
-### Categoria "Outro" e erro ao abrir chamado (INC-01, v1.23.2, PREPARADA em 27/11/2026, publicação PREVISTA para 01/12/2026, data provisória, NÃO publicada)
+### Categoria "Outro" e erro ao abrir chamado (INC-01, v1.23.2, PUBLICADA em 30/11/2026 às 16:38:45 -03)
 
 Hotfix só de frontend, preparado como v1.23.2 sobre a v1.23.1 a partir dos 3
 commits do PR #122 (TaskHS #2734). Na main, a correção entrou em 30/11/2026
@@ -23,9 +23,29 @@ pelo commit `9f707223da40e324d5fcd97cabb007658346fe26`, squash local do #122
 fechado administrativamente, sem merge pelo GitHub. **Sem migration**, sem
 variável nova, sem mudança de contrato, de permissão nem de backend.
 
-A data do changelog do app (`frontend/src/data/changelog.ts`) é a data em
-que a release foi fechada. Se a publicação cair em outro dia, a data real fica
-registrada aqui quando a versão sair.
+**Publicação (frontend `helphs-sistema`, EasyPanel, deploy manual):**
+
+- **Quando:** 30/11/2026, build Success às 16:38:45 -03 (19:38:45 GMT), em 57
+  segundos. Foi um salvamento (Ramo `release/v1.23.1` → `release/v1.23.2`) e
+  uma implantação.
+- **O que subiu:** a v1.23.2 do commit
+  `4d9839e4892a5a1ad85b6576b0fc4e27590c675a`, que é a ponta de
+  `release/v1.23.2`. O bundle servido é `index-45ZewZjc.js`, e a URL da API
+  embutida não mudou. O commit que registra esta publicação no changelog é
+  posterior, só documental, e **não** foi implantado.
+- **Conferido depois:**
+  - "v1.23.2" no rodapé;
+  - 7 categorias, com "Geral" e sem "Outro" (`value:"other"` ausente do
+    bundle);
+  - o formulário de chamado percorrido até a revisão, **sem envio**;
+  - nenhum erro no console.
+- **Não tocado:** a API (`main` `94e2037`, banco em `n0i1j2k3l4m5`) e o
+  `helphs-embedding`, sem nenhuma implantação nova. O auto-deploy segue
+  desligado.
+- **Pendente:** a confirmação de um chamado real gravado pelo formulário novo
+  em produção. A validação visual não comprova persistência.
+- **Data do app:** o changelog do app (`frontend/src/data/changelog.ts`) traz
+  30/11/2026, que coincidiu com a data da publicação.
 
 - **O defeito:** o PR #28 tirou `other` do enum `TicketCategory` em
   18/09/2026, e a API passou a responder 422 a ele. O front continuou
