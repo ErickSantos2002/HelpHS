@@ -16,6 +16,7 @@
 import type { Attachment } from "../services/attachmentService";
 import { rotuloDePapel } from "./papel";
 import type { TicketHistory } from "../services/ticketService";
+import { dataHoraDaMensagem } from "./dataHoraDaConversa";
 
 /** O `field` que o backend grava (`app/utils/history.py`). */
 export const CAMPO_ANEXO_ADICIONADO = "attachment_added";
@@ -54,25 +55,24 @@ export function eventosDeAnexo(
 }
 
 /**
- * "Enviado por Bruno Lima (Técnico) · 09/10/2026, 14:03".
+ * "Enviado por Bruno Lima (Técnico) · 09/10/2026 às 14:03".
  *
  * Uma frase só para a aba Anexos e para o visualizador: nome e perfil vêm do
- * backend, lidos do cadastro na hora. Sem nome, não inventa autor.
+ * backend, lidos do cadastro na hora. Sem nome, não inventa autor; sem data
+ * válida, não inventa data.
  */
-export function autoriaDoAnexo(anexo: Attachment): string {
-  const quando = dataHoraDoAnexo(anexo.created_at);
-  if (!anexo.uploaded_by_name) return `Enviado em ${quando}`;
+export function autoriaDoAnexo(anexo: Attachment, fuso: string): string {
+  const quando = dataHoraDoAnexo(anexo.created_at, fuso);
+  if (!anexo.uploaded_by_name) return quando ? `Enviado em ${quando}` : "Enviado";
   const papel = anexo.uploaded_by_role ? ` (${rotuloDePapel(anexo.uploaded_by_role)})` : "";
-  return `Enviado por ${anexo.uploaded_by_name}${papel} · ${quando}`;
+  return `Enviado por ${anexo.uploaded_by_name}${papel}${quando ? ` · ${quando}` : ""}`;
 }
 
-/** Data e hora como o resto da tela escreve: "09/10/2026, 14:03". */
-export function dataHoraDoAnexo(iso: string): string {
-  return new Date(iso).toLocaleString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+/**
+ * Data e hora como a conversa escreve: "09/10/2026 às 14:03" (TaskHS #2747,
+ * D12). O mesmo formato e o mesmo fuso da bolha — o anexo é um item da mesma
+ * linha do tempo. Vazio quando a data não é válida.
+ */
+export function dataHoraDoAnexo(iso: string, fuso: string): string {
+  return dataHoraDaMensagem(iso, fuso) ?? "";
 }

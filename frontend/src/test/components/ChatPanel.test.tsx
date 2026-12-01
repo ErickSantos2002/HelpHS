@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 vi.mock("../../services/chatService", async (importOriginal) => {
   // A normalização é a DE VERDADE: é ela que o frame do WebSocket atravessa, e
@@ -42,6 +42,8 @@ import { getLibraryFileUrl, getLibraryFiles } from "../../services/libraryServic
 import type { LibraryFile } from "../../services/libraryService";
 import type { Attachment } from "../../services/attachmentService";
 import type { EventoDeAnexo } from "../../lib/anexoNaConversa";
+import { fusoDoNavegador } from "../../lib/agenda";
+import { dataHoraDaMensagem } from "../../lib/dataHoraDaConversa";
 import { listQuickReplies } from "../../services/quickReplyService";
 
 /**
@@ -1332,5 +1334,342 @@ describe("ChatPanel — o lado da bolha pelo grupo (#2746)", () => {
 
     const ev = await screen.findByText(/Anexo adicionado por Bruno Lima/);
     expect(ev.closest("[data-lado]")?.getAttribute("data-lado")).toBe("centro");
+  });
+});
+
+// ── Data e hora completas, e o dia por extenso (TaskHS #2747) ─
+
+describe("ChatPanel — data e hora completas e separadores de dia (#2747)", () => {
+  preparaOPainel();
+
+  // Dados de teste: o que o contrato mandaria em `ticket.expediente.fuso`.
+  const RECIFE = "America/Recife";
+  const TOQUIO = "Asia/Tokyo";
+
+  function eventoEm(created_at: string, id = `ev-${created_at}`): EventoDeAnexo {
+    return { id, created_at, autor: "Bruno Lima", papel: "technician", anexo: null };
+  }
+
+  async function montarNoFuso({
+    papel = "admin",
+    historico = [],
+    eventos = [],
+    fuso = RECIFE,
+  }: {
+    papel?: string;
+    historico?: ChatMessage[];
+    eventos?: EventoDeAnexo[];
+    fuso?: string | null;
+  } = {}) {
+    vi.mocked(getChatMessages).mockResolvedValue({
+      items: historico,
+    } as unknown as Awaited<ReturnType<typeof getChatMessages>>);
+    const r = render(
+      <ChatPanel
+        ticketId="t-1"
+        currentUserId="eu"
+        currentUserRole={papel}
+        eventosDeAnexo={eventos}
+        fuso={fuso}
+      />
+    );
+    await act(async () => {});
+    return { ws: socketsConstruidos[0], container: r.container };
+  }
+
+  /** Os rótulos dos separadores, na ordem da tela. */
+  function separadores(container: HTMLElement): string[] {
+    return [...container.querySelectorAll("[data-separador-dia]")].map((s) => s.textContent ?? "");
+  }
+
+  function vemDepois(a: Node, b: Node): boolean {
+    return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  }
+
+  it("cada bolha diz dia e hora, num <time> com o instante original", async () => {
+    await montarNoFuso({
+      historico: [
+        mensagem({ sender_id: "eu", content: "minha", created_at: "2026-11-30T14:34:00Z" }),
+        mensagem({ content: "do colega", created_at: "2026-11-30T14:35:00Z" }),
+        mensagem({
+          sender_id: "carla",
+          sender_role: "client",
+          content: "da cliente",
+          created_at: "2026-11-30T14:36:00Z",
+        }),
+        mensagem({
+          sender_id: null,
+          sender_role: "",
+          is_ai: true,
+          content: "da Helô",
+          created_at: "2026-11-30T14:37:00Z",
+        }),
+      ],
+    });
+
+    for (const [texto, iso] of [
+      ["30/11/2026 às 11:34", "2026-11-30T14:34:00Z"],
+      ["30/11/2026 às 11:35", "2026-11-30T14:35:00Z"],
+      ["30/11/2026 às 11:36", "2026-11-30T14:36:00Z"],
+      ["30/11/2026 às 11:37", "2026-11-30T14:37:00Z"],
+    ]) {
+      const quando = await screen.findByText(texto);
+      expect(quando.tagName).toBe("TIME");
+      expect(quando.getAttribute("datetime")).toBe(iso);
+    }
+    // O formato antigo, só a hora, não sobra em lugar nenhum.
+    expect(screen.queryByText(/^\d{2}:\d{2}$/)).not.toBeInTheDocument();
+  });
+
+  it("a mensagem de sistema também traz dia e hora", async () => {
+    await montarNoFuso({
+      historico: [
+        mensagem({
+          sender_id: null,
+          sender_role: "",
+          is_system: true,
+          content: "Chamado atribuído",
+          created_at: "2026-11-30T14:34:00Z",
+        }),
+      ],
+    });
+    const quando = await screen.findByText("30/11/2026 às 11:34");
+    const linha = quando.closest("[data-lado]");
+    expect(linha?.getAttribute("data-lado")).toBe("centro");
+    expect(linha?.textContent).toContain("Chamado atribuído");
+  });
+
+  it("o evento de anexo usa o mesmo formato e o mesmo fuso", async () => {
+    await montarNoFuso({ eventos: [eventoEm("2026-11-30T14:34:00Z")] });
+    const quando = await screen.findByText("30/11/2026 às 11:34");
+    expect(quando.closest("[data-lado]")?.textContent).toMatch(/^Anexo adicionado por Bruno Lima/);
+  });
+
+  it("o fuso do chamado manda: Tóquio escreve outro dia e outra hora", async () => {
+    const { container } = await montarNoFuso({
+      fuso: TOQUIO,
+      historico: [mensagem({ content: "noite em Tóquio", created_at: "2026-11-30T16:00:00Z" })],
+    });
+    expect(await screen.findByText("01/12/2026 às 01:00")).toBeInTheDocument();
+    expect(separadores(container)).toEqual(["1 de dezembro de 2026"]);
+  });
+
+  it("sem fuso no chamado, vale o do navegador", async () => {
+    const iso = "2026-11-30T14:34:00Z";
+    await montarNoFuso({ fuso: null, historico: [mensagem({ content: "x", created_at: iso })] });
+    const esperado = dataHoraDaMensagem(iso, fusoDoNavegador());
+    expect(await screen.findByText(esperado as string)).toBeInTheDocument();
+  });
+
+  it("conversa vazia: nenhum separador", async () => {
+    const { container } = await montarNoFuso();
+    expect(
+      await screen.findByText("Nenhuma mensagem ainda. Seja o primeiro a escrever.")
+    ).toBeInTheDocument();
+    expect(separadores(container)).toEqual([]);
+  });
+
+  it("um separador por dia, por extenso, antes do primeiro item do dia", async () => {
+    // Relógio em 1º/12 à tarde: "1 de dezembro" é HOJE e "30 de novembro" é
+    // ONTEM — o cenário em que um rótulo relativo apareceria, se existisse.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T15:00:00Z"));
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { container } = await montarNoFuso({
+      historico: [
+        mensagem({ content: "dia 30, cedo", created_at: "2026-11-30T03:00:00Z" }),
+        mensagem({ content: "dia 30, tarde", created_at: "2026-11-30T20:00:00Z" }),
+        mensagem({ content: "dia 30, 23h59", created_at: "2026-12-01T02:59:00Z" }),
+        mensagem({ content: "dia 1º", created_at: "2026-12-01T03:00:00Z" }),
+        mensagem({ content: "véspera de ano", created_at: "2026-12-31T20:00:00Z" }),
+        mensagem({ content: "ano novo", created_at: "2027-01-01T03:01:00Z" }),
+      ],
+    });
+    await screen.findByText("dia 30, cedo");
+    expect(separadores(container)).toEqual([
+      "30 de novembro de 2026",
+      "1 de dezembro de 2026",
+      "31 de dezembro de 2026",
+      "1 de janeiro de 2027",
+    ]);
+    // Nada de rótulo relativo.
+    expect(screen.queryByText(/^(Hoje|Ontem)$/)).not.toBeInTheDocument();
+
+    // O separador vem DEPOIS do último item do dia anterior e ANTES do primeiro do dia.
+    const sep = container.querySelector('[data-separador-dia="2026-12-01"]')!;
+    expect(vemDepois(screen.getByText("dia 30, 23h59"), sep)).toBe(true);
+    expect(vemDepois(sep, screen.getByText("dia 1º"))).toBe(true);
+    // O <time> do separador leva o dia civil, legível por máquina.
+    expect(sep.querySelector("time")?.getAttribute("datetime")).toBe("2026-12-01");
+  });
+
+  it("horários idênticos no mesmo dia: um separador só", async () => {
+    const { container } = await montarNoFuso({
+      historico: [
+        mensagem({ content: "um", created_at: "2026-11-30T14:00:00Z" }),
+        mensagem({ content: "dois", created_at: "2026-11-30T14:00:00Z" }),
+      ],
+    });
+    await screen.findByText("dois");
+    expect(separadores(container)).toEqual(["30 de novembro de 2026"]);
+  });
+
+  it("anexo intercalado abre o dia quando é o primeiro item dele", async () => {
+    const { container } = await montarNoFuso({
+      historico: [
+        mensagem({ content: "antes", created_at: "2026-11-30T14:00:00Z" }),
+        mensagem({ content: "depois do anexo", created_at: "2026-12-01T15:00:00Z" }),
+      ],
+      eventos: [eventoEm("2026-12-01T12:00:00Z")],
+    });
+    await screen.findByText("depois do anexo");
+    expect(separadores(container)).toEqual(["30 de novembro de 2026", "1 de dezembro de 2026"]);
+
+    const sep = container.querySelector('[data-separador-dia="2026-12-01"]')!;
+    const ev = screen.getByText(/Anexo adicionado por/);
+    expect(vemDepois(sep, ev)).toBe(true);
+    expect(vemDepois(ev, screen.getByText("depois do anexo"))).toBe(true);
+  });
+
+  it("mensagem que chega ao vivo num dia novo ganha o separador; a seguinte, não", async () => {
+    const { ws, container } = await montarNoFuso({
+      historico: [mensagem({ content: "ontem", created_at: "2026-11-30T20:00:00Z" })],
+    });
+    await screen.findByText("ontem");
+    expect(separadores(container)).toEqual(["30 de novembro de 2026"]);
+
+    await act(async () => {
+      ws.onmessage?.({
+        data: JSON.stringify({
+          type: "message",
+          data: mensagem({ content: "ao vivo, dia novo", created_at: "2026-12-01T03:01:00Z" }),
+        }),
+      });
+    });
+    expect(await screen.findByText("ao vivo, dia novo")).toBeInTheDocument();
+    expect(screen.getByText("01/12/2026 às 00:01")).toBeInTheDocument();
+    expect(separadores(container)).toEqual(["30 de novembro de 2026", "1 de dezembro de 2026"]);
+
+    await act(async () => {
+      ws.onmessage?.({
+        data: JSON.stringify({
+          type: "message",
+          data: mensagem({ content: "ao vivo, mesmo dia", created_at: "2026-12-01T10:00:00Z" }),
+        }),
+      });
+    });
+    expect(await screen.findByText("ao vivo, mesmo dia")).toBeInTheDocument();
+    expect(separadores(container)).toEqual(["30 de novembro de 2026", "1 de dezembro de 2026"]);
+  });
+
+  it('data inválida não vira "Invalid Date" nem a hora de agora', async () => {
+    const { container } = await montarNoFuso({
+      historico: [mensagem({ content: "sem data", created_at: "lixo" })],
+    });
+    const bolha = (await screen.findByText("sem data")).closest("[data-lado]")!;
+    expect(bolha.querySelector("time")).toBeNull();
+    expect(container.textContent).not.toMatch(/Invalid Date|NaN/);
+    expect(separadores(container)).toEqual([]);
+  });
+
+  it("data inválida no meio da conversa não embaralha os dias nem repete separador", async () => {
+    // `NaN` no comparador deixava "30 de novembro" duas vezes e o dia 29 depois
+    // do 30. Agora o item sem data vai para o fim, ainda visível.
+    const erros = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { container } = await montarNoFuso({
+      historico: [
+        mensagem({ id: "m1", content: "dia 30, cedo", created_at: "2026-11-30T14:00:00Z" }),
+        mensagem({ id: "m2", content: "sem data", created_at: "lixo" }),
+        mensagem({ id: "m3", content: "dia 30, noite", created_at: "2026-11-30T20:00:00Z" }),
+      ],
+      eventos: [eventoEm("2026-11-29T15:00:00Z")],
+    });
+    await screen.findByText("dia 30, noite");
+
+    expect(separadores(container)).toEqual(["29 de novembro de 2026", "30 de novembro de 2026"]);
+    const ev = screen.getByText(/Anexo adicionado por/);
+    expect(vemDepois(ev, screen.getByText("dia 30, cedo"))).toBe(true);
+    expect(vemDepois(screen.getByText("dia 30, cedo"), screen.getByText("dia 30, noite"))).toBe(
+      true
+    );
+    expect(vemDepois(screen.getByText("dia 30, noite"), screen.getByText("sem data"))).toBe(true);
+    // Chave React repetida vira aviso no console.
+    expect(erros.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+    erros.mockRestore();
+  });
+
+  it("evento de anexo sem data válida não ganha <time> nem separador", async () => {
+    const { container } = await montarNoFuso({ eventos: [eventoEm("lixo")] });
+    const linha = (await screen.findByText(/Anexo adicionado por/)).closest("[data-lado]")!;
+    expect(linha.querySelector("time")).toBeNull();
+    expect(container.textContent).not.toMatch(/Invalid Date|NaN/);
+    expect(separadores(container)).toEqual([]);
+  });
+
+  it("Helô ou sistema como primeiro item do dia abrem o separador", async () => {
+    const { container } = await montarNoFuso({
+      historico: [
+        mensagem({ id: "m1", content: "pergunta", created_at: "2026-11-30T14:00:00Z" }),
+        mensagem({
+          id: "m2",
+          sender_id: null,
+          sender_role: "",
+          is_ai: true,
+          content: "Helô de madrugada",
+          created_at: "2026-12-01T04:00:00Z",
+        }),
+        mensagem({
+          id: "m3",
+          sender_id: null,
+          sender_role: "",
+          is_system: true,
+          content: "Chamado reaberto",
+          created_at: "2026-12-02T12:00:00Z",
+        }),
+      ],
+    });
+    await screen.findByText("Chamado reaberto");
+    expect(separadores(container)).toEqual([
+      "30 de novembro de 2026",
+      "1 de dezembro de 2026",
+      "2 de dezembro de 2026",
+    ]);
+    const dia1 = container.querySelector('[data-separador-dia="2026-12-01"]')!;
+    const dia2 = container.querySelector('[data-separador-dia="2026-12-02"]')!;
+    expect(vemDepois(dia1, screen.getByText("Helô de madrugada"))).toBe(true);
+    expect(vemDepois(dia2, screen.getByText("Chamado reaberto"))).toBe(true);
+  });
+
+  it("o lado de cada bolha não muda (CHAT-01), e o separador não tem lado", async () => {
+    const { container } = await montarNoFuso({
+      papel: "client",
+      historico: [
+        mensagem({
+          sender_id: "eu",
+          sender_role: "client",
+          content: "eu",
+          created_at: "2026-11-30T14:00:00Z",
+        }),
+        mensagem({ content: "técnico", created_at: "2026-12-01T14:00:00Z" }),
+        mensagem({
+          sender_id: null,
+          sender_role: "",
+          is_ai: true,
+          content: "Helô",
+          created_at: "2026-12-01T15:00:00Z",
+        }),
+      ],
+    });
+    const lado = async (t: string) =>
+      (await screen.findByText(t)).closest("[data-lado]")?.getAttribute("data-lado");
+    expect(await lado("eu")).toBe("direita");
+    expect(await lado("técnico")).toBe("esquerda");
+    expect(await lado("Helô")).toBe("esquerda");
+    expect(screen.getByText("Assistente IA")).toBeInTheDocument();
+    for (const sep of container.querySelectorAll("[data-separador-dia]")) {
+      expect(sep.closest("[data-lado]")).toBeNull();
+    }
   });
 });
