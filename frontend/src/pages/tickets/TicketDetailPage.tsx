@@ -17,6 +17,7 @@ import {
   eventosDeAnexo,
 } from "../../lib/anexoNaConversa";
 import { rotuloDePapel } from "../../lib/papel";
+import { fusoDaConversa } from "../../lib/dataHoraDaConversa";
 import { textoDoVencimento } from "../../lib/tempoUtil";
 import { cn, plural } from "../../lib/utils";
 import { Link, useParams } from "react-router-dom";
@@ -163,10 +164,13 @@ function formataPrazoDaAtividade(quando: string): string {
 function ActivityEntry({
   entry,
   anexo,
+  fuso,
 }: {
   entry: TicketHistory;
   /** Só para `attachment_added`: o anexo do evento, ou nulo se foi excluído. */
   anexo?: Attachment | null;
+  /** O fuso da jornada do chamado, já resolvido. */
+  fuso: string;
 }) {
   const label = FIELD_LABEL[entry.field] ?? entry.field;
   const diff = Date.now() - new Date(entry.created_at).getTime();
@@ -204,6 +208,7 @@ function ActivityEntry({
   // — é o que o changelog da v1.20.0 promete para a Atividade, e o que a
   // conversa já mostrava. Os outros eventos seguem com o tempo relativo.
   const eAnexo = entry.field === CAMPO_ANEXO_ADICIONADO;
+  const quandoDoAnexo = eAnexo ? dataHoraDoAnexo(entry.created_at, fuso) : "";
   const autor = entry.user_name ?? "Sistema";
   const papel = eAnexo && entry.user_name && entry.user_role ? ` (${rotuloDePapel(entry.user_role)})` : "";
 
@@ -218,9 +223,12 @@ function ActivityEntry({
           <p className="text-sm font-medium text-conteudo">
             {isUnassign ? "Responsável removido" : label}
           </p>
-          <time dateTime={entry.created_at} className="text-[11px] text-conteudo-muted shrink-0">
-            {eAnexo ? dataHoraDoAnexo(entry.created_at) : relTime}
-          </time>
+          {/* Anexo sem data válida não ganha um <time> vazio (TaskHS #2747). */}
+          {(!eAnexo || quandoDoAnexo) && (
+            <time dateTime={entry.created_at} className="text-[11px] text-conteudo-muted shrink-0">
+              {eAnexo ? quandoDoAnexo : relTime}
+            </time>
+          )}
         </div>
 
         {/* Quem fez a ação — sem autor significa que foi o próprio sistema */}
@@ -360,11 +368,14 @@ function AttachmentItem({
   canDelete,
   onDelete,
   onAbrir,
+  fuso,
 }: {
   attachment: Attachment;
   canDelete: boolean;
   onDelete: (id: string) => void;
   onAbrir: (attachment: Attachment) => void;
+  /** O fuso da jornada do chamado, já resolvido. */
+  fuso: string;
 }) {
   async function download() {
     try {
@@ -417,7 +428,9 @@ function AttachmentItem({
             cadastro na hora — conta anonimizada aparece anonimizada. */}
         {/* Quebra linha, e não `truncate`: cortado com reticências, era a
             HORA que sumia primeiro ("15:…"), vista no navegador a 842 px. */}
-        <p className="break-words text-xs text-conteudo-muted">{autoriaDoAnexo(attachment)}</p>
+        <p className="break-words text-xs text-conteudo-muted">
+          {autoriaDoAnexo(attachment, fuso)}
+        </p>
       </div>
       {/* Visíveis no foco e no toque, e não só sob o mouse. Era
           `opacity-0 group-hover:opacity-100`: quem navega por Tab chegava a
@@ -1687,6 +1700,9 @@ export default function TicketDetailPage() {
   const transitionOptions = transitions.map((s) => ({ value: s, label: rotuloDeStatus(s) }));
   const assignedTech = ticket.assignee_name ?? (ticket.assignee_id ? "Técnico" : null);
   const slaBreach = ticket.sla_response_breach || ticket.sla_resolve_breach;
+  // O fuso da jornada do chamado, resolvido uma vez para a conversa, a aba
+  // Anexos e o visualizador: o mesmo anexo não pode ter duas horas na tela.
+  const fusoDoChamado = fusoDaConversa(ticket.expediente?.fuso);
 
   /** O aviso e o campo, iguais nos dois caminhos que resolvem o chamado. */
   const blocoJustificativa = (anunciar: boolean) => (
@@ -1887,6 +1903,7 @@ export default function TicketDetailPage() {
                     currentUserRole={user?.role}
                     eventosDeAnexo={eventosDaConversa}
                     onAbrirAnexo={setAnexoAberto}
+                    fuso={fusoDoChamado}
                     savedSummary={ticket.ai_conversation_summary}
                     locked={!!isClosed}
                     onStatusChange={(s) =>
@@ -2040,6 +2057,7 @@ export default function TicketDetailPage() {
                           key={entry.id}
                           entry={entry}
                           anexo={attachments.find((a) => a.id === entry.new_value) ?? null}
+                          fuso={fusoDoChamado}
                         />
                       ))}
                     </div>
@@ -2105,6 +2123,7 @@ export default function TicketDetailPage() {
                           canDelete={isStaff}
                           onDelete={handleDeleteAttachment}
                           onAbrir={setAnexoAberto}
+                          fuso={fusoDoChamado}
                         />
                       ))}
                     </div>
@@ -2954,7 +2973,11 @@ export default function TicketDetailPage() {
         </ModalFooter>
       </Modal>
 
-      <AttachmentPreviewModal anexo={anexoAberto} onClose={() => setAnexoAberto(null)} />
+      <AttachmentPreviewModal
+        anexo={anexoAberto}
+        onClose={() => setAnexoAberto(null)}
+        fuso={fusoDoChamado}
+      />
 
       <Modal
         open={zipAviso !== null}

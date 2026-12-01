@@ -11,7 +11,14 @@ import { Avatar, Button, Icon, Input, Modal, Spinner } from "../ui";
 import { rotuloDePapel, varianteDePapel } from "../../lib/papel";
 import { ehDoLeitor, ladoDaMensagem, type LadoNaConversa } from "../../lib/ladoNaConversa";
 import { TOM_STATUS, type VarianteStatus } from "../../lib/status";
-import { dataHoraDoAnexo, type EventoDeAnexo } from "../../lib/anexoNaConversa";
+import type { EventoDeAnexo } from "../../lib/anexoNaConversa";
+import {
+  comSeparadoresDeDia,
+  dataHoraDaMensagem,
+  fusoDaConversa,
+  instanteParaOrdenar,
+  type SeparadorDeDia,
+} from "../../lib/dataHoraDaConversa";
 import type { Attachment } from "../../services/attachmentService";
 import {
   WS_ACEITE_POLITICA_PENDENTE,
@@ -142,16 +149,19 @@ function ChatBubble({
   msg,
   isOwn,
   lado,
+  fuso,
 }: {
   msg: ChatMessage;
   isOwn: boolean;
   lado: LadoNaConversa;
+  /** O fuso da conversa, já resolvido (TaskHS #2747). */
+  fuso: string;
 }) {
   const aDireita = lado === "direita";
-  const time = new Date(msg.created_at).toLocaleTimeString("pt-BR", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  // Dia e hora, e não só a hora: numa conversa de vários dias, "14:03"
+  // sozinho não diz de quando. Sem data válida, não se escreve data nenhuma.
+  const quando = dataHoraDaMensagem(msg.created_at, fuso);
+  const time = quando && <time dateTime={msg.created_at}>{quando}</time>;
 
   if (msg.is_system) {
     return (
@@ -160,6 +170,7 @@ function ChatBubble({
             elevada é o par de 2,34:1, e este aviso é texto que se lê. */}
         <span className="text-xs text-conteudo-muted bg-surface-elevated px-3 py-1 rounded-full italic">
           {msg.content}
+          {time && <span className="not-italic"> · {time}</span>}
         </span>
       </div>
     );
@@ -273,10 +284,13 @@ function ChatBubble({
 function EventoAnexo({
   evento,
   onAbrir,
+  fuso,
 }: {
   evento: EventoDeAnexo;
   onAbrir?: (anexo: Attachment) => void;
+  fuso: string;
 }) {
+  const quando = dataHoraDaMensagem(evento.created_at, fuso);
   const quem = evento.autor
     ? ` por ${evento.autor}${evento.papel ? ` (${rotuloDePapel(evento.papel)})` : ""}`
     : "";
@@ -305,8 +319,33 @@ function EventoAnexo({
           // ele vinha da lista de anexos, e o arquivo saiu dela.
           <span className="italic">arquivo removido depois</span>
         )}
-        <span>· {dataHoraDoAnexo(evento.created_at)}</span>
+        {quando && (
+          <span>
+            · <time dateTime={evento.created_at}>{quando}</time>
+          </span>
+        )}
       </p>
+    </div>
+  );
+}
+
+// ── Separador de dia ──────────────────────────────────────────
+
+/**
+ * "30 de novembro de 2026" entre os itens de dias diferentes (TaskHS #2747).
+ *
+ * Sempre a data por extenso, sem "Hoje" ou "Ontem": o rótulo relativo
+ * envelhece com a tela aberta e muda de sentido para quem lê o print depois.
+ * As linhas são decoração; o que se lê é a data.
+ */
+function SeparadorDoDia({ separador }: { separador: SeparadorDeDia }) {
+  return (
+    <div className="flex items-center gap-3 my-3" data-separador-dia={separador.chave}>
+      <span aria-hidden="true" className="h-px flex-1 bg-borda" />
+      <time dateTime={separador.chave} className="shrink-0 text-xs font-medium text-conteudo-muted">
+        {separador.rotulo}
+      </time>
+      <span aria-hidden="true" className="h-px flex-1 bg-borda" />
     </div>
   );
 }
@@ -371,6 +410,11 @@ interface ChatPanelProps {
    */
   eventosDeAnexo?: EventoDeAnexo[];
   onAbrirAnexo?: (anexo: Attachment) => void;
+  /**
+   * O fuso da jornada do chamado (`ticket.expediente.fuso`). Sem ele, vale o
+   * de quem olha. Decide a data de cada item e onde o dia vira.
+   */
+  fuso?: string | null;
 }
 
 /** O que a lista desenha: mensagem ou acontecimento, na ordem do tempo. */
@@ -389,6 +433,7 @@ export function ChatPanel({
   onStatusChange,
   eventosDeAnexo = SEM_EVENTOS,
   onAbrirAnexo,
+  fuso,
 }: ChatPanelProps) {
   const isStaff =
     currentUserRole === "admin" || currentUserRole === "technician";
@@ -432,18 +477,28 @@ export function ChatPanel({
   }, [messages, eventosDeAnexo]);
 
   // Ordena por data e, no empate, mantém a ordem de chegada — `sort` é estável.
+  // Sem data válida, o item vai para o fim (ver `instanteParaOrdenar`).
   const itens: ItemDaConversa[] = [
     ...messages.map((msg) => ({
       tipo: "mensagem" as const,
-      quando: new Date(msg.created_at).getTime(),
+      quando: instanteParaOrdenar(msg.created_at),
       msg,
     })),
     ...eventosDeAnexo.map((evento) => ({
       tipo: "anexo" as const,
-      quando: new Date(evento.created_at).getTime(),
+      quando: instanteParaOrdenar(evento.created_at),
       evento,
     })),
   ].sort((a, b) => a.quando - b.quando);
+
+  // Um fuso só para a hora de cada item e para o dia do separador: com dois,
+  // a fala das 23h30 cairia sob o separador do dia seguinte.
+  const fusoResolvido = fusoDaConversa(fuso);
+  const linhas = comSeparadoresDeDia(
+    itens,
+    (item) => (item.tipo === "mensagem" ? item.msg.created_at : item.evento.created_at),
+    fusoResolvido
+  );
 
   // Auto-resize textarea as content grows (max ~8 lines)
   useEffect(() => {
@@ -802,19 +857,23 @@ export function ChatPanel({
             Nenhuma mensagem ainda. Seja o primeiro a escrever.
           </p>
         )}
-        {itens.map((item) =>
-          item.tipo === "mensagem" ? (
+        {linhas.map((item) =>
+          item.tipo === "dia" ? (
+            <SeparadorDoDia key={`dia-${item.chave}`} separador={item} />
+          ) : item.tipo === "mensagem" ? (
             <ChatBubble
               key={item.msg.id}
               msg={item.msg}
               isOwn={ehDoLeitor(item.msg, leitor)}
               lado={ladoDaMensagem(item.msg, leitor)}
+              fuso={fusoResolvido}
             />
           ) : (
             <EventoAnexo
               key={`anexo-${item.evento.id}`}
               evento={item.evento}
               onAbrir={onAbrirAnexo}
+              fuso={fusoResolvido}
             />
           ),
         )}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { autoriaDoAnexo } from "../../lib/anexoNaConversa";
+import { fusoDaConversa } from "../../lib/dataHoraDaConversa";
 import { toastApiError } from "../../lib/toastError";
 import {
   downloadAttachment,
@@ -46,10 +47,13 @@ function status(err: unknown): number | undefined {
 export function AttachmentPreviewModal({
   anexo,
   onClose,
+  fuso,
 }: {
   /** `null` fecha o modal. */
   anexo: Attachment | null;
   onClose: () => void;
+  /** O fuso da jornada do chamado; sem ele, o de quem olha (TaskHS #2747). */
+  fuso?: string | null;
 }) {
   const [estado, setEstado] = useState<Estado>({ fase: "carregando" });
   const [imagemFalhou, setImagemFalhou] = useState(false);
@@ -115,7 +119,7 @@ export function AttachmentPreviewModal({
   return (
     <Modal open onClose={onClose} title={nome} size="2xl">
       <p className="-mt-1 mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-conteudo-muted">
-        <span>{autoriaDoAnexo(anexo)}</span>
+        <span>{autoriaDoAnexo(anexo, fusoDaConversa(fuso))}</span>
         <span aria-hidden="true">·</span>
         <span>{tamanho}</span>
         {!anexo.virus_scanned && (
