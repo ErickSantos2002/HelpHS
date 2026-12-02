@@ -1,4 +1,4 @@
-export const APP_VERSION = "v1.23.2";
+export const APP_VERSION = "v1.23.3";
 
 export type EntryType = "novidade" | "corrigido" | "melhoria";
 
@@ -14,6 +14,16 @@ export interface ChangelogVersion {
 }
 
 export const CHANGELOG: ChangelogVersion[] = [
+  {
+    version: "v1.23.3",
+    date: "02/12/2026",
+    entries: [
+      {
+        type: "melhoria",
+        text: "Atualização de segurança: componentes internos do sistema foram atualizados para versões com correções de segurança. Nada muda no uso do sistema.",
+      },
+    ],
+  },
   {
     version: "v1.23.2",
     date: "30/11/2026",
