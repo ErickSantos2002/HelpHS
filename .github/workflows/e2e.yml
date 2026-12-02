@@ -24,7 +24,10 @@ jobs:
     # Só fica de fora quando o disparo pede `ece01`. No agendamento não há
     # `inputs`, a comparação dá verdadeiro e o job roda como sempre rodou.
     if: inputs.suite != 'ece01'
-    runs-on: ubuntu-latest
+    # Fixado, e não `ubuntu-latest`: o latest virou Ubuntu 26.04, e o
+    # Playwright 1.59.1 não instala o Chromium nele (run 46656711178). Mesma
+    # imagem do job `ece01` abaixo e da última suíte completa (10/11).
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
 
     services:
