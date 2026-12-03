@@ -1,0 +1,1056 @@
+name: Homologação da release do frontend (v1.23.3)
+
+# Laboratório, não deploy. Homologa a candidata v1.23.3 (SEC-DEP-01, TaskHS
+# #2765: só dependências de segurança do frontend) contra a v1.23.2 que está
+# em produção, em três jobs que NÃO compartilham estado. Cada um faz o próprio
+# checkout e confere sozinho as referências aprovadas:
+#
+#   gates    Node 20 (imagem fixada por digest): npm ci, scripts de instalação
+#            do esbuild e do @swc/core, ESLint, tsc, Vitest, build, npm audit
+#            e o gate de dependências da main (refs fixas).
+#   imagens  Constrói a v1.23.3 e a v1.23.2 pelo Dockerfile REAL, com as bases
+#            fixadas por digest e conferidas camada a camada; mede a deriva das
+#            tags; inspeciona a imagem e as rotas do nginx; exporta as duas
+#            imagens (`docker save`) como artefato curto, com hash e ID.
+#   smoke    Recebe as imagens pelo artefato e só as usa se o SHA-256 do tar
+#            e o ID da imagem baterem com as saídas do job `imagens`. Sobe a
+#            API de 94e2037, PostgreSQL 17 + pgvector e Redis numa rede
+#            `--internal`, roda o smoke do Playwright (contêiner fixado por
+#            digest) contra a v1.23.3, troca o front pela v1.23.2 sobre a mesma
+#            API e o mesmo banco e confere que os dados continuam lá.
+#
+# Rede: o que baixa coisa (pull, npm ci, apk, build) roda antes dos cenários e
+# fora da rede do laboratório. Nos cenários, banco, Redis, API, front e
+# navegador só existem na rede `--internal`, sem porta publicada.
+#
+# Nada aqui toca produção: não há `secrets`, não há registry de destino, não
+# há etapa de deploy, nenhuma URL de produção. Senhas e chaves JWT nascem no
+# job e são mascaradas antes do uso. Dados só sintéticos. A conta de cliente é
+# a do seed de e2e do repositório (`app.seeds_e2e`), que se recusa a rodar em
+# produção. Evidências são varridas antes do upload.
+#
+# Só roda à mão, e só com as referências aprovadas.
+on:
+  workflow_dispatch:
+    inputs:
+      sha_candidata:
+        description: "Candidata v1.23.3 (40 hex). Só o SHA aprovado é aceito."
+        required: true
+        default: "4f2c0f096d8a002ce9bf440290772acc936ad0d8"
+      sha_anterior:
+        description: "v1.23.2 de referência (40 hex). Só o SHA aprovado é aceito."
+        required: true
+        default: "de7713bcdde06c1cfcdd381d2a11f45403327bd1"
+      sha_api:
+        description: "API usada no smoke (40 hex). Só o SHA aprovado é aceito."
+        required: true
+        default: "94e2037287d13d9a6cb3d8e8f37c46399b8f9813"
+      sha_gate:
+        description: "Commit da main com o gate de dependências (40 hex). Só o SHA aprovado é aceito."
+        required: true
+        default: "0388856c7e1efaf1d81ea35dd4d38ffc578db382"
+      confirmacao:
+        description: "Digite exatamente: HOMOLOGAR v1.23.3"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: homologacao-release-frontend-v1233
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Entradas: só entram no shell por variável de ambiente, nunca por `${{ }}`
+  # dentro de `run`, e são comparadas com as constantes abaixo.
+  IN_CANDIDATA: ${{ inputs.sha_candidata }}
+  IN_ANTERIOR: ${{ inputs.sha_anterior }}
+  IN_API: ${{ inputs.sha_api }}
+  IN_GATE: ${{ inputs.sha_gate }}
+  IN_CONFIRMACAO: ${{ inputs.confirmacao }}
+
+  # Referências aprovadas (CENTRAL-R05-SEC). Mudar qualquer uma pede nova
+  # autorização: o workflow não aceita outra.
+  APROVADO_CANDIDATA: "4f2c0f096d8a002ce9bf440290772acc936ad0d8"
+  TREE_CANDIDATA: "7aec0628a5d4b363c57edf638289570f290e8f99"
+  BRANCH_CANDIDATA: "release/v1.23.3"
+  APROVADO_ANTERIOR: "de7713bcdde06c1cfcdd381d2a11f45403327bd1"
+  TREE_ANTERIOR: "498f368365de044b40cdd9c5866bbbacbf47862b"
+  BRANCH_ANTERIOR: "release/v1.23.2"
+  # API: a base PROVÁVEL da produção, inferida pela mensagem do commit no log
+  # da implantação de 30/11/2026 (o painel não mostra o SHA). Não confirmada.
+  APROVADO_API: "94e2037287d13d9a6cb3d8e8f37c46399b8f9813"
+  TREE_API: "7a3a63ce11339208f6b4f4ae4f7fc4b89558b610"
+  APROVADO_GATE: "0388856c7e1efaf1d81ea35dd4d38ffc578db382"
+  BLOB_GATE_SCRIPT: "589db296c4617cc9b7b018cbe0e98cad595573ae"
+  BLOB_GATE_BASELINE: "685c261bde0861fd957a1d935af5f8530f0b3286"
+  # O que a candidata muda em relação à v1.23.2, e nada mais.
+  ARQUIVOS_CANDIDATA: "Changelog.md,frontend/package-lock.json,frontend/package.json,frontend/src/data/changelog.ts,frontend/src/test/data/changelog.test.ts"
+
+  # Imagens por digest do índice (conferidos em 02/12/2026 no registry). As
+  # tags `node:20-alpine` e `nginx:alpine` do Dockerfile são reapontadas
+  # localmente para estes digests antes do build; a deriva da tag pública é
+  # medida e registrada.
+  IMAGEM_NODE: "node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293"
+  IMAGEM_NGINX: "nginx:alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae"
+  IMAGEM_PW: "mcr.microsoft.com/playwright:v1.59.1-noble@sha256:b0ab6f3cb99aa7803adbc14d9027ec1785fc6e433b97e134e0f8fe61683b6b53"
+  VERSAO_PW: "1.59.1"
+  IMAGEM_BANCO: "pgvector/pgvector:0.8.6-pg17@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f"
+  IMAGEM_REDIS: "redis:7.4.12@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738"
+
+  # O front do laboratório fala com a API pelo alias interno `api`. Nenhum
+  # endereço de produção entra no build.
+  VITE_API_URL_LAB: "http://api:8000/api/v1"
+
+  # Tudo o que os jobs criam leva este prefixo, e a limpeza só apaga o que o tem.
+  P: homolog-front-${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  # ════════════════════════════════════════════════════════════════════════
+  gates:
+    name: Gates (Node 20)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Preparo (entradas e funções)
+        run: |
+          set -euo pipefail
+          BASE="$RUNNER_TEMP/homolog"
+          mkdir -p "$BASE/evidencias" "$BASE/arvores" "$BASE/scripts"
+          echo "BASE=$BASE" >> "$GITHUB_ENV"
+          echo "EVID=$BASE/evidencias" >> "$GITHUB_ENV"
+
+          cat > "$BASE/lib.sh" <<'LIB'
+          set -euo pipefail
+          falha() { echo "::error::$*"; exit 1; }
+          ok() { echo "ok: $*"; echo "ok: $*" >> "$EVID/verificacoes.txt"; echo "- ✅ $*" >> "$GITHUB_STEP_SUMMARY"; }
+          confere() { [ "$2" = "$3" ] || falha "$1: esperado '$3', veio '$2'"; ok "$1 = $3"; }
+
+          valida_entradas() {
+            local nome valor aprovado
+            for nome in CANDIDATA ANTERIOR API GATE; do
+              valor="IN_$nome"; aprovado="APROVADO_$nome"
+              [[ "${!valor}" =~ ^[0-9a-f]{40}$ ]] || falha "sha_${nome,,}: precisa ter 40 hex minúsculos"
+              [ "${!valor}" = "${!aprovado}" ] || falha "sha_${nome,,}: fora da referência aprovada"
+            done
+            [ "$IN_CONFIRMACAO" = "HOMOLOGAR v1.23.3" ] || falha "confirmação ausente ou diferente de 'HOMOLOGAR v1.23.3'"
+            ok "entradas = referências aprovadas"
+          }
+
+          confere_referencias() {
+            local c
+            for c in "$APROVADO_CANDIDATA" "$APROVADO_ANTERIOR" "$APROVADO_API" "$APROVADO_GATE"; do
+              [ "$(git cat-file -t "$c" 2>/dev/null || true)" = "commit" ] || falha "commit $c ausente do clone"
+            done
+            git merge-base --is-ancestor "$APROVADO_CANDIDATA" "origin/$BRANCH_CANDIDATA" || falha "candidata fora de $BRANCH_CANDIDATA"
+            git merge-base --is-ancestor "$APROVADO_ANTERIOR" "origin/$BRANCH_ANTERIOR" || falha "anterior fora de $BRANCH_ANTERIOR"
+            git merge-base --is-ancestor "$APROVADO_API" origin/main || falha "API fora da main"
+            git merge-base --is-ancestor "$APROVADO_GATE" origin/main || falha "gate fora da main"
+            confere "base da candidata (dois commits acima)" "$(git rev-parse "$APROVADO_CANDIDATA~2")" "$APROVADO_ANTERIOR"
+            confere "tree da candidata" "$(git rev-parse "$APROVADO_CANDIDATA^{tree}")" "$TREE_CANDIDATA"
+            confere "tree da anterior" "$(git rev-parse "$APROVADO_ANTERIOR^{tree}")" "$TREE_ANTERIOR"
+            confere "tree da API" "$(git rev-parse "$APROVADO_API^{tree}")" "$TREE_API"
+            confere "arquivos da candidata" \
+              "$(git diff --no-renames --name-only "$APROVADO_ANTERIOR" "$APROVADO_CANDIDATA" | paste -sd, -)" "$ARQUIVOS_CANDIDATA"
+            {
+              echo "candidata=$APROVADO_CANDIDATA"; echo "anterior=$APROVADO_ANTERIOR"
+              echo "api=$APROVADO_API"; echo "gate=$APROVADO_GATE"
+              echo "workflow_ref=$GITHUB_WORKFLOW_REF"; echo "workflow_sha=$GITHUB_SHA"
+            } > "$EVID/commits.txt"
+          }
+
+          # arvore <nome> <sha> — checkout destacado e limpo.
+          arvore() {
+            git worktree add --detach "$BASE/arvores/$1" "$2" > /dev/null
+            confere "commit na árvore $1" "$(git -C "$BASE/arvores/$1" rev-parse HEAD)" "$2"
+            [ -z "$(git -C "$BASE/arvores/$1" status --porcelain --untracked-files=all)" ] || falha "árvore $1 não é um checkout limpo"
+          }
+
+          # varre <segredo>... — nenhum valor pode aparecer nas evidências, nem
+          # URL de banco com senha. Achou: evidências retidas, só o aviso sai.
+          varre() {
+            local segredo rc
+            AVISO="$BASE/aviso"
+            retem() {
+              echo "::error::$1 — evidências retidas; no máximo o aviso é publicado"
+              if mkdir -p "$AVISO" && printf 'Evidencias retidas: %s.\nOs logs desta execucao nao foram publicados.\n' "$1" > "$AVISO/EVIDENCIAS-RETIDAS.txt"; then
+                echo "publicar=aviso" >> "$GITHUB_OUTPUT"
+              fi
+              find "$EVID" -mindepth 1 -delete || true
+              exit 1
+            }
+            for segredo in "$@"; do
+              [ -n "$segredo" ] || retem "segredo do laboratório ausente do ambiente, conferência impossível"
+              rc=0; grep -rlF -f <(printf '%s\n' "$segredo") -- "$EVID" > /dev/null || rc=$?
+              case "$rc" in 1) ;; 0) retem "credencial do laboratório encontrada nas evidências" ;; *) retem "a busca por credenciais falhou ($rc)" ;; esac
+            done
+            rc=0; grep -rlE 'postgresql(\+asyncpg)?://[^:/@ ]+:[^@ ]+@' -- "$EVID" > /dev/null || rc=$?
+            case "$rc" in 1) ;; 0) retem "URL de banco com credencial nas evidências" ;; *) retem "a busca por URL de banco falhou ($rc)" ;; esac
+            (cd "$EVID" && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum -- > SHA256SUMS.txt)
+            echo "publicar=sim" >> "$GITHUB_OUTPUT"
+          }
+          LIB
+          bash -n "$BASE/lib.sh"
+          . "$BASE/lib.sh"
+          valida_entradas
+
+      - name: Confere as referências e monta a árvore e o gate
+        run: |
+          . "$BASE/lib.sh"
+          confere_referencias
+          arvore candidata "$APROVADO_CANDIDATA"
+          # O gate é o da main (refs fixas), não o da linha da release.
+          mkdir -p "$BASE/gate-github/scripts"
+          confere "blob do script do gate" "$(git rev-parse "$APROVADO_GATE:.github/scripts/verifica_dependencias.py")" "$BLOB_GATE_SCRIPT"
+          confere "blob do baseline do gate" "$(git rev-parse "$APROVADO_GATE:.github/dependencias-conhecidas.toml")" "$BLOB_GATE_BASELINE"
+          git cat-file blob "$BLOB_GATE_SCRIPT" > "$BASE/gate-github/scripts/verifica_dependencias.py"
+          git cat-file blob "$BLOB_GATE_BASELINE" > "$BASE/gate-github/dependencias-conhecidas.toml"
+
+          # Os scripts de cada gate, como arquivos: nada de entrada do usuário
+          # chega a eles.
+          cat > "$BASE/scripts/versoes.sh" <<'EOF'
+          set -eu
+          node -v; npm -v; cat /etc/alpine-release
+          EOF
+          cat > "$BASE/scripts/npm-ci.sh" <<'EOF'
+          set -eu
+          npm ci --no-audit --no-fund
+          EOF
+          # npm 10 (o do Node 20) roda os scripts de instalação; aqui se prova
+          # que o binário nativo de cada um está lá e funciona.
+          cat > "$BASE/scripts/scripts-instalacao.sh" <<'EOF'
+          set -eu
+          npm ls esbuild @swc/core --all || true
+          node -p "'esbuild ' + require('esbuild/package.json').version"
+          ./node_modules/.bin/esbuild --version
+          node -e "require('esbuild').transformSync('let a: number = 1', { loader: 'ts' })"
+          node -p "'@swc/core ' + require('@swc/core/package.json').version"
+          node -e "require('@swc/core').transformSync('const a = 1', {})"
+          echo "binarios nativos de esbuild e @swc/core funcionam"
+          EOF
+          printf 'set -eu\nnpm run lint\n' > "$BASE/scripts/eslint.sh"
+          printf 'set -eu\nnpx tsc -b --force\n' > "$BASE/scripts/tsc.sh"
+          printf 'set -eu\nnpm run test\n' > "$BASE/scripts/vitest.sh"
+          printf 'set -eu\nnpm run build\n' > "$BASE/scripts/build.sh"
+          printf 'set -eu\nnpm audit --json\n' > "$BASE/scripts/npm-audit.sh"
+          # Python só é necessário aqui: o gate usa tomllib (>= 3.11).
+          cat > "$BASE/scripts/gate.sh" <<'EOF'
+          set -eu
+          apk add --no-cache python3 > /dev/null
+          python3 --version
+          python3 /gate/.github/scripts/verifica_dependencias.py --lado frontend
+          EOF
+          for s in "$BASE"/scripts/*.sh; do sh -n "$s"; done
+
+      - name: Gates no contêiner Node 20
+        run: |
+          . "$BASE/lib.sh"
+          docker pull -q "$IMAGEM_NODE" > /dev/null
+          no_node() {
+            docker run --rm --network bridge \
+              -v "$BASE/arvores/candidata/frontend:/gate/frontend" \
+              -v "$BASE/gate-github:/gate/.github:ro" \
+              -v "$BASE/scripts:/scripts:ro" \
+              -w /gate/frontend -e CI=1 -e VITE_API_URL="$VITE_API_URL_LAB" \
+              "$IMAGEM_NODE" sh "/scripts/$1.sh"
+          }
+          no_node versoes > "$EVID/versoes.log" 2>&1 || falha "não consegui ler as versões do contêiner"
+          cat "$EVID/versoes.log"
+          [[ "$(sed -n 1p "$EVID/versoes.log")" =~ ^v20\. ]] || falha "o contêiner não é Node 20"
+          [[ "$(sed -n 2p "$EVID/versoes.log")" =~ ^10\. ]] || falha "o npm do contêiner não é o 10 do Node 20"
+          ok "Node $(sed -n 1p "$EVID/versoes.log"), npm $(sed -n 2p "$EVID/versoes.log")"
+          echo "imagem: $IMAGEM_NODE" >> "$EVID/versoes.log"
+
+          printf 'gate\texit\tsegundos\n' > "$EVID/resumo.tsv"
+          for g in npm-ci scripts-instalacao eslint tsc vitest build npm-audit gate; do
+            ini=$(date +%s); rc=0
+            no_node "$g" > "$EVID/$g.log" 2>&1 || rc=$?
+            printf '%s\t%s\t%s\n' "$g" "$rc" "$(( $(date +%s) - ini ))" | tee -a "$EVID/resumo.tsv"
+          done
+          # npm audit sai com 1 enquanto houver advisory no baseline; quem
+          # decide é o gate. Todos os outros precisam de exit 0.
+          reprovados=$(awk -F'\t' 'NR > 1 && $1 != "npm-audit" && $2 != "0" {print $1}' "$EVID/resumo.tsv" | paste -sd' ' -)
+          [ -z "$reprovados" ] || { for g in $reprovados; do echo "── $g"; tail -n 40 "$EVID/$g.log"; done; falha "gates reprovados: $reprovados"; }
+          ok "npm ci, scripts de instalação, ESLint, tsc, Vitest, build e gate: exit 0"
+          ok "npm audit: exit $(awk -F'\t' '$1 == "npm-audit" {print $2}' "$EVID/resumo.tsv") (informativo; o gate decide)"
+
+      - name: Coleta e confere as evidências
+        id: coleta
+        if: always()
+        run: |
+          set -uo pipefail
+          [ -d "${EVID:-}" ] || { echo "::error::pasta de evidências ausente: nada é publicado"; exit 1; }
+          . "$BASE/lib.sh"
+          set +e
+          varre
+
+      - name: Publica as evidências (só se conferidas)
+        if: always() && steps.coleta.outputs.publicar == 'sim'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: homologacao-v1233-gates-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/homolog/evidencias
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Publica o aviso de evidências retidas
+        if: always() && steps.coleta.outputs.publicar == 'aviso'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: homologacao-v1233-gates-retido-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/homolog/aviso
+          retention-days: 30
+          if-no-files-found: warn
+
+  # ════════════════════════════════════════════════════════════════════════
+  imagens:
+    name: Imagens Docker (v1.23.3 e v1.23.2)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      hash_candidata: ${{ steps.exporta.outputs.hash_candidata }}
+      hash_anterior: ${{ steps.exporta.outputs.hash_anterior }}
+      id_candidata: ${{ steps.exporta.outputs.id_candidata }}
+      id_anterior: ${{ steps.exporta.outputs.id_anterior }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Preparo (entradas e funções)
+        run: |
+          set -euo pipefail
+          BASE="$RUNNER_TEMP/homolog"
+          mkdir -p "$BASE/evidencias" "$BASE/arvores" "$BASE/imagens"
+          echo "BASE=$BASE" >> "$GITHUB_ENV"
+          echo "EVID=$BASE/evidencias" >> "$GITHUB_ENV"
+
+          cat > "$BASE/lib.sh" <<'LIB'
+          set -euo pipefail
+          falha() { echo "::error::$*"; exit 1; }
+          ok() { echo "ok: $*"; echo "ok: $*" >> "$EVID/verificacoes.txt"; echo "- ✅ $*" >> "$GITHUB_STEP_SUMMARY"; }
+          confere() { [ "$2" = "$3" ] || falha "$1: esperado '$3', veio '$2'"; ok "$1 = $3"; }
+
+          valida_entradas() {
+            local nome valor aprovado
+            for nome in CANDIDATA ANTERIOR API GATE; do
+              valor="IN_$nome"; aprovado="APROVADO_$nome"
+              [[ "${!valor}" =~ ^[0-9a-f]{40}$ ]] || falha "sha_${nome,,}: precisa ter 40 hex minúsculos"
+              [ "${!valor}" = "${!aprovado}" ] || falha "sha_${nome,,}: fora da referência aprovada"
+            done
+            [ "$IN_CONFIRMACAO" = "HOMOLOGAR v1.23.3" ] || falha "confirmação ausente ou diferente de 'HOMOLOGAR v1.23.3'"
+            ok "entradas = referências aprovadas"
+          }
+
+          confere_referencias() {
+            local c
+            for c in "$APROVADO_CANDIDATA" "$APROVADO_ANTERIOR"; do
+              [ "$(git cat-file -t "$c" 2>/dev/null || true)" = "commit" ] || falha "commit $c ausente do clone"
+            done
+            git merge-base --is-ancestor "$APROVADO_CANDIDATA" "origin/$BRANCH_CANDIDATA" || falha "candidata fora de $BRANCH_CANDIDATA"
+            git merge-base --is-ancestor "$APROVADO_ANTERIOR" "origin/$BRANCH_ANTERIOR" || falha "anterior fora de $BRANCH_ANTERIOR"
+            confere "base da candidata (dois commits acima)" "$(git rev-parse "$APROVADO_CANDIDATA~2")" "$APROVADO_ANTERIOR"
+            confere "tree da candidata" "$(git rev-parse "$APROVADO_CANDIDATA^{tree}")" "$TREE_CANDIDATA"
+            confere "tree da anterior" "$(git rev-parse "$APROVADO_ANTERIOR^{tree}")" "$TREE_ANTERIOR"
+            confere "arquivos da candidata" \
+              "$(git diff --no-renames --name-only "$APROVADO_ANTERIOR" "$APROVADO_CANDIDATA" | paste -sd, -)" "$ARQUIVOS_CANDIDATA"
+            { echo "candidata=$APROVADO_CANDIDATA"; echo "anterior=$APROVADO_ANTERIOR"
+              echo "workflow_ref=$GITHUB_WORKFLOW_REF"; echo "workflow_sha=$GITHUB_SHA"; } > "$EVID/commits.txt"
+          }
+
+          arvore() {
+            git worktree add --detach "$BASE/arvores/$1" "$2" > /dev/null
+            confere "commit na árvore $1" "$(git -C "$BASE/arvores/$1" rev-parse HEAD)" "$2"
+            [ -z "$(git -C "$BASE/arvores/$1" status --porcelain --untracked-files=all)" ] || falha "árvore $1 não é um checkout limpo"
+          }
+
+          # camadas <imagem> — diff IDs, em JSON.
+          camadas() { docker image inspect -f '{{json .RootFS.Layers}}' "$1"; }
+          # comeca_com <imagem> <base> — a imagem foi construída SOBRE a base fixada?
+          comeca_com() {
+            jq -en --argjson i "$(camadas "$1")" --argjson b "$(camadas "$2")" '$i[0:($b | length)] == $b' > /dev/null
+          }
+
+          # digest_atual <repositório> <tag> — para onde a tag pública aponta hoje.
+          digest_atual() {
+            local token
+            token=$(curl -fsS -m 20 "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$1:pull" | jq -r '.token')
+            echo "::add-mask::$token"
+            curl -fsSI -m 20 -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
+              "https://registry-1.docker.io/v2/$1/manifests/$2" | tr -d '\r' | awk -F': ' 'tolower($1) == "docker-content-digest" {print $2}'
+          }
+
+          # http <contêiner> <caminho> — status pelo wget do BusyBox, dentro do contêiner.
+          http() {
+            docker exec "$1" sh -c 'wget -S -O /dev/null "http://127.0.0.1$0" 2>&1 | grep -o "HTTP/1.1 [0-9]*" | tail -n 1 | cut -d" " -f2' "$2"
+          }
+          cabecalho() {
+            docker exec "$1" sh -c 'wget -S -O /dev/null "http://127.0.0.1$0" 2>&1' "$2" \
+              | awk -v h="$3" 'tolower($1) == tolower(h) ":" {sub(/^[^:]*: */, ""); print}' | tail -n 1
+          }
+          corpo() { docker exec "$1" sh -c 'wget -q -O - "http://127.0.0.1$0" | md5sum | cut -d" " -f1' "$2"; }
+
+          varre() {
+            local rc
+            AVISO="$BASE/aviso"
+            retem() {
+              echo "::error::$1 — evidências retidas; no máximo o aviso é publicado"
+              if mkdir -p "$AVISO" && printf 'Evidencias retidas: %s.\nOs logs desta execucao nao foram publicados.\n' "$1" > "$AVISO/EVIDENCIAS-RETIDAS.txt"; then
+                echo "publicar=aviso" >> "$GITHUB_OUTPUT"
+              fi
+              find "$EVID" -mindepth 1 -delete || true
+              exit 1
+            }
+            rc=0; grep -rlE 'postgresql(\+asyncpg)?://[^:/@ ]+:[^@ ]+@' -- "$EVID" > /dev/null || rc=$?
+            case "$rc" in 1) ;; 0) retem "URL de banco com credencial nas evidências" ;; *) retem "a busca por URL de banco falhou ($rc)" ;; esac
+            rc=0; grep -rlE 'eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}|[Bb]earer [A-Za-z0-9._-]{20,}|BEGIN [A-Z ]*PRIVATE KEY' -- "$EVID" > /dev/null || rc=$?
+            case "$rc" in 1) ;; 0) retem "token ou chave privada nas evidências" ;; *) retem "a busca por tokens falhou ($rc)" ;; esac
+            (cd "$EVID" && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum -- > SHA256SUMS.txt)
+            echo "publicar=sim" >> "$GITHUB_OUTPUT"
+          }
+          LIB
+          bash -n "$BASE/lib.sh"
+          . "$BASE/lib.sh"
+          valida_entradas
+
+      - name: Confere as referências e monta as árvores
+        run: |
+          . "$BASE/lib.sh"
+          confere_referencias
+          arvore candidata "$APROVADO_CANDIDATA"
+          arvore anterior "$APROVADO_ANTERIOR"
+          for f in frontend/Dockerfile frontend/nginx.conf frontend/.dockerignore; do
+            confere "$f igual nas duas versões" "$(git rev-parse "$APROVADO_CANDIDATA:$f")" "$(git rev-parse "$APROVADO_ANTERIOR:$f")"
+          done
+          # O contexto do build é a árvore versionada e limpa (conferida acima),
+          # e o .dockerignore tira dela todo .env*: o único VITE_ que entra no
+          # bundle é o build-arg do laboratório.
+          grep -qx '\.env\*' <<< "$(git cat-file blob "$APROVADO_CANDIDATA:frontend/.dockerignore")" \
+            || falha ".dockerignore não exclui .env*"
+          ok ".dockerignore exclui .env* do contexto do build"
+
+      - name: Bases fixadas por digest e deriva das tags
+        run: |
+          . "$BASE/lib.sh"
+          [ -z "$(docker ps -aq --filter "name=$P-")" ] || falha "já há contêiner do laboratório antes do build"
+          : > "$EVID/bases.txt"
+          for par in "node:20-alpine|library/node|20-alpine|$IMAGEM_NODE" "nginx:alpine|library/nginx|alpine|$IMAGEM_NGINX"; do
+            IFS='|' read -r tag repo rotulo fixada <<< "$par"
+            docker pull -q "$fixada" > /dev/null
+            # A tag do Dockerfile passa a apontar, NESTE runner, para o digest fixado.
+            docker tag "$(docker image inspect -f '{{.Id}}' "$fixada")" "$tag"
+            confere "tag local $tag = imagem fixada" "$(docker image inspect -f '{{.Id}}' "$tag")" "$(docker image inspect -f '{{.Id}}' "$fixada")"
+            echo "$tag repo_digests=$(docker image inspect -f '{{json .RepoDigests}}' "$tag")" >> "$EVID/bases.txt"
+            fixado=${fixada##*@}
+            atual=$(digest_atual "$repo" "$rotulo" || true)
+            echo "$tag fixado=$fixado tag-hoje=${atual:-indisponivel}" | tee -a "$EVID/bases.txt"
+            if [ -z "$atual" ]; then
+              echo "::warning::não consegui medir a deriva de $tag"
+            elif [ "$atual" != "$fixado" ]; then
+              echo "::warning::deriva: $tag hoje aponta para $atual; o laboratório usa $fixado (um build fora daqui, pela tag, usaria a de hoje)"
+              echo "- ⚠️ deriva de $tag: hoje $atual, laboratório $fixado" >> "$GITHUB_STEP_SUMMARY"
+            else
+              ok "$tag sem deriva (tag = digest fixado)"
+            fi
+          done
+
+      - name: Constrói as duas imagens pelo Dockerfile real (sem publicar)
+        run: |
+          . "$BASE/lib.sh"
+          # O build usa a rede do runner (npm). Não há banco, API nem segredo
+          # neste job; o build só recebe a árvore `frontend/` e o VITE_API_URL
+          # do laboratório.
+          for nome in candidata anterior; do
+            ctx="$BASE/arvores/$nome/frontend"
+            docker build --target builder --build-arg VITE_API_URL="$VITE_API_URL_LAB" \
+              -t "$P-builder-$nome" "$ctx" > "$EVID/build-builder-$nome.log" 2>&1 \
+              || { tail -n 40 "$EVID/build-builder-$nome.log"; falha "build do estágio builder ($nome) falhou"; }
+            docker build --build-arg VITE_API_URL="$VITE_API_URL_LAB" \
+              -t "$P-front-$nome" "$ctx" > "$EVID/build-$nome.log" 2>&1 \
+              || { tail -n 40 "$EVID/build-$nome.log"; falha "build da imagem $nome falhou"; }
+            comeca_com "$P-builder-$nome" "$IMAGEM_NODE" || falha "$nome: o estágio builder não foi construído sobre $IMAGEM_NODE"
+            ok "$nome: builder sobre o node:20-alpine fixado (camadas conferidas)"
+            comeca_com "$P-front-$nome" "$IMAGEM_NGINX" || falha "$nome: a imagem final não foi construída sobre $IMAGEM_NGINX"
+            ok "$nome: imagem final sobre o nginx:alpine fixado (camadas conferidas)"
+            # Sobre a base fixada, só as duas camadas do Dockerfile: o dist e o nginx.conf.
+            confere "$nome: camadas acima do nginx fixado" \
+              "$(jq -n --argjson i "$(camadas "$P-front-$nome")" --argjson b "$(camadas "$IMAGEM_NGINX")" '($i | length) - ($b | length)')" "2"
+            # E o que o nginx serve é, arquivo por arquivo, o dist que o builder
+            # sobre o node fixado produziu. Sem isso, a imagem falha aqui.
+            docker run --rm --network none --entrypoint sh "$P-builder-$nome" -c \
+              'cd /app/dist && find . -type f | sort | xargs sha256sum' > "$EVID/dist-$nome.sha256"
+            [ -s "$EVID/dist-$nome.sha256" ] || falha "$nome: dist do builder vazio"
+            docker run --rm -i --network none --entrypoint sh "$P-front-$nome" -c \
+              'cd /usr/share/nginx/html && sha256sum -c -s -' < "$EVID/dist-$nome.sha256" \
+              || falha "$nome: o que a imagem final serve difere do dist do builder"
+            ok "$nome: $(wc -l < "$EVID/dist-$nome.sha256") arquivos servidos = dist do builder (SHA-256)"
+            docker rmi -f "$P-builder-$nome" > /dev/null
+          done
+
+      - name: Inspeciona as imagens e as rotas do nginx
+        run: |
+          . "$BASE/lib.sh"
+          conf_git=$(git cat-file blob "$APROVADO_CANDIDATA:frontend/nginx.conf" | sha256sum | cut -d' ' -f1)
+          for par in "candidata|v1.23.3" "anterior|v1.23.2"; do
+            IFS='|' read -r nome versao <<< "$par"
+            img="$P-front-$nome"
+            docker image inspect "$img" > "$EVID/inspect-$nome.json"
+            docker history --no-trunc "$img" > "$EVID/history-$nome.txt"
+            dentro() { docker run --rm --network none --entrypoint sh "$img" -c "$1" "${@:2}"; }
+
+            confere "$nome: diretórios node_modules na imagem" "$(dentro 'find / -xdev -type d -name node_modules 2>/dev/null | wc -l')" "0"
+            confere "$nome: nginx.conf da imagem = do commit" "$(dentro 'sha256sum /etc/nginx/conf.d/default.conf | cut -d" " -f1')" "$conf_git"
+            docker run --rm --network none "$img" nginx -t > "$EVID/nginx-t-$nome.log" 2>&1 || falha "$nome: nginx -t falhou"
+            ok "$nome: nginx -t"
+            [ "$(dentro 'test -f /usr/share/nginx/html/index.html && echo sim')" = "sim" ] || falha "$nome: index.html ausente"
+            confere "$nome: arquivos .map publicados" "$(dentro 'find /usr/share/nginx/html -name "*.map" | wc -l')" "0"
+            [ "$(dentro 'grep -lF "$0" /usr/share/nginx/html/assets/*.js | wc -l' "HelpHS")" -ge 1 ] || falha "$nome: bundle sem o app"
+            [ "$(dentro 'grep -lF "$0" /usr/share/nginx/html/assets/*.js | wc -l' "$VITE_API_URL_LAB")" -ge 1 ] || falha "$nome: bundle sem o VITE_API_URL do laboratório"
+            ok "$nome: bundle aponta para a API do laboratório"
+            [ "$(dentro 'grep -lF "\"$0\"" /usr/share/nginx/html/assets/*.js | wc -l' "$versao")" -ge 1 ] || falha "$nome: bundle sem a versão $versao"
+            ok "$nome: bundle contém $versao"
+            if [ "$nome" = "anterior" ]; then
+              confere "anterior: bundle sem v1.23.3" "$(dentro 'grep -lF "v1.23.3" /usr/share/nginx/html/assets/*.js | wc -l')" "0"
+            fi
+            env_img=$(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$img")
+            if grep -q '^VITE_' <<< "$env_img"; then
+              falha "$nome: variável VITE_ no ambiente da imagem final"
+            fi
+            ok "$nome: imagem final sem variável VITE_ no ambiente"
+
+            # O que vai no tar (repositório público): só a base nginx fixada
+            # mais o dist. Nenhuma checagem imprime conteúdo, só contagens.
+            [ "$(docker image inspect -f '{{json .Config.Env}}' "$img")" = "$(docker image inspect -f '{{json .Config.Env}}' "$IMAGEM_NGINX")" ] \
+              || falha "$nome: a imagem final tem variável de ambiente que a base não tem"
+            [ "$(docker image inspect -f '{{json .Config.Labels}}' "$img")" = "$(docker image inspect -f '{{json .Config.Labels}}' "$IMAGEM_NGINX")" ] \
+              || falha "$nome: a imagem final tem label que a base não tem"
+            ok "$nome: Env e Labels da imagem final = os da base nginx"
+            n_novos=$(( $(docker history -q "$img" | wc -l) - $(docker history -q "$IMAGEM_NGINX" | wc -l) ))
+            docker history --no-trunc --format '{{.CreatedBy}}' "$img" > "$BASE/history-$nome.tmp"
+            head -n "$n_novos" "$BASE/history-$nome.tmp" > "$EVID/history-novos-$nome.txt"
+            [ "$n_novos" -ge 1 ] && ! grep -qvE '^(COPY|EXPOSE|CMD) ' "$EVID/history-novos-$nome.txt" \
+              || falha "$nome: o histórico acima da base tem instrução além de COPY, EXPOSE e CMD"
+            ok "$nome: histórico acima da base só com COPY, EXPOSE e CMD ($n_novos)"
+            dentro 'cd /usr/share/nginx/html && find . -type f' | LC_ALL=C sort > "$EVID/arquivos-$nome.txt"
+            confere "$nome: arquivos servidos fora do dist (o 50x.html da base)" \
+              "$(LC_ALL=C comm -13 <(awk '{print $2}' "$EVID/dist-$nome.sha256" | LC_ALL=C sort) "$EVID/arquivos-$nome.txt" | paste -sd' ' -)" "./50x.html"
+            confere "$nome: arquivos proibidos no que o nginx serve" \
+              "$(dentro 'find /usr/share/nginx/html /etc/nginx/conf.d \( -name ".env*" -o -name ".git" -o -name ".npmrc" -o -name "*.pem" -o -name "*.key" -o -name "*.p12" -o -name "id_rsa*" -o -name "*.map" -o -name "package*.json" \) | wc -l')" "0"
+            confere "$nome: arquivos servidos com padrão de credencial" \
+              "$(dentro 'grep -rlE "$0" /usr/share/nginx/html | wc -l' 'BEGIN [A-Z ]*PRIVATE KEY|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}|postgres(ql)?(\+asyncpg)?://[^:/@ ]+:[^@ ]+@|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{32,}')" "0"
+
+            # Rotas: contêiner sem rede nenhuma; o wget roda dentro dele.
+            c="$P-rotas-$nome"
+            docker run -d --name "$c" --network none "$img" > /dev/null
+            for i in $(seq 1 30); do [ "$(http "$c" /)" = "200" ] && break; [ "$i" = "30" ] && falha "$nome: nginx não respondeu"; sleep 1; done
+            indice=$(corpo "$c" /index.html)
+            for rota in / /login /tickets /tickets/00000000-0000-0000-0000-000000000000 /rota-inexistente-homologacao-v1233; do
+              confere "$nome: HTTP de $rota" "$(http "$c" "$rota")" "200"
+              confere "$nome: $rota devolve o index.html (fallback da SPA)" "$(corpo "$c" "$rota")" "$indice"
+            done
+            confere "$nome: HTTP de asset ausente (404 real do nginx)" "$(http "$c" /assets/nao-existe-homologacao-v1233.js)" "404"
+            confere "$nome: Cache-Control do index.html" "$(cabecalho "$c" /index.html Cache-Control)" "no-cache"
+            confere "$nome: X-Content-Type-Options" "$(cabecalho "$c" /login X-Content-Type-Options)" "nosniff"
+            confere "$nome: X-Frame-Options" "$(cabecalho "$c" /login X-Frame-Options)" "SAMEORIGIN"
+            asset=$(docker exec "$c" sh -c 'ls /usr/share/nginx/html/assets/*.js | head -n 1 | sed "s#/usr/share/nginx/html##"')
+            confere "$nome: HTTP de asset existente" "$(http "$c" "$asset")" "200"
+            # `expires 1y` também emite um Cache-Control: basta o "immutable" aparecer.
+            # Captura antes do grep -q: com pipefail, o grep saindo cedo poderia
+            # derrubar o passo por SIGPIPE do docker exec.
+            cab_asset=$(docker exec "$c" sh -c 'wget -S -O /dev/null "http://127.0.0.1$0" 2>&1' "$asset")
+            grep -qi '^ *cache-control:.*immutable' <<< "$cab_asset" || falha "$nome: asset sem Cache-Control immutable"
+            ok "$nome: asset com Cache-Control immutable"
+            docker logs "$c" > "$EVID/nginx-rotas-$nome.log" 2>&1 || true
+            docker rm -f "$c" > /dev/null
+          done
+
+      - name: Exporta as imagens (artefato curto, com hash e ID)
+        id: exporta
+        run: |
+          . "$BASE/lib.sh"
+          for nome in candidata anterior; do
+            docker save -o "$BASE/imagens/front-$nome.tar" "$P-front-$nome"
+            h=$(sha256sum "$BASE/imagens/front-$nome.tar" | cut -d' ' -f1)
+            id=$(docker image inspect -f '{{.Id}}' "$P-front-$nome")
+            echo "front-$nome.tar sha256=$h id=$id" | tee -a "$EVID/imagens.txt"
+            echo "hash_$nome=$h" >> "$GITHUB_OUTPUT"
+            echo "id_$nome=$id" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Publica as imagens para o job de smoke
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: homologacao-v1233-imagens-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/homolog/imagens
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Coleta e confere as evidências
+        id: coleta
+        if: always()
+        run: |
+          set -uo pipefail
+          [ -d "${EVID:-}" ] || { echo "::error::pasta de evidências ausente: nada é publicado"; exit 1; }
+          . "$BASE/lib.sh"
+          set +e
+          varre
+
+      - name: Publica as evidências (só se conferidas)
+        if: always() && steps.coleta.outputs.publicar == 'sim'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: homologacao-v1233-imagens-evidencias-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/homolog/evidencias
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Publica o aviso de evidências retidas
+        if: always() && steps.coleta.outputs.publicar == 'aviso'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: homologacao-v1233-imagens-retido-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/homolog/aviso
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Limpeza (só o que este job criou)
+        if: always()
+        run: |
+          set -uo pipefail
+          docker ps -aq --filter "name=$P-" | xargs -r docker rm -f -v > /dev/null 2>&1 || true
+          for nome in candidata anterior; do
+            docker rmi -f "$P-front-$nome" "$P-builder-$nome" > /dev/null 2>&1 || true
+          done
+          echo "restaram: $(docker ps -aq --filter "name=$P-" | wc -l) contêiner(es) do laboratório"
+
+  # ════════════════════════════════════════════════════════════════════════
+  smoke:
+    name: Smoke e recuperação (Playwright, PostgreSQL 17)
+    needs: [gates, imagens]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      # Saídas do job `imagens`: conferidas por regex antes de qualquer uso.
+      HASH_CANDIDATA: ${{ needs.imagens.outputs.hash_candidata }}
+      HASH_ANTERIOR: ${{ needs.imagens.outputs.hash_anterior }}
+      ID_CANDIDATA: ${{ needs.imagens.outputs.id_candidata }}
+      ID_ANTERIOR: ${{ needs.imagens.outputs.id_anterior }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Preparo (entradas, senhas e chaves efêmeras, funções)
+        run: |
+          set -euo pipefail
+          # Cliente do seed de e2e, lido do próprio seed da API aprovada
+          # (backend/app/seeds_e2e.py, que se recusa a rodar em produção). É
+          # valor público do repositório e só existe no banco descartável;
+          # mascarado mesmo assim e procurado nas evidências.
+          seed=$(git cat-file blob "$APROVADO_API:backend/app/seeds_e2e.py")
+          E2E_EMAIL=$(sed -n 's/^ *"email": "\([^"]*\)",$/\1/p' <<< "$seed")
+          E2E_SENHA=$(sed -n 's/^ *"password": "\([^"]*\)",$/\1/p' <<< "$seed")
+          [ "$(wc -l <<< "$E2E_EMAIL")" = "1" ] && [ -n "$E2E_EMAIL" ] || { echo "::error::e-mail do seed de e2e não encontrado"; exit 1; }
+          [ "$(wc -l <<< "$E2E_SENHA")" = "1" ] && [ -n "$E2E_SENHA" ] || { echo "::error::senha do seed de e2e não encontrada"; exit 1; }
+          [[ "$E2E_EMAIL" =~ ^[a-z0-9.]+@[a-z0-9.]+$ ]] || { echo "::error::e-mail do seed de e2e fora do formato"; exit 1; }
+          echo "::add-mask::$E2E_SENHA"
+          # Admin: a conta do seed de boot (`app.seeds`), com a senha efêmera
+          # gerada abaixo (SEED_ADMIN_PASSWORD). O e-mail vem do próprio seed.
+          ADMIN_EMAIL=$(git cat-file blob "$APROVADO_API:backend/app/seeds.py" | sed -n 's/^ *"email": "\([^"]*\)",$/\1/p')
+          [ "$(wc -l <<< "$ADMIN_EMAIL")" = "1" ] && [[ "$ADMIN_EMAIL" =~ ^[a-z0-9.]+@[a-z0-9.]+$ ]] \
+            || { echo "::error::e-mail do admin do seed não encontrado"; exit 1; }
+          # Técnico: não há seed de técnico; o admin o cria pela API aprovada
+          # (POST /users) depois do boot. Senha efêmera com maiúscula e dígito,
+          # como a regra do UserCreate exige.
+          TECNICO_EMAIL="tecnico.homolog@healthsafety.com"
+          TECNICO_SENHA="Hs9$(openssl rand -hex 24)"
+          echo "::add-mask::$TECNICO_SENHA"
+          BASE="$RUNNER_TEMP/homolog"
+          mkdir -p "$BASE/evidencias" "$BASE/chaves" "$BASE/arvores" "$BASE/imagens" "$BASE/pw/smoke" "$BASE/pw-saida"
+
+          PG_SENHA=$(openssl rand -hex 24)
+          ADMIN_SENHA=$(openssl rand -hex 24)
+          echo "::add-mask::$PG_SENHA"
+          echo "::add-mask::$ADMIN_SENHA"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$BASE/chaves/private.pem" 2>/dev/null
+          openssl pkey -in "$BASE/chaves/private.pem" -pubout -out "$BASE/chaves/public.pem"
+          chmod 755 "$BASE/chaves"
+          chmod 644 "$BASE/chaves/private.pem" "$BASE/chaves/public.pem"
+
+          {
+            echo "BASE=$BASE"
+            echo "EVID=$BASE/evidencias"
+            echo "REDE=$P-rede"
+            echo "PG=$P-pg"
+            echo "PG_SENHA=$PG_SENHA"
+            echo "ADMIN_SENHA=$ADMIN_SENHA"
+            echo "E2E_EMAIL=$E2E_EMAIL"
+            echo "E2E_SENHA=$E2E_SENHA"
+            echo "ADMIN_EMAIL=$ADMIN_EMAIL"
+            echo "TECNICO_EMAIL=$TECNICO_EMAIL"
+            echo "TECNICO_SENHA=$TECNICO_SENHA"
+            echo "TITULO_CHAMADO=Chamado sintetico homologacao v1.23.3 execucao $GITHUB_RUN_ID"
+            echo "MSG_CANDIDATA=Mensagem sintetica enviada pela v1.23.3 na execucao $GITHUB_RUN_ID"
+            echo "MSG_RECUPERACAO=Mensagem sintetica enviada pela v1.23.2 na execucao $GITHUB_RUN_ID"
+          } >> "$GITHUB_ENV"
+
+          cat > "$BASE/lib.sh" <<'LIB'
+          set -euo pipefail
+          falha() { echo "::error::$*"; exit 1; }
+          ok() { echo "ok: $*"; echo "ok: $*" >> "$EVID/verificacoes.txt"; echo "- ✅ $*" >> "$GITHUB_STEP_SUMMARY"; }
+          confere() { [ "$2" = "$3" ] || falha "$1: esperado '$3', veio '$2'"; ok "$1 = $3"; }
+
+          valida_entradas() {
+            local nome valor aprovado
+            for nome in CANDIDATA ANTERIOR API GATE; do
+              valor="IN_$nome"; aprovado="APROVADO_$nome"
+              [[ "${!valor}" =~ ^[0-9a-f]{40}$ ]] || falha "sha_${nome,,}: precisa ter 40 hex minúsculos"
+              [ "${!valor}" = "${!aprovado}" ] || falha "sha_${nome,,}: fora da referência aprovada"
+            done
+            [ "$IN_CONFIRMACAO" = "HOMOLOGAR v1.23.3" ] || falha "confirmação ausente ou diferente de 'HOMOLOGAR v1.23.3'"
+            [[ "$HASH_CANDIDATA" =~ ^[0-9a-f]{64}$ && "$HASH_ANTERIOR" =~ ^[0-9a-f]{64}$ ]] || falha "hash das imagens ausente ou inválido"
+            [[ "$ID_CANDIDATA" =~ ^sha256:[0-9a-f]{64}$ && "$ID_ANTERIOR" =~ ^sha256:[0-9a-f]{64}$ ]] || falha "ID das imagens ausente ou inválido"
+            ok "entradas = referências aprovadas; hashes e IDs das imagens bem formados"
+          }
+
+          confere_referencias() {
+            local c
+            for c in "$APROVADO_CANDIDATA" "$APROVADO_API"; do
+              [ "$(git cat-file -t "$c" 2>/dev/null || true)" = "commit" ] || falha "commit $c ausente do clone"
+            done
+            git merge-base --is-ancestor "$APROVADO_CANDIDATA" "origin/$BRANCH_CANDIDATA" || falha "candidata fora de $BRANCH_CANDIDATA"
+            git merge-base --is-ancestor "$APROVADO_API" origin/main || falha "API fora da main"
+            confere "tree da candidata" "$(git rev-parse "$APROVADO_CANDIDATA^{tree}")" "$TREE_CANDIDATA"
+            confere "tree da API" "$(git rev-parse "$APROVADO_API^{tree}")" "$TREE_API"
+            { echo "candidata=$APROVADO_CANDIDATA"; echo "api=$APROVADO_API"
+              echo "workflow_ref=$GITHUB_WORKFLOW_REF"; echo "workflow_sha=$GITHUB_SHA"
+              echo "spec_sha256=$(sha256sum .github/homologacao/smoke-release-frontend.spec.ts | cut -d' ' -f1)"; } > "$EVID/commits.txt"
+          }
+
+          arvore() {
+            git worktree add --detach "$BASE/arvores/$1" "$2" > /dev/null
+            confere "commit na árvore $1" "$(git -C "$BASE/arvores/$1" rev-parse HEAD)" "$2"
+            [ -z "$(git -C "$BASE/arvores/$1" status --porcelain --untracked-files=all)" ] || falha "árvore $1 não é um checkout limpo"
+          }
+
+          sql() { docker exec "$PG" psql -U postgres -d "$1" -At -v ON_ERROR_STOP=1 -c "$2"; }
+          guarda_log() { docker logs "$P-$1" > "$EVID/$2.log" 2>&1 || true; }
+          sem_porta() { [ -z "$(docker port "$P-$1")" ] || falha "$1 tem porta publicada no runner"; ok "$1: sem porta publicada"; }
+
+          # O CMD da imagem é o start.sh real: migrations, seeds e uvicorn.
+          sobe_api() {
+            DATABASE_URL="postgresql+asyncpg://postgres:${PG_SENHA}@${PG}:5432/homolog" SEED_ADMIN_PASSWORD="$ADMIN_SENHA" \
+            docker run -d --name "$P-api" --network "$REDE" --network-alias api \
+              -v "$BASE/chaves:/app/keys:ro" \
+              -e APP_ENV=testing \
+              -e DATABASE_URL \
+              -e SEED_ADMIN_PASSWORD \
+              -e "REDIS_URL=redis://$P-redis:6379/0" \
+              -e CORS_ORIGINS=http://front \
+              -e LLM_ENABLED=false \
+              -e HELO_ENABLED=false \
+              -e SLA_WARNING_INTERVAL_SECONDS=0 \
+              "$P-img-api" > /dev/null
+            local i estado
+            for i in $(seq 1 90); do
+              estado=$(docker inspect -f '{{.State.Status}}' "$P-api" 2>/dev/null || echo ausente)
+              [ "$estado" = "running" ] || { guarda_log api api-boot; tail -n 40 "$EVID/api-boot.log" || true; falha "API parou no boot ($estado)"; }
+              docker exec "$P-api" curl -fsS -m 5 -o /dev/null http://localhost:8000/health 2>/dev/null && { ok "API: /health 200"; return 0; }
+              sleep 2
+            done
+            guarda_log api api-boot; falha "API não respondeu ao /health em 180 s"
+          }
+
+          # sobe_front <imagem> — sempre com o alias `front`, que é a origem do CORS.
+          sobe_front() {
+            docker run -d --name "$P-front" --network "$REDE" --network-alias front "$1" > /dev/null
+            local i
+            for i in $(seq 1 30); do
+              docker exec "$P-front" wget -q -O /dev/null http://127.0.0.1/ 2>/dev/null && { ok "front no ar ($1)"; return 0; }
+              sleep 1
+            done
+            falha "front não respondeu"
+          }
+
+          # Do navegador não se chega à internet.
+          sem_saida_pw() {
+            local rc=0
+            docker run --rm --network "$REDE" "$IMAGEM_PW" node -e \
+              'fetch("https://pypi.org/simple/", { signal: AbortSignal.timeout(6000) }).then(() => process.exit(0), () => process.exit(3))' || rc=$?
+            [ "$rc" = "3" ] || falha "o contêiner do Playwright alcançou a internet (ou falhou de outro jeito: $rc)"
+            ok "Playwright: sem saída para a internet na rede do laboratório"
+          }
+
+          # playwright <fase> <versão esperada>
+          playwright() {
+            local rc=0
+            mkdir -p "$BASE/pw-saida/$1"
+            docker run --rm --name "$P-pw-$1" --network "$REDE" --init --shm-size=1g \
+              -v "$BASE/pw:/pw:ro" -v "$BASE/pw-saida/$1:/saida" -w /pw \
+              -e CI=1 -e FRONT_URL=http://front -e FASE="$1" -e VERSAO_ESPERADA="$2" \
+              -e E2E_EMAIL -e E2E_SENHA -e ADMIN_EMAIL -e ADMIN_SENHA -e TECNICO_EMAIL -e TECNICO_SENHA \
+              -e TITULO_CHAMADO -e MSG_CANDIDATA -e MSG_RECUPERACAO \
+              -e PLAYWRIGHT_JSON_OUTPUT_FILE=/saida/resultado.json \
+              "$IMAGEM_PW" ./node_modules/.bin/playwright test smoke/smoke-release-frontend.spec.ts \
+                --browser=chromium --workers=1 --retries=0 --trace=off \
+                --reporter=list,json --output=/saida/test-results \
+              > "$EVID/playwright-$1.log" 2>&1 || rc=$?
+            cp "$BASE/pw-saida/$1/resultado.json" "$EVID/playwright-$1.json" 2>/dev/null || true
+            cat "$EVID/playwright-$1.log"
+            [ "$rc" = "0" ] || falha "smoke $1: Playwright saiu com $rc"
+            ok "smoke $1 ($2): Playwright exit 0"
+          }
+
+          # Retrato do que importa para a recuperação: as linhas inteiras dos
+          # chamados e das mensagens.
+          impressao() {
+            sql homolog "select coalesce(md5(string_agg(to_jsonb(t)::text, ',' order by t.id)), '-') from tickets t" | tr -d '\n'
+            echo -n '|'
+            sql homolog "select coalesce(md5(string_agg(to_jsonb(m)::text, ',' order by m.id)), '-') from chat_messages m"
+          }
+          conta_msg() { sql homolog "select count(*) from chat_messages where content = '$1'"; }
+
+          varre() {
+            local segredo rc
+            AVISO="$BASE/aviso"
+            retem() {
+              echo "::error::$1 — evidências retidas; no máximo o aviso é publicado"
+              if mkdir -p "$AVISO" && printf 'Evidencias retidas: %s.\nOs logs desta execucao nao foram publicados.\n' "$1" > "$AVISO/EVIDENCIAS-RETIDAS.txt"; then
+                echo "publicar=aviso" >> "$GITHUB_OUTPUT"
+              fi
+              find "$EVID" -mindepth 1 -delete || true
+              exit 1
+            }
+            for segredo in "${PG_SENHA:-}" "${ADMIN_SENHA:-}" "${E2E_SENHA:-}" "${TECNICO_SENHA:-}"; do
+              [ -n "$segredo" ] || retem "segredo do laboratório ausente do ambiente, conferência impossível"
+              rc=0; grep -rlF -f <(printf '%s\n' "$segredo") -- "$EVID" > /dev/null || rc=$?
+              case "$rc" in 1) ;; 0) retem "credencial do laboratório encontrada nas evidências" ;; *) retem "a busca por credenciais falhou ($rc)" ;; esac
+            done
+            rc=0; grep -rlE 'postgresql(\+asyncpg)?://[^:/@ ]+:[^@ ]+@' -- "$EVID" > /dev/null || rc=$?
+            case "$rc" in 1) ;; 0) retem "URL de banco com credencial nas evidências" ;; *) retem "a busca por URL de banco falhou ($rc)" ;; esac
+            rc=0; grep -rlE 'eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}|[Bb]earer [A-Za-z0-9._-]{20,}|BEGIN [A-Z ]*PRIVATE KEY' -- "$EVID" > /dev/null || rc=$?
+            case "$rc" in 1) ;; 0) retem "token ou chave privada nas evidências" ;; *) retem "a busca por tokens falhou ($rc)" ;; esac
+            (cd "$EVID" && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum -- > SHA256SUMS.txt)
+            echo "publicar=sim" >> "$GITHUB_OUTPUT"
+          }
+          LIB
+          bash -n "$BASE/lib.sh"
+          . "$BASE/lib.sh"
+          valida_entradas
+
+      - name: Confere as referências e monta as árvores
+        run: |
+          . "$BASE/lib.sh"
+          confere_referencias
+          arvore api "$APROVADO_API"
+          arvore candidata "$APROVADO_CANDIDATA"
+
+      - name: Recebe as imagens do front e confere hash e ID
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: homologacao-v1233-imagens-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/homolog/imagens
+
+      - name: Carrega as imagens recebidas
+        run: |
+          . "$BASE/lib.sh"
+          for par in "candidata|$HASH_CANDIDATA|$ID_CANDIDATA" "anterior|$HASH_ANTERIOR|$ID_ANTERIOR"; do
+            IFS='|' read -r nome hash id <<< "$par"
+            confere "SHA-256 de front-$nome.tar" "$(sha256sum "$BASE/imagens/front-$nome.tar" | cut -d' ' -f1)" "$hash"
+            docker load -i "$BASE/imagens/front-$nome.tar" > /dev/null
+            confere "ID da imagem $nome carregada" "$(docker image inspect -f '{{.Id}}' "$P-front-$nome")" "$id"
+            echo "front-$nome sha256=$hash id=$id" >> "$EVID/imagens.txt"
+          done
+          rm -f "$BASE"/imagens/*.tar
+
+      - name: Constrói a API, baixa banco, Redis e Playwright, instala o Playwright
+        run: |
+          . "$BASE/lib.sh"
+          # Fase com rede: nenhum contêiner do laboratório existe ainda.
+          [ -z "$(docker ps -aq --filter "name=$P-")" ] || falha "já há contêiner do laboratório antes do build"
+          docker build -t "$P-img-api" "$BASE/arvores/api/backend" > "$EVID/build-api.log" 2>&1 \
+            || { tail -n 40 "$EVID/build-api.log"; falha "build da API falhou"; }
+          ok "imagem da API ($APROVADO_API) construída"
+          echo "api id=$(docker image inspect -f '{{.Id}}' "$P-img-api")" >> "$EVID/imagens.txt"
+          for img in "$IMAGEM_BANCO" "$IMAGEM_REDIS" "$IMAGEM_PW"; do docker pull -q "$img" > /dev/null; done
+
+          # @playwright/test pelo lockfile da candidata (integridade do npm),
+          # sem scripts de instalação: o navegador já vem na imagem.
+          git cat-file blob "$APROVADO_CANDIDATA:frontend/package.json" > "$BASE/pw/package.json"
+          git cat-file blob "$APROVADO_CANDIDATA:frontend/package-lock.json" > "$BASE/pw/package-lock.json"
+          cp .github/homologacao/smoke-release-frontend.spec.ts "$BASE/pw/smoke/"
+          docker run --rm --network bridge -v "$BASE/pw:/pw" -w /pw "$IMAGEM_PW" \
+            npm ci --ignore-scripts --no-audit --no-fund > "$EVID/playwright-npm-ci.log" 2>&1 \
+            || { tail -n 40 "$EVID/playwright-npm-ci.log"; falha "npm ci do Playwright falhou"; }
+          versoes=$(docker run --rm --network none -v "$BASE/pw:/pw:ro" -w /pw "$IMAGEM_PW" sh -c \
+            'node -p "require(\"@playwright/test/package.json\").version + \" \" + require(\"playwright-core/package.json\").version"')
+          confere "@playwright/test e playwright-core = imagem" "$versoes" "$VERSAO_PW $VERSAO_PW"
+          docker run --rm --network none "$IMAGEM_PW" sh -c 'node -v; ls /ms-playwright' > "$EVID/playwright-ambiente.txt" 2>&1 || true
+          echo "imagem: $IMAGEM_PW" >> "$EVID/playwright-ambiente.txt"
+
+      - name: Rede isolada, PostgreSQL 17, Redis e API
+        run: |
+          . "$BASE/lib.sh"
+          docker network create --internal "$REDE" > /dev/null
+          confere "rede do laboratório é interna" "$(docker network inspect -f '{{.Internal}}' "$REDE")" "true"
+          POSTGRES_PASSWORD="$PG_SENHA" docker run -d --name "$PG" --network "$REDE" \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD -e POSTGRES_DB=postgres "$IMAGEM_BANCO" > /dev/null
+          docker run -d --name "$P-redis" --network "$REDE" "$IMAGEM_REDIS" > /dev/null
+          for i in $(seq 1 60); do
+            docker exec "$PG" pg_isready -h 127.0.0.1 -U postgres -d postgres > /dev/null 2>&1 && break
+            [ "$i" = "60" ] && falha "Postgres não ficou pronto"; sleep 2
+          done
+          for i in $(seq 1 30); do
+            [ "$(docker exec "$P-redis" redis-cli ping 2>/dev/null)" = "PONG" ] && break
+            [ "$i" = "30" ] && falha "Redis não respondeu"; sleep 1
+          done
+          servidor=$(sql postgres 'SHOW server_version')
+          [[ "$servidor" == 17.* ]] || falha "o servidor não é PostgreSQL 17 ($servidor)"
+          ok "PostgreSQL $servidor e Redis prontos"
+          sql postgres 'CREATE DATABASE homolog' > /dev/null
+          sql homolog 'CREATE EXTENSION IF NOT EXISTS vector' > /dev/null
+
+          sobe_api
+          sem_porta api; sem_porta pg; sem_porta redis
+          if docker exec "$P-api" curl -sS -m 6 -o /dev/null https://pypi.org/simple/ 2>/dev/null; then
+            falha "a API alcançou a internet: a rede não está isolada"
+          fi
+          ok "API: sem saída para a internet"
+          # Cliente sintético do seed de e2e (recusa rodar em produção).
+          docker exec "$P-api" python -m app.seeds_e2e > "$EVID/seeds-e2e.log" 2>&1 || { cat "$EVID/seeds-e2e.log"; falha "seeds_e2e falhou"; }
+          confere "cliente sintético criado" "$(sql homolog "select count(*) from users where email = '$E2E_EMAIL' and role = 'client'")" "1"
+          confere "admin do seed ativo" "$(sql homolog "select count(*) from users where email = '$ADMIN_EMAIL' and role = 'admin' and status = 'active'")" "1"
+          # Técnico sintético: o admin do seed o cria pela API aprovada, como a
+          # equipe faria. Nada muda no backend. Só os códigos HTTP vão ao log.
+          docker exec -i -e ADMIN_EMAIL -e ADMIN_SENHA -e TECNICO_EMAIL -e TECNICO_SENHA "$P-api" python - \
+            > "$EVID/tecnico.log" 2>&1 <<'PY' || { cat "$EVID/tecnico.log"; falha "criação do técnico sintético falhou"; }
+          import json, os, sys, urllib.error, urllib.request
+
+          def chama(caminho, corpo, token=None):
+              req = urllib.request.Request(
+                  "http://127.0.0.1:8000/api/v1" + caminho,
+                  data=json.dumps(corpo).encode(),
+                  method="POST",
+                  headers={"Content-Type": "application/json"},
+              )
+              if token:
+                  req.add_header("Authorization", "Bearer " + token)
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      return r.status, json.loads(r.read())
+              except urllib.error.HTTPError as e:
+                  return e.code, None
+
+          s, r = chama("/auth/login", {"email": os.environ["ADMIN_EMAIL"], "password": os.environ["ADMIN_SENHA"]})
+          print("login do admin pela API:", s)
+          if s != 200 or not r or not r.get("access_token"):
+              sys.exit(1)
+          s, _ = chama(
+              "/users",
+              {"name": "Tecnico Homologacao", "email": os.environ["TECNICO_EMAIL"],
+               "password": os.environ["TECNICO_SENHA"], "role": "technician"},
+              r["access_token"],
+          )
+          print("POST /users (technician):", s)
+          sys.exit(0 if s == 201 else 1)
+          PY
+          confere "técnico sintético criado" "$(sql homolog "select count(*) from users where email = '$TECNICO_EMAIL' and role = 'technician' and status = 'active'")" "1"
+          {
+            echo "servidor: $servidor"
+            echo "banco: $IMAGEM_BANCO"; echo "redis: $IMAGEM_REDIS"
+            echo "revision: $(sql homolog 'select version_num from alembic_version')"
+            echo "runner: $(lsb_release -ds 2>/dev/null || true); docker $(docker version -f '{{.Server.Version}}')"
+          } | tee "$EVID/ambiente.txt"
+
+      - name: "Smoke da v1.23.3"
+        run: |
+          . "$BASE/lib.sh"
+          sobe_front "$P-front-candidata"
+          sem_porta front
+          sem_saida_pw
+          playwright candidata v1.23.3
+          confere "chamado sintético no banco" "$(sql homolog "select count(*) from tickets where title = '$TITULO_CHAMADO'")" "1"
+          confere "mensagem da v1.23.3 no banco" "$(conta_msg "$MSG_CANDIDATA")" "1"
+
+      - name: "Recuperação: troca o front pela v1.23.2 sobre a mesma API e o mesmo banco"
+        run: |
+          . "$BASE/lib.sh"
+          api_antes=$(docker inspect -f '{{.Id}} {{.State.StartedAt}} {{.RestartCount}}' "$P-api")
+          pg_antes=$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$PG")
+          retrato=$(impressao)
+          guarda_log front front-candidata
+          docker rm -f "$P-front" > /dev/null
+          sobe_front "$P-front-anterior"
+          sem_porta front
+          confere "API é a mesma, sem reinício" "$(docker inspect -f '{{.Id}} {{.State.StartedAt}} {{.RestartCount}}' "$P-api")" "$api_antes"
+          confere "banco é o mesmo, sem reinício" "$(docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$PG")" "$pg_antes"
+          confere "chamados e mensagens intactos na troca" "$(impressao)" "$retrato"
+          playwright recuperacao v1.23.2
+          confere "chamado sintético continua único" "$(sql homolog "select count(*) from tickets where title = '$TITULO_CHAMADO'")" "1"
+          confere "mensagem da v1.23.3 preservada" "$(conta_msg "$MSG_CANDIDATA")" "1"
+          confere "mensagem da v1.23.2 gravada" "$(conta_msg "$MSG_RECUPERACAO")" "1"
+          confere "API continua a mesma ao fim" "$(docker inspect -f '{{.Id}} {{.State.StartedAt}} {{.RestartCount}}' "$P-api")" "$api_antes"
+
+      - name: Coleta e confere as evidências
+        id: coleta
+        if: always()
+        run: |
+          set -uo pipefail
+          [ -d "${EVID:-}" ] || { echo "::error::pasta de evidências ausente: nada é publicado"; exit 1; }
+          . "$BASE/lib.sh"
+          set +e
+          for c in $(docker ps -a --filter "name=$P-" --format '{{.Names}}'); do
+            docker logs "$c" > "$EVID/final-${c#"$P"-}.log" 2>&1 || true
+          done
+          # O roteiro não pede screenshot, trace nem vídeo; se aparecer algum, para.
+          extras=$(find "$BASE/pw-saida" -type f \( -name '*.png' -o -name '*.jpeg' -o -name '*.webm' -o -name '*.zip' \) 2>/dev/null | wc -l)
+          echo "arquivos de imagem, vídeo ou trace gerados pelo Playwright: $extras" | tee "$EVID/playwright-artefatos.txt"
+          varre
+          # Os arquivos ficam em pw-saida, fora das evidências: nunca sobem.
+          [ "$extras" = "0" ] || { echo "::error::o Playwright gerou screenshot, vídeo ou trace; nada disso foi publicado"; exit 1; }
+
+      - name: Publica as evidências (só se conferidas)
+        if: always() && steps.coleta.outputs.publicar == 'sim'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: homologacao-v1233-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/homolog/evidencias
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Publica o aviso de evidências retidas
+        if: always() && steps.coleta.outputs.publicar == 'aviso'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: homologacao-v1233-smoke-retido-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/homolog/aviso
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Limpeza (só o que este job criou)
+        if: always()
+        run: |
+          set -uo pipefail
+          docker ps -aq --filter "name=$P-" | xargs -r docker rm -f -v > /dev/null 2>&1 || true
+          docker network rm "$P-rede" > /dev/null 2>&1 || true
+          docker rmi -f "$P-img-api" "$P-front-candidata" "$P-front-anterior" > /dev/null 2>&1 || true
+          rm -rf "${RUNNER_TEMP:?}/homolog/chaves"
+          echo "restaram: $(docker ps -aq --filter "name=$P-" | wc -l) contêiner(es) do laboratório"
