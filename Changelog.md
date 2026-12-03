@@ -14,6 +14,129 @@ Trabalho que ainda **não** entrou numa versão do produto. Confira: se um
 item aqui já está em produção, ou ele foi para a versão errada, ou falta
 publicar uma versão nova.
 
+### Equipamento por empresa — entra desligado (ECE-01, 26/11/2026)
+
+O equipamento passa a ter uma **empresa**, além do responsável. Com
+`EQUIPAMENTO_POR_EMPRESA` ligada, clientes da mesma empresa enxergam e usam em
+chamados os equipamentos uns dos outros; editar e excluir continua sendo do
+responsável e da equipe. **A flag nasce `false` e este pacote não a liga.**
+**Uma migration, aditiva** (`o1j2k3l4m5n6`), sem preenchimento de histórico.
+Regras em `docs/decisoes-e-regras.md`, seção "Consultas da equipe: Equipamentos
+e Empresas".
+
+⚠️ **Rollback:** o `downgrade` da `o1j2k3l4m5n6` **aborta** se houver
+equipamento com empresa ou com a marca "sem empresa por decisão". Uma imagem
+sem o arquivo desta migration não sobe num banco que já passou por ela (o
+`start.sh` roda `alembic upgrade head`). Reverter a imagem não desfaz a
+migration.
+
+**Adicionado**
+
+- `equipments.company_id` (FK `ON DELETE RESTRICT`) e
+  `sem_empresa_por_decisao`. A equipe classifica o equipamento: omitir não
+  altera, um id atribui, `null` explícito marca "sem empresa por decisão".
+- Com a flag ligada, `/equipment/my` devolve os próprios e os da empresa, com
+  `is_mine`; um chamado só aceita equipamentos todos da mesma empresa, ou todos
+  sem empresa.
+- Consulta da equipe mostra a empresa do equipamento e a do responsável,
+  aponta divergência e ganha o filtro "Sem empresa".
+- `GET .../companies/{id}` traz, por cliente, `company_equipment_count`; a
+  confirmação de "Desvincular cliente" avisa quantos equipamentos ficam na
+  empresa. A operação não muda.
+- Scripts avulsos, nunca executados em dados reais:
+  `preenche_empresa_do_equipamento.py` (confere por padrão; só escreve com
+  `--aplicar`) e `funde_empresas_duplicadas.py`.
+- E2E isolados da ECE-01 (`suite: ece01` no `e2e.yml`), nas duas configurações
+  da flag.
+
+**Muda com a flag DESLIGADA, assim que o backend for implantado**
+
+- A empresa passa a ser gravada no equipamento em todo cadastro e quando a
+  equipe vincula um cliente a uma empresa; cada gravação fica em `audit_logs`.
+- Empresa com equipamento vinculado não pode mais ser excluída: HTTP 409, com a
+  contagem e a indicação de que ela é pela empresa do equipamento.
+- O filtro "Empresa" e o contador da tela de Empresas **continuam** pela
+  empresa do responsável (decisão de 25/11/2026, registrada na documentação).
+
+**Pendente (não incluído):** ligar a flag; preencher o histórico; ensaio das
+migrations em PostgreSQL 17; referência de recuperação que conheça a
+`o1j2k3l4m5n6`.
+
+### Categoria "Outro" e erro ao abrir chamado (INC-01, frontend v1.23.2, PUBLICADA em 30/11/2026 às 16:38:45 -03)
+
+Hotfix só de frontend (TaskHS #2734). **Sem migration**, sem variável nova,
+sem mudança de contrato, de permissão nem de backend.
+
+**O defeito**
+
+- O PR #28 tirou `other` do enum `TicketCategory` em 18/09/2026, e a API
+  passou a responder 422 a ele. O front continuou oferecendo "Outro".
+- O `catch {}` vazio de `TicketFormPage.submitForm` trocava o 422 por "Erro
+  ao salvar o chamado. Tente novamente.", e a nova tentativa falhava igual.
+
+**Corrigido**
+
+- "Outro" sai de `lib/categoria.ts`, e o `TicketFilters` deriva a lista dela.
+- O 422 de campo volta ao formulário com o campo marcado e os dados
+  preservados (`lib/errosDeCampo.ts`).
+- Qualquer outro erro mostra só o motivo seguro da API: `pareceInterno`
+  barra traceback, SQL, quadro de pilha, HTML, URL de conexão e IP.
+- **Prevenção:** `backend/tests/test_categoria_contrato_front.py` compara a
+  lista do front com o enum no CI.
+
+**Integração na main**
+
+- Commit `9f707223da40e324d5fcd97cabb007658346fe26` (30/11/2026): squash
+  local dos 3 commits do PR #122, pelo fluxo Git local, com 12 arquivos.
+- O PR #122 foi **fechado administrativamente**, sem merge pelo GitHub: o
+  squash local gera um SHA diferente do head original, e o conteúdo dos 12
+  arquivos é equivalente.
+- Sobre `9f70722`: CI (run 46479774690) e CodeQL (run 46479774599)
+  aprovados. O GitGuardian não rodou nesse commit; ele aprovou o PR #122.
+
+**Publicação (só o frontend `helphs-sistema`, EasyPanel, deploy manual)**
+
+- **De onde:** o front publicado vem da branch `release/v1.23.2`, **não da
+  main**. Ela é a v1.23.1 mais:
+  - os mesmos 12 arquivos;
+  - o `lib/apiError.ts` da main (F1-B-02), com o teste dele;
+  - a entrada v1.23.2 do changelog do app.
+
+  Na main, o changelog do app ainda termina na v1.23.0.
+- **Quando:** 30/11/2026, build Success às 16:38:45 -03 (19:38:45 GMT), em 57
+  segundos. Foi um salvamento (Ramo `release/v1.23.1` → `release/v1.23.2`) e
+  uma implantação.
+- **SHA implantado:** `4d9839e4892a5a1ad85b6576b0fc4e27590c675a`, com o
+  bundle `index-45ZewZjc.js`. A URL da API embutida não mudou.
+- **Commits que não foram implantados:** o commit documental que registra
+  esta publicação e o `9f70722` da main.
+- **Validação visual aprovada:**
+  - "v1.23.2" no rodapé;
+  - 7 categorias, com "Geral" e sem "Outro";
+  - o formulário de chamado percorrido até a revisão, **sem envio**;
+  - nenhum erro no console.
+- **Não tocado:** a API (`main` `94e2037`, banco em `n0i1j2k3l4m5`) e o
+  `helphs-embedding`, sem nenhuma implantação nova. O auto-deploy segue
+  desligado.
+
+**Pendente**
+
+- A comprovação de um chamado real aberto e gravado pelo formulário novo em
+  produção. A validação visual não comprova persistência. O INC-01 **não**
+  está encerrado.
+
+**Riscos residuais e demandas independentes (nenhum incluído aqui)**
+
+- **minimatch:** **não corrigido**. O aceite temporário vale até a
+  reavaliação de 03/12/2026.
+- **PR #123:** filtros `?category=` inválidos seguem dando HTTP 500 até ele
+  entrar.
+- **TaskHS #2740:** o filtro `priority`.
+- **Mensagens HTTP 5xx:** o endurecimento é uma frente separada.
+- **PR #117 (ECE-01):** a integração sobre `9f70722` está pendente.
+- **Chamados antigos gravados com `other`:** se existirem, não foram
+  verificados.
+
 ### Redefinição de senha: a tela não afirma mais o envio, e o log registra a gravação (RS-03 e RS-04, 23/11/2026)
 
 Resultado da auditoria "pedi a redefinição e o e-mail não chegou" (19 a
