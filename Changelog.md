@@ -14,7 +14,14 @@ Trabalho que ainda **não** entrou numa versão do produto. Confira: se um
 item aqui já está em produção, ou ele foi para a versão errada, ou falta
 publicar uma versão nova.
 
-### Dependências de segurança do frontend (SEC-DEP-01, v1.23.3, PREPARADA em 02/12/2026, atualizada em 04/12/2026, NÃO publicada)
+### Dependências de segurança do frontend (SEC-DEP-01, v1.23.3, NÃO publicada)
+
+- **Data de preparação:** 04/12/2026. É a data que aparece no sistema, no
+  "O que há de novo?". O trabalho começou em 02/12/2026.
+- **Disponibilização planejada:** 08/12/2026.
+- **Situação:** candidata ainda **não publicada** em produção.
+- **Data efetiva de implantação:** pendente. Será registrada aqui depois do
+  deploy.
 
 Release só de segurança, preparada como v1.23.3 sobre a v1.23.2
 (`release/v1.23.2`, `de7713bcdde06c1cfcdd381d2a11f45403327bd1`), TaskHS #2765.
