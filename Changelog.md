@@ -14,18 +14,30 @@ Trabalho que ainda **não** entrou numa versão do produto. Confira: se um
 item aqui já está em produção, ou ele foi para a versão errada, ou falta
 publicar uma versão nova.
 
-### Dependências de segurança do frontend (SEC-DEP-01, v1.23.3, PREPARADA em 02/12/2026, NÃO publicada)
+### Dependências de segurança do frontend (SEC-DEP-01, v1.23.3, PREPARADA em 02/12/2026, atualizada em 04/12/2026, NÃO publicada)
 
 Release só de segurança, preparada como v1.23.3 sobre a v1.23.2
 (`release/v1.23.2`, `de7713bcdde06c1cfcdd381d2a11f45403327bd1`), TaskHS #2765.
-Traz só o efeito de dependências das Entregas A e B (PRs #126 e #127) e da
-atualização do ws. `frontend/package.json` e `frontend/package-lock.json` são
-idênticos aos da `main` `0388856c7e1efaf1d81ea35dd4d38ffc578db382`. **Sem
-migration**, sem backend, sem variável nova, sem mudança de contrato, sem
-ECE-01 e sem funcionalidade nova.
+Traz o efeito de dependências das Entregas A e B (PRs #126 e #127) e da
+atualização do ws, e acrescenta a atualização do DOMPurify. As correções
+anteriores continuam as mesmas. `frontend/package.json` e
+`frontend/package-lock.json` eram idênticos aos da `main`
+`0388856c7e1efaf1d81ea35dd4d38ffc578db382` até 02/12/2026; com o DOMPurify
+deixam de ser e passam a ser iguais aos da correção do DOMPurify feita para a
+`main` (`fix/sec-dompurify-3.5.1`), que é a única diferença em relação à
+`0388856`. **Sem migration**, sem backend, sem variável nova, sem mudança de
+contrato, sem ECE-01 e sem funcionalidade nova.
 
 - **Runtime (vai para o bundle):** react-router e react-router-dom 7.18.3 →
   7.18.5 (GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj, GHSA-mjj8-rxh9-q8f5).
+- **Runtime (vai para o bundle):** dompurify 3.4.17 → 3.5.1, usado na
+  sanitização do markdown dos artigos da base de conhecimento e dos documentos
+  legais. Corrige GHSA-qm7q-q8h9-jg8q / CVE-2026-140391 (corrigido a partir
+  da 3.4.18) e GHSA-hrxw-jjj6-2g2j / CVE-2026-144292 (corrigido a partir da
+  3.5.0; a 3.4.18 ainda é afetada). Os dois são bypass do
+  `SAFE_FOR_TEMPLATES`. O HelpHS não usa essa opção nem motor de template, e
+  a alcançabilidade não foi demonstrada (análise estática). Nenhuma exploração
+  nem incidente em produção foi comprovado.
 - **Desenvolvimento (fora da imagem):** cross-spawn 7.0.6 → 7.1.2
   (GHSA-ghv9-86vm-4v8m e mais dois do mantenedor); typescript-eslint e os 10
   pacotes `@typescript-eslint/*` 8.58.0 → 8.74.0, com a minimatch aninhada

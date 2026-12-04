@@ -22,6 +22,10 @@ export const CHANGELOG: ChangelogVersion[] = [
         type: "melhoria",
         text: "Atualização de segurança: componentes internos do sistema foram atualizados para versões com correções de segurança. Nada muda no uso do sistema.",
       },
+      {
+        type: "corrigido",
+        text: "Correção de segurança na sanitização e exibição de artigos da base de conhecimento e documentos legais.",
+      },
     ],
   },
   {
