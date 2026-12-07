@@ -36,7 +36,7 @@ on:
       sha_candidata:
         description: "Candidata v1.23.3 (40 hex). Só o SHA aprovado é aceito."
         required: true
-        default: "4f2c0f096d8a002ce9bf440290772acc936ad0d8"
+        default: "7ca677e6cdabde6df2a0adc506ae77a8960b881c"
       sha_anterior:
         description: "v1.23.2 de referência (40 hex). Só o SHA aprovado é aceito."
         required: true
@@ -75,8 +75,11 @@ env:
 
   # Referências aprovadas (CENTRAL-R05-SEC). Mudar qualquer uma pede nova
   # autorização: o workflow não aceita outra.
-  APROVADO_CANDIDATA: "4f2c0f096d8a002ce9bf440290772acc936ad0d8"
-  TREE_CANDIDATA: "7aec0628a5d4b363c57edf638289570f290e8f99"
+  APROVADO_CANDIDATA: "7ca677e6cdabde6df2a0adc506ae77a8960b881c"
+  TREE_CANDIDATA: "0f7b7964b0c3618229e1d1c44e79643cd0e34eda"
+  # Commits autorizados depois de APROVADO_ANTERIOR, em ordem (opção B,
+  # CENTRAL-R13-SEC). Nenhum outro é aceito: a mais, a menos ou fora de ordem.
+  CADEIA_CANDIDATA: "3fe696ce54ba9d379104bf352adf65db8d4c5c68,4f2c0f096d8a002ce9bf440290772acc936ad0d8,30340ffe24b65c9c74a92b1d3bd4c19f9fe83744,c896c3112f4dec4b6f036fff771801594ab7a9e4,7ca677e6cdabde6df2a0adc506ae77a8960b881c"
   BRANCH_CANDIDATA: "release/v1.23.3"
   APROVADO_ANTERIOR: "de7713bcdde06c1cfcdd381d2a11f45403327bd1"
   TREE_ANTERIOR: "498f368365de044b40cdd9c5866bbbacbf47862b"
@@ -148,6 +151,25 @@ jobs:
             ok "entradas = referências aprovadas"
           }
 
+          # Opção B: a candidata é exatamente APROVADO_ANTERIOR + CADEIA_CANDIDATA,
+          # sem merge, um pai por commit e na ordem. Substitui o antigo `~2`.
+          confere_cadeia() {
+            local real pai c n
+            git merge-base --is-ancestor "$APROVADO_ANTERIOR" "$APROVADO_CANDIDATA" || falha "anterior não é ancestral da candidata"
+            confere "merges entre anterior e candidata" "$(git rev-list --merges "$APROVADO_ANTERIOR..$APROVADO_CANDIDATA" | wc -l | tr -d ' ')" "0"
+            real=$(git rev-list --reverse --topo-order "$APROVADO_ANTERIOR..$APROVADO_CANDIDATA" | paste -sd, -)
+            confere "cadeia da candidata" "$real" "$CADEIA_CANDIDATA"
+            confere "último da cadeia" "${CADEIA_CANDIDATA##*,}" "$APROVADO_CANDIDATA"
+            pai="$APROVADO_ANTERIOR"; n=0
+            IFS=, read -ra lista <<< "$CADEIA_CANDIDATA"
+            for c in "${lista[@]}"; do
+              [ "$(git rev-list --parents -n1 "$c" | wc -w | tr -d ' ')" = 2 ] || falha "commit $c não tem exatamente um pai"
+              [ "$(git rev-parse "$c^")" = "$pai" ] || falha "pai de $c não é $pai"
+              pai="$c"; n=$((n + 1))
+            done
+            ok "cadeia da candidata: $n commits, um pai cada, base $APROVADO_ANTERIOR"
+          }
+
           confere_referencias() {
             local c
             for c in "$APROVADO_CANDIDATA" "$APROVADO_ANTERIOR" "$APROVADO_API" "$APROVADO_GATE"; do
@@ -157,7 +179,7 @@ jobs:
             git merge-base --is-ancestor "$APROVADO_ANTERIOR" "origin/$BRANCH_ANTERIOR" || falha "anterior fora de $BRANCH_ANTERIOR"
             git merge-base --is-ancestor "$APROVADO_API" origin/main || falha "API fora da main"
             git merge-base --is-ancestor "$APROVADO_GATE" origin/main || falha "gate fora da main"
-            confere "base da candidata (dois commits acima)" "$(git rev-parse "$APROVADO_CANDIDATA~2")" "$APROVADO_ANTERIOR"
+            confere_cadeia
             confere "tree da candidata" "$(git rev-parse "$APROVADO_CANDIDATA^{tree}")" "$TREE_CANDIDATA"
             confere "tree da anterior" "$(git rev-parse "$APROVADO_ANTERIOR^{tree}")" "$TREE_ANTERIOR"
             confere "tree da API" "$(git rev-parse "$APROVADO_API^{tree}")" "$TREE_API"
@@ -356,6 +378,25 @@ jobs:
             ok "entradas = referências aprovadas"
           }
 
+          # Opção B: a candidata é exatamente APROVADO_ANTERIOR + CADEIA_CANDIDATA,
+          # sem merge, um pai por commit e na ordem. Substitui o antigo `~2`.
+          confere_cadeia() {
+            local real pai c n
+            git merge-base --is-ancestor "$APROVADO_ANTERIOR" "$APROVADO_CANDIDATA" || falha "anterior não é ancestral da candidata"
+            confere "merges entre anterior e candidata" "$(git rev-list --merges "$APROVADO_ANTERIOR..$APROVADO_CANDIDATA" | wc -l | tr -d ' ')" "0"
+            real=$(git rev-list --reverse --topo-order "$APROVADO_ANTERIOR..$APROVADO_CANDIDATA" | paste -sd, -)
+            confere "cadeia da candidata" "$real" "$CADEIA_CANDIDATA"
+            confere "último da cadeia" "${CADEIA_CANDIDATA##*,}" "$APROVADO_CANDIDATA"
+            pai="$APROVADO_ANTERIOR"; n=0
+            IFS=, read -ra lista <<< "$CADEIA_CANDIDATA"
+            for c in "${lista[@]}"; do
+              [ "$(git rev-list --parents -n1 "$c" | wc -w | tr -d ' ')" = 2 ] || falha "commit $c não tem exatamente um pai"
+              [ "$(git rev-parse "$c^")" = "$pai" ] || falha "pai de $c não é $pai"
+              pai="$c"; n=$((n + 1))
+            done
+            ok "cadeia da candidata: $n commits, um pai cada, base $APROVADO_ANTERIOR"
+          }
+
           confere_referencias() {
             local c
             for c in "$APROVADO_CANDIDATA" "$APROVADO_ANTERIOR"; do
@@ -363,7 +404,7 @@ jobs:
             done
             git merge-base --is-ancestor "$APROVADO_CANDIDATA" "origin/$BRANCH_CANDIDATA" || falha "candidata fora de $BRANCH_CANDIDATA"
             git merge-base --is-ancestor "$APROVADO_ANTERIOR" "origin/$BRANCH_ANTERIOR" || falha "anterior fora de $BRANCH_ANTERIOR"
-            confere "base da candidata (dois commits acima)" "$(git rev-parse "$APROVADO_CANDIDATA~2")" "$APROVADO_ANTERIOR"
+            confere_cadeia
             confere "tree da candidata" "$(git rev-parse "$APROVADO_CANDIDATA^{tree}")" "$TREE_CANDIDATA"
             confere "tree da anterior" "$(git rev-parse "$APROVADO_ANTERIOR^{tree}")" "$TREE_ANTERIOR"
             confere "arquivos da candidata" \
