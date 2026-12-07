@@ -777,7 +777,10 @@ class Ticket(Base):
     sla_response_breach: Mapped[bool] = mapped_column(Boolean, default=False)
     sla_resolve_breach: Mapped[bool] = mapped_column(Boolean, default=False)
     sla_paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    sla_total_paused_ms: Mapped[int] = mapped_column(Integer, default=0)
+    # BIGINT, não INTEGER: em milissegundos, o INTEGER estoura em 24 d 20 h 31 min
+    # de pausa (2.147.483.647 ms), e retomar um chamado parado há mais que isso
+    # derrubava o UPDATE inteiro — o chamado não podia ser concluído (TICKET-CLOSE-01).
+    sla_total_paused_ms: Mapped[int] = mapped_column(BigInteger, default=0)
     # Total de minutos ÚTEIS concedidos por extensões de prazo no ciclo ATUAL.
     # Acumulador, e não um prazo já calculado: conceder +3 e depois +1 tem de
     # dar o mesmo que conceder +4, e isso só vale se o prazo for sempre
