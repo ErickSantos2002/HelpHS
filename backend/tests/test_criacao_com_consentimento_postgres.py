@@ -1,5 +1,5 @@
 """
-Criar conta pela equipe com o consentimento marcado (#2751) — contra PostgreSQL real.
+Criar conta pela equipe (#2751) — contra PostgreSQL real.
 
 O defeito
 ---------
@@ -11,20 +11,23 @@ O defeito
 um depende do outro e pode inserir o aceite ANTES do usuário. A `UsersPage`
 manda `lgpd_consent: true` SEMPRE, logo criar conta pela tela caía nisso.
 
-O cadastro público (`POST /auth/register`) não tem o defeito porque faz
-`await db.flush()` entre o usuário e o aceite. A correção é a mesma linha no
-`create_user`; nenhuma regra de consentimento muda.
-
-Só o PostgreSQL prova: a ordem dos INSERTs e a FK são do banco, e os testes de
-`test_users.py` usam sessão dublê.
+A correção
+----------
+1. `await db.flush()` depois do `db.add(user)`, como no `register`: o usuário
+   vai ao banco antes de qualquer linha que aponte para ele.
+2. Opção B (decisão do Rickelme): a equipe não afirma consentimento pelo
+   titular. A conta nasce sem consentimento e o `lgpd_consent` do corpo é
+   ignorado; o titular concede pelo perfil.
 
 O que estes testes prendem
 --------------------------
-- admin e técnico criam conta com consentimento: 201, usuário gravado, um aceite
-  `criado_por_terceiro` sem IP, e a auditoria da criação;
-- sem consentimento continua sem aceite (comportamento de antes);
-- falha ao gravar o aceite não deixa usuário pela metade: a transação é uma só;
-- controle: o cadastro público com consentimento segue 201.
+- admin e técnico criam conta mesmo com `lgpd_consent: true` no corpo (o front
+  publicado ainda manda): 201, usuário gravado sem consentimento, nenhum aceite,
+  e a auditoria da criação;
+- sem o campo, o mesmo resultado;
+- falha depois do flush não deixa usuário pela metade: a transação é uma só;
+- aceites históricos `criado_por_terceiro` não são tocados;
+- controle: o cadastro público com consentimento segue 201 `auto_cadastro`.
 """
 
 import asyncio
@@ -166,7 +169,7 @@ async def http(fabrica):
     app.dependency_overrides.clear()
 
 
-def _corpo(consentimento_marcado: bool) -> dict:
+def _corpo(**extra) -> dict:
     # Dados sintéticos. `.invalid` não serve aqui: o validador de e-mail recusa
     # domínio de uso especial, e o 422 esconderia o caso.
     return {
@@ -175,7 +178,7 @@ def _corpo(consentimento_marcado: bool) -> dict:
         "password": "SenhaForte1",
         "role": "client",
         "phone": "+5511987654321",
-        "lgpd_consent": consentimento_marcado,
+        **extra,
     }
 
 
@@ -192,30 +195,35 @@ async def _aceites(fabrica) -> list[LgpdConsent]:
 # ── Testes ────────────────────────────────────────────────────
 
 
+async def _criacoes_auditadas(fabrica) -> int:
+    async with fabrica() as s:
+        return (
+            await s.execute(
+                select(func.count())
+                .select_from(AuditLog)
+                .where(AuditLog.action == AuditAction.create)
+            )
+        ).scalar_one()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("papel", [UserRole.admin, UserRole.technician])
-async def test_equipe_cria_conta_com_consentimento(http, fabrica, papel):
+async def test_equipe_cria_conta_sem_afirmar_consentimento(http, fabrica, papel):
+    """O front publicado manda `lgpd_consent: true` fixo: a conta sai, sem aceite."""
     ator = await _pessoa(fabrica, papel)
     http.estado["ator"] = ator
-    corpo = _corpo(True)
+    corpo = _corpo(lgpd_consent=True)
 
     resp = await http.post("/api/v1/users", json=corpo)
 
     assert resp.status_code == 201, resp.text
-    assert resp.json()["lgpd_consent"] is True
+    assert resp.json()["lgpd_consent"] is False
 
     criado = await _usuario_por_email(fabrica, corpo["email"])
     assert criado is not None
-    assert criado.lgpd_consent is True
-    assert criado.lgpd_consent_at is not None
-
-    aceites = await _aceites(fabrica)
-    assert len(aceites) == 1
-    assert aceites[0].user_id == criado.id
-    # A regra de antes, intacta: quem marcou foi a equipe, e o IP seria o dela.
-    assert aceites[0].origem == consentimento.ORIGEM_CRIADO_POR_TERCEIRO
-    assert aceites[0].ip is None
-    assert aceites[0].revogado_em is None
+    assert criado.lgpd_consent is False
+    assert criado.lgpd_consent_at is None
+    assert await _aceites(fabrica) == []
 
     async with fabrica() as s:
         auditoria = (
@@ -229,9 +237,9 @@ async def test_equipe_cria_conta_com_consentimento(http, fabrica, papel):
 
 
 @pytest.mark.asyncio
-async def test_sem_consentimento_continua_sem_aceite(http, fabrica):
+async def test_sem_o_campo_tambem_nasce_sem_consentimento(http, fabrica):
     http.estado["ator"] = await _pessoa(fabrica, UserRole.admin)
-    corpo = _corpo(False)
+    corpo = _corpo()
 
     resp = await http.post("/api/v1/users", json=corpo)
 
@@ -244,40 +252,59 @@ async def test_sem_consentimento_continua_sem_aceite(http, fabrica):
 
 
 @pytest.mark.asyncio
-async def test_falha_no_aceite_nao_deixa_usuario_pela_metade(http, fabrica, monkeypatch):
-    """O flush novo grava o usuário antes do aceite, mas na MESMA transação.
+async def test_falha_depois_do_flush_nao_deixa_usuario_pela_metade(http, fabrica):
+    """O flush grava o usuário cedo, mas na MESMA transação.
 
-    Uma origem fora do CHECK faz o INSERT do aceite falhar: o usuário, já
-    enviado ao banco pelo flush, precisa sumir junto.
+    Um ator que não existe no banco faz o INSERT da auditoria falhar (FK de
+    `audit_logs.user_id`) no commit, DEPOIS do flush: o usuário precisa sumir junto.
     """
-    http.estado["ator"] = await _pessoa(fabrica, UserRole.admin)
-    monkeypatch.setattr(consentimento, "ORIGEM_CRIADO_POR_TERCEIRO", "origem_que_nao_existe")
-    corpo = _corpo(True)
+    fantasma = User(id=uuid.uuid4(), role=UserRole.admin, status=UserStatus.active)
+    http.estado["ator"] = fantasma
+    corpo = _corpo(lgpd_consent=True)
 
     with pytest.raises(IntegrityError):
         await http.post("/api/v1/users", json=corpo)
 
     assert await _usuario_por_email(fabrica, corpo["email"]) is None
     assert await _aceites(fabrica) == []
+    assert await _criacoes_auditadas(fabrica) == 0
+
+
+@pytest.mark.asyncio
+async def test_aceite_historico_da_equipe_nao_e_tocado(http, fabrica):
+    """Registros `criado_por_terceiro` de antes ficam como estão: nada os reescreve."""
+    # Técnico: cliente ativo exigiria telefone, e o papel não importa aqui.
+    antigo = await _pessoa(fabrica, UserRole.technician)
     async with fabrica() as s:
-        criacoes = (
-            await s.execute(
-                select(func.count())
-                .select_from(AuditLog)
-                .where(AuditLog.action == AuditAction.create)
-            )
-        ).scalar_one()
-    assert criacoes == 0
+        consentimento.registra_aceite(
+            s,
+            user_id=antigo.id,
+            origem=consentimento.ORIGEM_CRIADO_POR_TERCEIRO,
+            ip=None,
+            agora=_AGORA,
+        )
+        await s.commit()
+    (antes,) = await _aceites(fabrica)
+    http.estado["ator"] = await _pessoa(fabrica, UserRole.admin)
+
+    resp = await http.post("/api/v1/users", json=_corpo(lgpd_consent=True))
+
+    assert resp.status_code == 201, resp.text
+    (depois,) = await _aceites(fabrica)
+    assert depois.id == antes.id
+    assert depois.user_id == antigo.id
+    assert depois.origem == consentimento.ORIGEM_CRIADO_POR_TERCEIRO
+    assert depois.revogado_em is None
 
 
 @pytest.mark.asyncio
 async def test_cadastro_publico_com_consentimento_continua_201(http, fabrica):
-    """Controle: o `register` já fazia o flush e nunca teve o defeito.
+    """Controle: o titular que marca a caixa no cadastro público segue gravando o aceite.
 
-    Prende os dois caminhos de criação de conta no mesmo banco real, para o
-    #2751 não ser confundido com o cadastro público.
+    Prende os dois caminhos de criação de conta no mesmo banco real: a opção B
+    vale para a equipe, não para o titular.
     """
-    corpo = {k: v for k, v in _corpo(True).items() if k != "role"}
+    corpo = {k: v for k, v in _corpo(lgpd_consent=True).items() if k != "role"}
 
     resp = await http.post("/api/v1/auth/register", json=corpo)
 

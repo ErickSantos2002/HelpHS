@@ -172,7 +172,7 @@ async def test_sem_termos_de_uso_o_aceite_grava_nulo(revisoes):
 
 
 # ══════════════════════════════════════════════════════════════
-# Caminho 2 — a equipe cria a conta: aceite afirmado por terceiro
+# Caminho 2 — a equipe cria a conta: NÃO afirma consentimento (#2751, opção B)
 # ══════════════════════════════════════════════════════════════
 
 
@@ -188,7 +188,10 @@ def _corpo_criacao(consentiu: bool) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_conta_criada_pela_equipe_nao_se_disfarca_de_auto_cadastro(patch_redis, revisoes):
+async def test_conta_criada_pela_equipe_nao_grava_aceite_mesmo_marcada(patch_redis, revisoes):
+    """O consentimento é do titular. O front publicado manda `true` fixo, e antes
+    isso gravava um aceite `criado_por_terceiro` e um "Concedido" no perfil sem
+    que a pessoa tivesse aceitado. Agora o campo é ignorado."""
     from app.core.database import get_db
 
     gen, adicionados, _ = _sessao()
@@ -199,14 +202,11 @@ async def test_conta_criada_pela_equipe_nao_se_disfarca_de_auto_cadastro(patch_r
         resp = await c.post("/api/v1/users", json=_corpo_criacao(True))
 
     assert resp.status_code == 201, resp.text
+    assert resp.json()["lgpd_consent"] is False
     usuario = next(o for o in adicionados if isinstance(o, User))
-    [aceite] = _aceites(adicionados)
-    assert aceite.user_id == usuario.id
-    assert aceite.origem == ORIGEM_CRIADO_POR_TERCEIRO
-    assert aceite.revisao_politica == "07"
-    # O IP da requisição é o de quem CRIOU a conta, não o do titular: gravá-lo
-    # faria o registro afirmar de onde a pessoa aceitou, e ela não aceitou.
-    assert aceite.ip is None
+    assert usuario.lgpd_consent is False
+    assert usuario.lgpd_consent_at is None
+    assert _aceites(adicionados) == []
 
 
 @pytest.mark.asyncio

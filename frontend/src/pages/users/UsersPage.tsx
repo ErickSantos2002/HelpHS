@@ -339,7 +339,8 @@ function CreateModal({ onClose, onSaved }: { onClose: () => void; onSaved: (u: U
     try {
       const user = await createUser({
         ...values,
-        lgpd_consent: true,
+        // Sem `lgpd_consent`: a conta nasce sem consentimento e o próprio
+        // titular o concede pelo perfil (#2751, opção B).
         phone: toE164(values.phone) ?? undefined,
         department: values.department || undefined,
       });
