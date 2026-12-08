@@ -203,25 +203,114 @@ jobs:
           }
 
           # varre <segredo>... — nenhum valor pode aparecer nas evidências, nem
-          # URL de banco com senha. Achou: evidências retidas, só o aviso sai.
+          # URL de banco com senha, nem JWT, Bearer ou chave privada (no conteúdo
+          # ou no nome do arquivo); as mesmas quatro regras de imagens e smoke.
+          # Achou: evidências retidas, só o aviso sai.
           varre() {
-            local segredo rc n
+            local -a r_id=() r_modo=() r_padrao=()
+            local s k=0
+            for s in "$@"; do k=$((k + 1)); r_id+=("segredo-$k"); r_modo+=(F); r_padrao+=("$s"); done
+            r_id+=(url-banco); r_modo+=(E); r_padrao+=('postgresql(\+asyncpg)?://[^:/@ ]+:[^@ ]+@')
+            r_id+=(jwt); r_modo+=(E); r_padrao+=('eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}')
+            r_id+=(bearer); r_modo+=(E); r_padrao+=('[Bb]earer [A-Za-z0-9._-]{20,}')
+            r_id+=(chave-privada); r_modo+=(E); r_padrao+=('BEGIN [A-Z ]*PRIVATE KEY')
+            varre_regras
+          }
+          # categoria <arquivo> — "<categoria> <etapa>", de uma tabela fixa. O
+          # nome do arquivo nunca sai daqui: ele também pode carregar segredo.
+          categoria() {
+            case "${1##*/}" in
+              bases.txt) echo "bases-e-deriva bases-fixadas" ;;
+              build-api.log) echo "log-de-build build-da-api" ;;
+              build-*.log) echo "log-de-build construcao-das-imagens" ;;
+              dist-*.sha256) echo "manifesto-do-dist construcao-das-imagens" ;;
+              inspect-*.json | history-*.txt | arquivos-*.txt | nginx-t-*.log | nginx-rotas-*.log) echo "inspecao-da-imagem inspecao" ;;
+              imagens.txt) echo "identidade-das-imagens exportacao-ou-carga" ;;
+              commits.txt | verificacoes.txt) echo "referencias-e-verificacoes varias" ;;
+              versoes.log | resumo.tsv | npm-ci.log | scripts-instalacao.log | eslint.log | tsc.log | vitest.log | build.log | npm-audit.log | gate.log) echo "log-de-gate gates" ;;
+              playwright-*) echo "playwright smoke-ou-recuperacao" ;;
+              seeds-e2e.log | tecnico.log) echo "dados-sinteticos preparo-dos-dados" ;;
+              ambiente.txt) echo "ambiente rede-banco-redis-api" ;;
+              api-boot.log | front-*.log | final-*.log) echo "log-de-conteiner coleta" ;;
+              *) echo "nao-catalogado desconhecida" ;;
+            esac
+          }
+
+          # aviso_seguro <arquivo> — o próprio aviso só sai se tiver apenas o
+          # vocabulário fixo e nenhuma das regras casar com ele.
+          aviso_seguro() {
+            local i rc
+            rc=0; LC_ALL=C grep -qv '^[A-Za-z0-9 .,:;=#_()/-]*$' -- "$1" || rc=$?
+            [ "$rc" = 1 ] || return 1
+            for i in "${!r_id[@]}"; do
+              [ -n "${r_padrao[$i]}" ] || continue
+              rc=0; grep -qa"${r_modo[$i]}" -f <(printf '%s\n' "${r_padrao[$i]}") -- "$1" || rc=$?
+              [ "$rc" = 1 ] || return 1
+            done
+          }
+
+          # varre_regras — aplica r_id/r_modo/r_padrao (de quem chamou) ao
+          # conteúdo e ao NOME de cada arquivo das evidências. Achou, ou o
+          # detector falhou: tudo é apagado e, no máximo, sai um aviso com
+          # regra, alvo, ordinal do arquivo, categoria, etapa e ocorrências.
+          varre_regras() {
+            local -a arquivos=()
+            local f i n q rc m motivo="" achados="" cat etapa lista="$BASE/varre-lista.tmp"
             AVISO="$BASE/aviso"
+            anota() { # <regra> <alvo> <índice ou -> <ocorrências> <motivo>
+              if [ "$3" = "-" ]; then cat="-"; etapa="-"; else read -r cat etapa <<< "$(categoria "${arquivos[$3]}")"; fi
+              achados+="achado regra=$1 alvo=$2 arquivo=$([ "$3" = "-" ] && echo - || echo "#$(($3 + 1))") categoria=$cat etapa=$etapa ocorrencias=$4"$'\n'
+              [ -n "$motivo" ] || motivo="$5"
+            }
             retem() {
-              echo "::error::$1 — evidências retidas; no máximo o aviso é publicado"
-              if mkdir -p "$AVISO" && printf 'Evidencias retidas: %s.\nOs logs desta execucao nao foram publicados.\n' "$1" > "$AVISO/EVIDENCIAS-RETIDAS.txt"; then
+              echo "::error::$motivo: evidencias retidas; no maximo o aviso e publicado"
+              rm -rf "$AVISO"
+              if mkdir -p "$AVISO" && {
+                printf 'Evidencias retidas: %s.\nOs logs desta execucao nao foram publicados.\n' "$motivo"
+                printf 'job=%s arquivos-varridos=%s\n' "${GITHUB_JOB:-desconhecido}" "${#arquivos[@]}"
+                printf '%s' "$achados"
+                printf 'publicacao=somente-este-aviso\n'
+              } > "$AVISO/EVIDENCIAS-RETIDAS.txt" && aviso_seguro "$AVISO/EVIDENCIAS-RETIDAS.txt"; then
+                cat "$AVISO/EVIDENCIAS-RETIDAS.txt"
                 echo "publicar=aviso" >> "$GITHUB_OUTPUT"
+              else
+                rm -rf "$AVISO"
+                echo "::error::o aviso de retencao nao passou na propria conferencia: nada e publicado"
               fi
               find "$EVID" -mindepth 1 -delete || true
               exit 1
             }
-            for segredo in "$@"; do
-              [ -n "$segredo" ] || retem "segredo do laboratório ausente do ambiente, conferência impossível"
-              rc=0; grep -rlF -f <(printf '%s\n' "$segredo") -- "$EVID" > /dev/null || rc=$?
-              case "$rc" in 1) ;; 0) retem "credencial do laboratório encontrada nas evidências" ;; *) retem "a busca por credenciais falhou ($rc)" ;; esac
+            rc=0; find "$EVID" -type f -print0 > "$lista" || rc=$?
+            [ "$rc" = 0 ] || { anota erro-do-detector listagem - 0 "a listagem das evidencias falhou ($rc)"; retem; }
+            mapfile -d '' -t arquivos < <(LC_ALL=C sort -z "$lista")
+            rm -f "$lista"
+            for i in "${!r_id[@]}"; do
+              if [ -z "${r_padrao[$i]}" ]; then
+                anota segredo-ausente ambiente - 0 "segredo do laboratorio ausente do ambiente, conferencia impossivel"; continue
+              fi
+              case "${r_id[$i]}" in
+                segredo-*) m="credencial do laboratorio encontrada nas evidencias" ;;
+                url-banco) m="URL de banco com credencial nas evidencias" ;;
+                *) m="token ou chave privada nas evidencias" ;;
+              esac
+              for n in "${!arquivos[@]}"; do
+                f=${arquivos[$n]}
+                rc=0; grep -qa"${r_modo[$i]}" -f <(printf '%s\n' "${r_padrao[$i]}") -- "$f" || rc=$?
+                case "$rc" in
+                  1) ;;
+                  0) q=$(grep -oa"${r_modo[$i]}" -f <(printf '%s\n' "${r_padrao[$i]}") -- "$f" | wc -l) || q="?"
+                     anota "${r_id[$i]}" conteudo "$n" "$q" "$m" ;;
+                  *) anota erro-do-detector "${r_id[$i]}" "$n" 0 "a busca por ${r_id[$i]} falhou ($rc)" ;;
+                esac
+                rc=0; printf '%s\n' "${f##*/}" | grep -qa"${r_modo[$i]}" -f <(printf '%s\n' "${r_padrao[$i]}") || rc=$?
+                case "$rc" in
+                  1) ;;
+                  0) anota "${r_id[$i]}" nome-do-arquivo "$n" 1 "padrao sensivel no nome de arquivo das evidencias" ;;
+                  *) anota erro-do-detector "${r_id[$i]}" "$n" 0 "a busca por ${r_id[$i]} falhou ($rc)" ;;
+                esac
+              done
             done
-            rc=0; grep -rlE 'postgresql(\+asyncpg)?://[^:/@ ]+:[^@ ]+@' -- "$EVID" > /dev/null || rc=$?
-            case "$rc" in 1) ;; 0) retem "URL de banco com credencial nas evidências" ;; *) retem "a busca por URL de banco falhou ($rc)" ;; esac
+            [ -z "$achados" ] || retem
             # Manifesto: sem evidência, ou com falha ao gerá-lo ou conferi-lo, nada
             # é publicado (nem o artefato, nem o aviso).
             n=$(find "$EVID" -type f ! -name SHA256SUMS.txt | wc -l) \
@@ -290,13 +379,26 @@ jobs:
         run: |
           . "$BASE/lib.sh"
           docker pull -q "$IMAGEM_NODE" > /dev/null
+          # Testes de contrato da candidata leem estes arquivos do backend DELA
+          # (`../backend` a partir de `frontend/`). Só eles entram, em leitura;
+          # a API do smoke é outra coisa (APROVADO_API).
+          contrato=()
+          for f in app/models/models.py app/routers/tickets.py app/schemas/ticket.py; do
+            [ -f "$BASE/arvores/candidata/backend/$f" ] || falha "backend/$f ausente da candidata"
+            contrato+=(-v "$BASE/arvores/candidata/backend/$f:/gate/backend/$f:ro")
+          done
+          ok "testes de contrato: $(( ${#contrato[@]} / 2 )) arquivos do backend da candidata ($APROVADO_CANDIDATA), em leitura"
+          # no_node <script> [opção do docker run]... — sem VITE_API_URL por
+          # padrão: só o build recebe a do laboratório (o Vitest testa o default).
           no_node() {
+            local s="$1"; shift
             docker run --rm --network bridge \
               -v "$BASE/arvores/candidata/frontend:/gate/frontend" \
+              "${contrato[@]}" \
               -v "$BASE/gate-github:/gate/.github:ro" \
               -v "$BASE/scripts:/scripts:ro" \
-              -w /gate/frontend -e CI=1 -e VITE_API_URL="$VITE_API_URL_LAB" \
-              "$IMAGEM_NODE" sh "/scripts/$1.sh"
+              -w /gate/frontend -e CI=1 "$@" \
+              "$IMAGEM_NODE" sh "/scripts/$s.sh"
           }
           no_node versoes > "$EVID/versoes.log" 2>&1 || falha "não consegui ler as versões do contêiner"
           cat "$EVID/versoes.log"
@@ -307,8 +409,9 @@ jobs:
 
           printf 'gate\texit\tsegundos\n' > "$EVID/resumo.tsv"
           for g in npm-ci scripts-instalacao eslint tsc vitest build npm-audit gate; do
-            ini=$(date +%s); rc=0
-            no_node "$g" > "$EVID/$g.log" 2>&1 || rc=$?
+            ini=$(date +%s); rc=0; extra=()
+            [ "$g" = build ] && extra=(-e "VITE_API_URL=$VITE_API_URL_LAB")
+            no_node "$g" "${extra[@]}" > "$EVID/$g.log" 2>&1 || rc=$?
             printf '%s\t%s\t%s\n' "$g" "$rc" "$(( $(date +%s) - ini ))" | tee -a "$EVID/resumo.tsv"
           done
           # npm audit sai com 1 enquanto houver advisory no baseline; quem
@@ -440,15 +543,66 @@ jobs:
             jq -en --argjson i "$(camadas "$1")" --argjson b "$(camadas "$2")" '$i[0:($b | length)] == $b' > /dev/null
           }
 
-          # digest_atual <repositório> <tag> — para onde a tag pública aponta hoje.
+          # digest_atual <repositório> <tag> <saída> — para onde a tag pública
+          # aponta hoje. O digest vai para o arquivo <saída>, e NÃO para o stdout:
+          # o `::add-mask::` precisa sair no stdout do passo, e quem capturava o
+          # stdout com $(...) levava junto o token do registry (R23: o token caiu
+          # em bases.txt e as evidências foram retidas). Fora de sha256:<64 hex>,
+          # nada é aceito.
           digest_atual() {
-            local token
-            token=$(curl -fsS -m 20 "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$1:pull" | jq -r '.token')
+            local token d
+            : > "$3"
+            token=$(curl -fsS -m 20 "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$1:pull" | jq -r '.token') || return 1
+            [ -n "$token" ] && [ "$token" != null ] || return 1
             echo "::add-mask::$token"
-            curl -fsSI -m 20 -H "Authorization: Bearer $token" \
+            d=$(curl -fsSI -m 20 -H "Authorization: Bearer $token" \
               -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
-              "https://registry-1.docker.io/v2/$1/manifests/$2" | tr -d '\r' | awk -F': ' 'tolower($1) == "docker-content-digest" {print $2}'
+              "https://registry-1.docker.io/v2/$1/manifests/$2" | tr -d '\r' | awk -F': ' 'tolower($1) == "docker-content-digest" {print $2}') || return 1
+            [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+            printf '%s\n' "$d" > "$3"
           }
+
+          # extrai <imagem> <caminho> <destino> — copia a pasta da imagem para o
+          # runner sem executar nada dela (docker create + docker cp).
+          extrai() {
+            local c rc=0
+            mkdir -p "$3"
+            c=$(docker create --network none "$1") || return 1
+            docker cp "$c:$2/." "$3" || rc=$?
+            docker rm -f "$c" > /dev/null || true
+            return "$rc"
+          }
+
+          # manifesto <pasta> <saída> <rótulo> — SHA-256 de todos os arquivos,
+          # com as ferramentas GNU do runner e nomes delimitados por NUL (há
+          # asset com espaço no nome). Falha com pasta vazia, leitura com erro,
+          # contagem diferente, nome que exige escape (quebra de linha ou barra
+          # invertida) ou hash de entrada padrão. A saída fica fora da pasta.
+          manifesto() {
+            local n
+            case "$2" in "$1"/*) falha "$3: o manifesto não pode ficar dentro da pasta medida" ;; esac
+            n=$(cd "$1" && find . -type f -print0 | tr -cd '\0' | wc -c) || falha "$3: contagem dos arquivos falhou"
+            [ "$n" -gt 0 ] || falha "$3: pasta vazia"
+            (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum --) > "$2" \
+              || falha "$3: SHA-256 dos arquivos falhou"
+            confere "$3: linhas do manifesto = arquivos" "$(wc -l < "$2" | tr -d ' ')" "$n"
+            confere_manifesto "$2" "$3"
+          }
+
+          # confere_manifesto <manifesto> <rótulo> — roda ao gerar e de novo logo
+          # antes de cada `sha256sum -c`: não vazio, nenhum nome escapado, nenhum
+          # hash da entrada padrão (`-`), e toda linha no formato "<64 hex> ./<nome>"
+          # (dois espaços no GNU do runner; " *" no modo binário). Uma linha a mais
+          # com `-` faria o `-c` ler a entrada padrão e aprovar o hash do vazio.
+          confere_manifesto() {
+            [ -s "$1" ] || falha "$2: manifesto vazio"
+            ! grep -q '^\\' "$1" || falha "$2: nome de arquivo com quebra de linha ou barra invertida"
+            ! grep -qE '^[0-9a-f]{64} [ *]-$' "$1" || falha "$2: hash da entrada padrão no manifesto"
+            ! grep -qvE '^[0-9a-f]{64} [ *]\./' "$1" || falha "$2: linha fora do formato do manifesto"
+          }
+
+          # nomes <manifesto> — os nomes, um por linha, na ordem do manifesto.
+          nomes() { sed -E 's/^[0-9a-f]{64} [ *]//' "$1"; }
 
           # http <contêiner> <caminho> — status pelo wget do BusyBox, dentro do contêiner.
           http() {
@@ -460,21 +614,112 @@ jobs:
           }
           corpo() { docker exec "$1" sh -c 'wget -q -O - "http://127.0.0.1$0" | md5sum | cut -d" " -f1' "$2"; }
 
+          # varre — nem URL de banco com senha, nem token ou chave privada, no
+          # conteúdo ou no nome das evidências. Achou: retidas, só o aviso sai.
+          # As três regras de token são a antiga alternativa, separada por nome.
           varre() {
-            local rc n
+            local -a r_id=() r_modo=() r_padrao=()
+            r_id+=(url-banco); r_modo+=(E); r_padrao+=('postgresql(\+asyncpg)?://[^:/@ ]+:[^@ ]+@')
+            r_id+=(jwt); r_modo+=(E); r_padrao+=('eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}')
+            r_id+=(bearer); r_modo+=(E); r_padrao+=('[Bb]earer [A-Za-z0-9._-]{20,}')
+            r_id+=(chave-privada); r_modo+=(E); r_padrao+=('BEGIN [A-Z ]*PRIVATE KEY')
+            varre_regras
+          }
+          # categoria <arquivo> — "<categoria> <etapa>", de uma tabela fixa. O
+          # nome do arquivo nunca sai daqui: ele também pode carregar segredo.
+          categoria() {
+            case "${1##*/}" in
+              bases.txt) echo "bases-e-deriva bases-fixadas" ;;
+              build-api.log) echo "log-de-build build-da-api" ;;
+              build-*.log) echo "log-de-build construcao-das-imagens" ;;
+              dist-*.sha256) echo "manifesto-do-dist construcao-das-imagens" ;;
+              inspect-*.json | history-*.txt | arquivos-*.txt | nginx-t-*.log | nginx-rotas-*.log) echo "inspecao-da-imagem inspecao" ;;
+              imagens.txt) echo "identidade-das-imagens exportacao-ou-carga" ;;
+              commits.txt | verificacoes.txt) echo "referencias-e-verificacoes varias" ;;
+              versoes.log | resumo.tsv | npm-ci.log | scripts-instalacao.log | eslint.log | tsc.log | vitest.log | build.log | npm-audit.log | gate.log) echo "log-de-gate gates" ;;
+              playwright-*) echo "playwright smoke-ou-recuperacao" ;;
+              seeds-e2e.log | tecnico.log) echo "dados-sinteticos preparo-dos-dados" ;;
+              ambiente.txt) echo "ambiente rede-banco-redis-api" ;;
+              api-boot.log | front-*.log | final-*.log) echo "log-de-conteiner coleta" ;;
+              *) echo "nao-catalogado desconhecida" ;;
+            esac
+          }
+
+          # aviso_seguro <arquivo> — o próprio aviso só sai se tiver apenas o
+          # vocabulário fixo e nenhuma das regras casar com ele.
+          aviso_seguro() {
+            local i rc
+            rc=0; LC_ALL=C grep -qv '^[A-Za-z0-9 .,:;=#_()/-]*$' -- "$1" || rc=$?
+            [ "$rc" = 1 ] || return 1
+            for i in "${!r_id[@]}"; do
+              [ -n "${r_padrao[$i]}" ] || continue
+              rc=0; grep -qa"${r_modo[$i]}" -f <(printf '%s\n' "${r_padrao[$i]}") -- "$1" || rc=$?
+              [ "$rc" = 1 ] || return 1
+            done
+          }
+
+          # varre_regras — aplica r_id/r_modo/r_padrao (de quem chamou) ao
+          # conteúdo e ao NOME de cada arquivo das evidências. Achou, ou o
+          # detector falhou: tudo é apagado e, no máximo, sai um aviso com
+          # regra, alvo, ordinal do arquivo, categoria, etapa e ocorrências.
+          varre_regras() {
+            local -a arquivos=()
+            local f i n q rc m motivo="" achados="" cat etapa lista="$BASE/varre-lista.tmp"
             AVISO="$BASE/aviso"
+            anota() { # <regra> <alvo> <índice ou -> <ocorrências> <motivo>
+              if [ "$3" = "-" ]; then cat="-"; etapa="-"; else read -r cat etapa <<< "$(categoria "${arquivos[$3]}")"; fi
+              achados+="achado regra=$1 alvo=$2 arquivo=$([ "$3" = "-" ] && echo - || echo "#$(($3 + 1))") categoria=$cat etapa=$etapa ocorrencias=$4"$'\n'
+              [ -n "$motivo" ] || motivo="$5"
+            }
             retem() {
-              echo "::error::$1 — evidências retidas; no máximo o aviso é publicado"
-              if mkdir -p "$AVISO" && printf 'Evidencias retidas: %s.\nOs logs desta execucao nao foram publicados.\n' "$1" > "$AVISO/EVIDENCIAS-RETIDAS.txt"; then
+              echo "::error::$motivo: evidencias retidas; no maximo o aviso e publicado"
+              rm -rf "$AVISO"
+              if mkdir -p "$AVISO" && {
+                printf 'Evidencias retidas: %s.\nOs logs desta execucao nao foram publicados.\n' "$motivo"
+                printf 'job=%s arquivos-varridos=%s\n' "${GITHUB_JOB:-desconhecido}" "${#arquivos[@]}"
+                printf '%s' "$achados"
+                printf 'publicacao=somente-este-aviso\n'
+              } > "$AVISO/EVIDENCIAS-RETIDAS.txt" && aviso_seguro "$AVISO/EVIDENCIAS-RETIDAS.txt"; then
+                cat "$AVISO/EVIDENCIAS-RETIDAS.txt"
                 echo "publicar=aviso" >> "$GITHUB_OUTPUT"
+              else
+                rm -rf "$AVISO"
+                echo "::error::o aviso de retencao nao passou na propria conferencia: nada e publicado"
               fi
               find "$EVID" -mindepth 1 -delete || true
               exit 1
             }
-            rc=0; grep -rlE 'postgresql(\+asyncpg)?://[^:/@ ]+:[^@ ]+@' -- "$EVID" > /dev/null || rc=$?
-            case "$rc" in 1) ;; 0) retem "URL de banco com credencial nas evidências" ;; *) retem "a busca por URL de banco falhou ($rc)" ;; esac
-            rc=0; grep -rlE 'eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}|[Bb]earer [A-Za-z0-9._-]{20,}|BEGIN [A-Z ]*PRIVATE KEY' -- "$EVID" > /dev/null || rc=$?
-            case "$rc" in 1) ;; 0) retem "token ou chave privada nas evidências" ;; *) retem "a busca por tokens falhou ($rc)" ;; esac
+            rc=0; find "$EVID" -type f -print0 > "$lista" || rc=$?
+            [ "$rc" = 0 ] || { anota erro-do-detector listagem - 0 "a listagem das evidencias falhou ($rc)"; retem; }
+            mapfile -d '' -t arquivos < <(LC_ALL=C sort -z "$lista")
+            rm -f "$lista"
+            for i in "${!r_id[@]}"; do
+              if [ -z "${r_padrao[$i]}" ]; then
+                anota segredo-ausente ambiente - 0 "segredo do laboratorio ausente do ambiente, conferencia impossivel"; continue
+              fi
+              case "${r_id[$i]}" in
+                segredo-*) m="credencial do laboratorio encontrada nas evidencias" ;;
+                url-banco) m="URL de banco com credencial nas evidencias" ;;
+                *) m="token ou chave privada nas evidencias" ;;
+              esac
+              for n in "${!arquivos[@]}"; do
+                f=${arquivos[$n]}
+                rc=0; grep -qa"${r_modo[$i]}" -f <(printf '%s\n' "${r_padrao[$i]}") -- "$f" || rc=$?
+                case "$rc" in
+                  1) ;;
+                  0) q=$(grep -oa"${r_modo[$i]}" -f <(printf '%s\n' "${r_padrao[$i]}") -- "$f" | wc -l) || q="?"
+                     anota "${r_id[$i]}" conteudo "$n" "$q" "$m" ;;
+                  *) anota erro-do-detector "${r_id[$i]}" "$n" 0 "a busca por ${r_id[$i]} falhou ($rc)" ;;
+                esac
+                rc=0; printf '%s\n' "${f##*/}" | grep -qa"${r_modo[$i]}" -f <(printf '%s\n' "${r_padrao[$i]}") || rc=$?
+                case "$rc" in
+                  1) ;;
+                  0) anota "${r_id[$i]}" nome-do-arquivo "$n" 1 "padrao sensivel no nome de arquivo das evidencias" ;;
+                  *) anota erro-do-detector "${r_id[$i]}" "$n" 0 "a busca por ${r_id[$i]} falhou ($rc)" ;;
+                esac
+              done
+            done
+            [ -z "$achados" ] || retem
             # Manifesto: sem evidência, ou com falha ao gerá-lo ou conferi-lo, nada
             # é publicado (nem o artefato, nem o aviso).
             n=$(find "$EVID" -type f ! -name SHA256SUMS.txt | wc -l) \
@@ -520,7 +765,10 @@ jobs:
             confere "tag local $tag = imagem fixada" "$(docker image inspect -f '{{.Id}}' "$tag")" "$(docker image inspect -f '{{.Id}}' "$fixada")"
             echo "$tag repo_digests=$(docker image inspect -f '{{json .RepoDigests}}' "$tag")" >> "$EVID/bases.txt"
             fixado=${fixada##*@}
-            atual=$(digest_atual "$repo" "$rotulo" || true)
+            atual=""
+            if digest_atual "$repo" "$rotulo" "$BASE/digest-atual.tmp"; then atual=$(cat "$BASE/digest-atual.tmp"); fi
+            rm -f "$BASE/digest-atual.tmp"
+            [[ "$atual" =~ ^sha256:[0-9a-f]{64}$ ]] || atual=""
             echo "$tag fixado=$fixado tag-hoje=${atual:-indisponivel}" | tee -a "$EVID/bases.txt"
             if [ -z "$atual" ]; then
               echo "::warning::não consegui medir a deriva de $tag"
@@ -554,12 +802,15 @@ jobs:
             confere "$nome: camadas acima do nginx fixado" \
               "$(jq -n --argjson i "$(camadas "$P-front-$nome")" --argjson b "$(camadas "$IMAGEM_NGINX")" '($i | length) - ($b | length)')" "2"
             # E o que o nginx serve é, arquivo por arquivo, o dist que o builder
-            # sobre o node fixado produziu. Sem isso, a imagem falha aqui.
-            docker run --rm --network none --entrypoint sh "$P-builder-$nome" -c \
-              'cd /app/dist && find . -type f | sort | xargs sha256sum' > "$EVID/dist-$nome.sha256"
-            [ -s "$EVID/dist-$nome.sha256" ] || falha "$nome: dist do builder vazio"
-            docker run --rm -i --network none --entrypoint sh "$P-front-$nome" -c \
-              'cd /usr/share/nginx/html && sha256sum -c -s -' < "$EVID/dist-$nome.sha256" \
+            # sobre o node fixado produziu. Sem isso, a imagem falha aqui. As
+            # duas pastas saem das imagens para o runner e a comparação roda
+            # com o GNU dele (a R23 parou num `xargs` sem NUL no BusyBox).
+            rm -rf "$BASE/dist/$nome"
+            extrai "$P-builder-$nome" /app/dist "$BASE/dist/$nome/builder" || falha "$nome: não consegui extrair o dist do builder"
+            extrai "$P-front-$nome" /usr/share/nginx/html "$BASE/dist/$nome/servido" || falha "$nome: não consegui extrair o que a imagem serve"
+            manifesto "$BASE/dist/$nome/builder" "$EVID/dist-$nome.sha256" "$nome: dist do builder"
+            confere_manifesto "$EVID/dist-$nome.sha256" "$nome: dist do builder"
+            (cd "$BASE/dist/$nome/servido" && sha256sum -c --strict --quiet "$EVID/dist-$nome.sha256" < /dev/null) \
               || falha "$nome: o que a imagem final serve difere do dist do builder"
             ok "$nome: $(wc -l < "$EVID/dist-$nome.sha256") arquivos servidos = dist do builder (SHA-256)"
             docker rmi -f "$P-builder-$nome" > /dev/null
@@ -609,9 +860,12 @@ jobs:
             [ "$n_novos" -ge 1 ] && ! grep -qvE '^(COPY|EXPOSE|CMD) ' "$EVID/history-novos-$nome.txt" \
               || falha "$nome: o histórico acima da base tem instrução além de COPY, EXPOSE e CMD"
             ok "$nome: histórico acima da base só com COPY, EXPOSE e CMD ($n_novos)"
-            dentro 'cd /usr/share/nginx/html && find . -type f' | LC_ALL=C sort > "$EVID/arquivos-$nome.txt"
+            # A lista vem da pasta extraída no passo anterior; o manifesto já
+            # recusou nome com quebra de linha, então uma linha é um nome. O
+            # `awk '{print $2}'` antigo cortava o nome no primeiro espaço.
+            (cd "$BASE/dist/$nome/servido" && find . -type f -print0 | LC_ALL=C sort -z | tr '\0' '\n') > "$EVID/arquivos-$nome.txt"
             confere "$nome: arquivos servidos fora do dist (o 50x.html da base)" \
-              "$(LC_ALL=C comm -13 <(awk '{print $2}' "$EVID/dist-$nome.sha256" | LC_ALL=C sort) "$EVID/arquivos-$nome.txt" | paste -sd' ' -)" "./50x.html"
+              "$(LC_ALL=C comm -13 <(nomes "$EVID/dist-$nome.sha256" | LC_ALL=C sort) "$EVID/arquivos-$nome.txt" | paste -sd' ' -)" "./50x.html"
             confere "$nome: arquivos proibidos no que o nginx serve" \
               "$(dentro 'find /usr/share/nginx/html /etc/nginx/conf.d \( -name ".env*" -o -name ".git" -o -name ".npmrc" -o -name "*.pem" -o -name "*.key" -o -name "*.p12" -o -name "id_rsa*" -o -name "*.map" -o -name "package*.json" \) | wc -l')" "0"
             confere "$nome: arquivos servidos com padrão de credencial" \
@@ -894,26 +1148,117 @@ jobs:
           }
           conta_msg() { sql homolog "select count(*) from chat_messages where content = '$1'"; }
 
+          # varre — nenhuma senha do laboratório, URL de banco com senha, token
+          # ou chave privada, no conteúdo ou no nome das evidências. Achou:
+          # retidas, só o aviso sai. As três regras de token são a antiga
+          # alternativa, separada por nome.
           varre() {
-            local segredo rc n
+            local -a r_id=() r_modo=() r_padrao=()
+            local s k=0
+            for s in "${PG_SENHA:-}" "${ADMIN_SENHA:-}" "${E2E_SENHA:-}" "${TECNICO_SENHA:-}"; do
+              k=$((k + 1)); r_id+=("segredo-$k"); r_modo+=(F); r_padrao+=("$s")
+            done
+            r_id+=(url-banco); r_modo+=(E); r_padrao+=('postgresql(\+asyncpg)?://[^:/@ ]+:[^@ ]+@')
+            r_id+=(jwt); r_modo+=(E); r_padrao+=('eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}')
+            r_id+=(bearer); r_modo+=(E); r_padrao+=('[Bb]earer [A-Za-z0-9._-]{20,}')
+            r_id+=(chave-privada); r_modo+=(E); r_padrao+=('BEGIN [A-Z ]*PRIVATE KEY')
+            varre_regras
+          }
+          # categoria <arquivo> — "<categoria> <etapa>", de uma tabela fixa. O
+          # nome do arquivo nunca sai daqui: ele também pode carregar segredo.
+          categoria() {
+            case "${1##*/}" in
+              bases.txt) echo "bases-e-deriva bases-fixadas" ;;
+              build-api.log) echo "log-de-build build-da-api" ;;
+              build-*.log) echo "log-de-build construcao-das-imagens" ;;
+              dist-*.sha256) echo "manifesto-do-dist construcao-das-imagens" ;;
+              inspect-*.json | history-*.txt | arquivos-*.txt | nginx-t-*.log | nginx-rotas-*.log) echo "inspecao-da-imagem inspecao" ;;
+              imagens.txt) echo "identidade-das-imagens exportacao-ou-carga" ;;
+              commits.txt | verificacoes.txt) echo "referencias-e-verificacoes varias" ;;
+              versoes.log | resumo.tsv | npm-ci.log | scripts-instalacao.log | eslint.log | tsc.log | vitest.log | build.log | npm-audit.log | gate.log) echo "log-de-gate gates" ;;
+              playwright-*) echo "playwright smoke-ou-recuperacao" ;;
+              seeds-e2e.log | tecnico.log) echo "dados-sinteticos preparo-dos-dados" ;;
+              ambiente.txt) echo "ambiente rede-banco-redis-api" ;;
+              api-boot.log | front-*.log | final-*.log) echo "log-de-conteiner coleta" ;;
+              *) echo "nao-catalogado desconhecida" ;;
+            esac
+          }
+
+          # aviso_seguro <arquivo> — o próprio aviso só sai se tiver apenas o
+          # vocabulário fixo e nenhuma das regras casar com ele.
+          aviso_seguro() {
+            local i rc
+            rc=0; LC_ALL=C grep -qv '^[A-Za-z0-9 .,:;=#_()/-]*$' -- "$1" || rc=$?
+            [ "$rc" = 1 ] || return 1
+            for i in "${!r_id[@]}"; do
+              [ -n "${r_padrao[$i]}" ] || continue
+              rc=0; grep -qa"${r_modo[$i]}" -f <(printf '%s\n' "${r_padrao[$i]}") -- "$1" || rc=$?
+              [ "$rc" = 1 ] || return 1
+            done
+          }
+
+          # varre_regras — aplica r_id/r_modo/r_padrao (de quem chamou) ao
+          # conteúdo e ao NOME de cada arquivo das evidências. Achou, ou o
+          # detector falhou: tudo é apagado e, no máximo, sai um aviso com
+          # regra, alvo, ordinal do arquivo, categoria, etapa e ocorrências.
+          varre_regras() {
+            local -a arquivos=()
+            local f i n q rc m motivo="" achados="" cat etapa lista="$BASE/varre-lista.tmp"
             AVISO="$BASE/aviso"
+            anota() { # <regra> <alvo> <índice ou -> <ocorrências> <motivo>
+              if [ "$3" = "-" ]; then cat="-"; etapa="-"; else read -r cat etapa <<< "$(categoria "${arquivos[$3]}")"; fi
+              achados+="achado regra=$1 alvo=$2 arquivo=$([ "$3" = "-" ] && echo - || echo "#$(($3 + 1))") categoria=$cat etapa=$etapa ocorrencias=$4"$'\n'
+              [ -n "$motivo" ] || motivo="$5"
+            }
             retem() {
-              echo "::error::$1 — evidências retidas; no máximo o aviso é publicado"
-              if mkdir -p "$AVISO" && printf 'Evidencias retidas: %s.\nOs logs desta execucao nao foram publicados.\n' "$1" > "$AVISO/EVIDENCIAS-RETIDAS.txt"; then
+              echo "::error::$motivo: evidencias retidas; no maximo o aviso e publicado"
+              rm -rf "$AVISO"
+              if mkdir -p "$AVISO" && {
+                printf 'Evidencias retidas: %s.\nOs logs desta execucao nao foram publicados.\n' "$motivo"
+                printf 'job=%s arquivos-varridos=%s\n' "${GITHUB_JOB:-desconhecido}" "${#arquivos[@]}"
+                printf '%s' "$achados"
+                printf 'publicacao=somente-este-aviso\n'
+              } > "$AVISO/EVIDENCIAS-RETIDAS.txt" && aviso_seguro "$AVISO/EVIDENCIAS-RETIDAS.txt"; then
+                cat "$AVISO/EVIDENCIAS-RETIDAS.txt"
                 echo "publicar=aviso" >> "$GITHUB_OUTPUT"
+              else
+                rm -rf "$AVISO"
+                echo "::error::o aviso de retencao nao passou na propria conferencia: nada e publicado"
               fi
               find "$EVID" -mindepth 1 -delete || true
               exit 1
             }
-            for segredo in "${PG_SENHA:-}" "${ADMIN_SENHA:-}" "${E2E_SENHA:-}" "${TECNICO_SENHA:-}"; do
-              [ -n "$segredo" ] || retem "segredo do laboratório ausente do ambiente, conferência impossível"
-              rc=0; grep -rlF -f <(printf '%s\n' "$segredo") -- "$EVID" > /dev/null || rc=$?
-              case "$rc" in 1) ;; 0) retem "credencial do laboratório encontrada nas evidências" ;; *) retem "a busca por credenciais falhou ($rc)" ;; esac
+            rc=0; find "$EVID" -type f -print0 > "$lista" || rc=$?
+            [ "$rc" = 0 ] || { anota erro-do-detector listagem - 0 "a listagem das evidencias falhou ($rc)"; retem; }
+            mapfile -d '' -t arquivos < <(LC_ALL=C sort -z "$lista")
+            rm -f "$lista"
+            for i in "${!r_id[@]}"; do
+              if [ -z "${r_padrao[$i]}" ]; then
+                anota segredo-ausente ambiente - 0 "segredo do laboratorio ausente do ambiente, conferencia impossivel"; continue
+              fi
+              case "${r_id[$i]}" in
+                segredo-*) m="credencial do laboratorio encontrada nas evidencias" ;;
+                url-banco) m="URL de banco com credencial nas evidencias" ;;
+                *) m="token ou chave privada nas evidencias" ;;
+              esac
+              for n in "${!arquivos[@]}"; do
+                f=${arquivos[$n]}
+                rc=0; grep -qa"${r_modo[$i]}" -f <(printf '%s\n' "${r_padrao[$i]}") -- "$f" || rc=$?
+                case "$rc" in
+                  1) ;;
+                  0) q=$(grep -oa"${r_modo[$i]}" -f <(printf '%s\n' "${r_padrao[$i]}") -- "$f" | wc -l) || q="?"
+                     anota "${r_id[$i]}" conteudo "$n" "$q" "$m" ;;
+                  *) anota erro-do-detector "${r_id[$i]}" "$n" 0 "a busca por ${r_id[$i]} falhou ($rc)" ;;
+                esac
+                rc=0; printf '%s\n' "${f##*/}" | grep -qa"${r_modo[$i]}" -f <(printf '%s\n' "${r_padrao[$i]}") || rc=$?
+                case "$rc" in
+                  1) ;;
+                  0) anota "${r_id[$i]}" nome-do-arquivo "$n" 1 "padrao sensivel no nome de arquivo das evidencias" ;;
+                  *) anota erro-do-detector "${r_id[$i]}" "$n" 0 "a busca por ${r_id[$i]} falhou ($rc)" ;;
+                esac
+              done
             done
-            rc=0; grep -rlE 'postgresql(\+asyncpg)?://[^:/@ ]+:[^@ ]+@' -- "$EVID" > /dev/null || rc=$?
-            case "$rc" in 1) ;; 0) retem "URL de banco com credencial nas evidências" ;; *) retem "a busca por URL de banco falhou ($rc)" ;; esac
-            rc=0; grep -rlE 'eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}|[Bb]earer [A-Za-z0-9._-]{20,}|BEGIN [A-Z ]*PRIVATE KEY' -- "$EVID" > /dev/null || rc=$?
-            case "$rc" in 1) ;; 0) retem "token ou chave privada nas evidências" ;; *) retem "a busca por tokens falhou ($rc)" ;; esac
+            [ -z "$achados" ] || retem
             # Manifesto: sem evidência, ou com falha ao gerá-lo ou conferi-lo, nada
             # é publicado (nem o artefato, nem o aviso).
             n=$(find "$EVID" -type f ! -name SHA256SUMS.txt | wc -l) \
