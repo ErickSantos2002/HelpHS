@@ -469,6 +469,12 @@ async def create_user(
         updated_at=ts,
     )
     db.add(user)
+    # O usuário vai ao banco antes do aceite. Sem `relationship` entre `User` e
+    # `LgpdConsent`, o unit of work não conhece a dependência e pode inserir o
+    # aceite primeiro: era o 500 da FK `lgpd_consents_user_id_fkey` ao criar conta
+    # com consentimento (#2751). O `register` faz o mesmo flush. A transação
+    # continua uma só: se o aceite falhar, o usuário sai junto no rollback.
+    await db.flush()
     _audit(db, AuditAction.create, actor.id, user.id)
     if body.lgpd_consent:
         # Quem marcou foi a equipe, não o titular: a origem diz isso, e o IP
