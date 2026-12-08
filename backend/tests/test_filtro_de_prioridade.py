@@ -193,10 +193,7 @@ def url_do_banco():
     if servidor_url:
         servidor_url = servidor_url.replace("postgresql://", "postgresql+asyncpg://")
     else:
-        try:
-            import pgserver
-        except ImportError:
-            pytest.skip("sem PostgreSQL à mão")
+        pgserver = pytest.importorskip("pgserver", reason="sem PostgreSQL à mão")
         pasta = tempfile.mkdtemp(prefix="helphs-testes-pg-")
         servidor = pgserver.get_server(pasta, cleanup_mode=None)
         servidor_url = servidor.get_uri(database="postgres").replace(
