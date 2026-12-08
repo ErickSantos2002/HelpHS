@@ -1,0 +1,808 @@
+name: Ensaio do hotfix do SLA (TICKET-CLOSE-01, PostgreSQL 17)
+
+# Ensaio, não deploy. Homologa o hotfix `hotfix/sla-total-paused-bigint`
+# (migration t1c2l3o4s5e6: tickets.sla_total_paused_ms INTEGER → BIGINT) sobre
+# a base da API em produção (94e2037), contra PostgreSQL 17 + pgvector e Redis
+# que nascem e morrem com o job.
+#
+#   A  Correção     pytest dos testes do hotfix e dos de cadeia em PG17 (e,
+#                   por escolha, a suíte inteira); reprodução do estouro na
+#                   base; conclusão de chamado pausado há 60 d pela imagem
+#                   real; contrato do GET de chamado igual ao da base.
+#   B  Migration    start.sh real: base deixa o banco em n0i1; o hotfix com
+#                   ALEMBIC_LOCK_TIMEOUT desiste diante de um leitor e não
+#                   muda nada; sem o leitor, aplica t1c2 e preserva valores.
+#                   Medição separada: espera por lock × execução do ALTER.
+#   C  Mutação      o modelo do hotfix volta a Integer → os testes falham.
+#   E  Recuperação  a R1 publicada (recovery/sla-pre-hotfix-t1c2: base + t1c2
+#                   + ajustes de cadeia; modelo intocado) sobe SEM migrar nem
+#                   fazer downgrade com o banco em t1c2, preserva os dados,
+#                   atende os fluxos básicos e mostra a limitação conhecida (o
+#                   estouro volta). Depois, o hotfix volta sem perda de dados.
+#                   Controles: a base pura NÃO sobe em t1c2; com o banco ainda
+#                   em n0i1 a R1 APLICA a t1c2 (por isso o runbook a proíbe
+#                   nesse estado). A R1 NÃO é correção: é modo degradado.
+#
+# Referências FIXAS: base, hotfix e R1 entram por SHA completo, com pai, tree,
+# lista exata de arquivos e hash da revision conferidos. Não há entrada para
+# trocar de objeto: outro objeto exige outro commit deste arquivo.
+#
+# A reconciliação com a main (merge u9m8e7r6g5e4) é OUTRO objeto:
+# ensaio-reconciliacao-sla-ece01-pg17.yml.
+#
+# Rede, em duas fases: o `docker build` usa a rede do runner (imagem Python,
+# Debian, PyPI); banco, Redis, aplicação e testes só existem na rede
+# `--internal`, sem saída e sem porta publicada. Não há `secrets`, registry
+# nem etapa de deploy. Senhas e chaves nascem no job. Dados só sintéticos.
+# Evidências publicadas como artefato só depois de varridas.
+#
+# Só roda à mão.
+on:
+  workflow_dispatch:
+    inputs:
+      linhas_medicao:
+        description: "Chamados sintéticos na medição de lock/ALTER (1000 a 2000000)."
+        required: false
+        default: "200000"
+      suite_completa:
+        description: "Roda também a suíte inteira do backend contra o PG17."
+        required: false
+        default: "sim"
+        type: choice
+        options:
+          - "sim"
+          - "nao"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ensaio-hotfix-sla-pg17
+  cancel-in-progress: false
+
+jobs:
+  ensaio:
+    name: Ensaio (Docker, PostgreSQL 17)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+
+    env:
+      # API em produção: implantação de 30/11/2026 (log do painel + uptime do
+      # processo medido em 07/12/2026).
+      SHA_BASE: "94e2037287d13d9a6cb3d8e8f37c46399b8f9813"
+      TREE_BASE: "7a3a63ce11339208f6b4f4ae4f7fc4b89558b610"
+      # Hotfix publicado em 07/12/2026 (CENTRAL-R03).
+      SHA_HOTFIX: "1dff26c6e5d4c8f4bf8930e83086a41abb1d18fb"
+      TREE_HOTFIX: "43067031096fe44b0a5c9da22cb876e7ec2980c4"
+      # Recuperação R1 publicada em 08/12/2026 (CENTRAL-R04).
+      SHA_RECUPERACAO: "cfa5a4356b7edff41ec5acb4d0804b4b3cc1ef14"
+      TREE_RECUPERACAO: "c06ac82ea8c6af805106c25171fb34a10cd8fb30"
+      IMAGEM_BANCO: "pgvector/pgvector:0.8.6-pg17@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f"
+      LINHAS: ${{ inputs.linhas_medicao }}
+      SUITE: ${{ inputs.suite_completa }}
+      IMAGEM_REDIS: "redis:7.4.12@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738"
+      BRANCH_HOTFIX: hotfix/sla-total-paused-bigint
+      BRANCH_RECUPERACAO: recovery/sla-pre-hotfix-t1c2
+      REV_BASE: n0i1j2k3l4m5
+      REV_HOTFIX: t1c2l3o4s5e6
+      ARQ_REV: backend/alembic/versions/t1c2l3o4s5e6_sla_total_paused_ms_bigint.py
+      # SHA-256 do arquivo da revision no commit 1dff26c (publicado em 07/12/2026).
+      HASH_REV: 6059857aebd07209256cca8b7188d65d45207b8f3b276eb49b0c7648562909f8
+      P: ensaio-sla-${{ github.run_id }}-${{ github.run_attempt }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Preparo (entradas, senhas e chaves efêmeras, funções)
+        run: |
+          set -euo pipefail
+          for v in SHA_BASE TREE_BASE SHA_HOTFIX TREE_HOTFIX SHA_RECUPERACAO TREE_RECUPERACAO; do
+            [[ "${!v}" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::$v não é um SHA completo"; exit 1; }
+          done
+          [[ "$IMAGEM_BANCO" =~ ^pgvector/pgvector:[0-9.]+-pg17@sha256:[0-9a-f]{64}$ ]] \
+            || { echo "::error::IMAGEM_BANCO precisa ser pgvector/pgvector:<versão>-pg17@sha256:<digest>"; exit 1; }
+          [[ "$LINHAS" =~ ^[0-9]+$ ]] && [ "$LINHAS" -ge 1000 ] && [ "$LINHAS" -le 2000000 ] \
+            || { echo "::error::linhas_medicao fora de 1000..2000000"; exit 1; }
+          [[ "$SUITE" == "sim" || "$SUITE" == "nao" ]] || { echo "::error::suite_completa: sim ou nao"; exit 1; }
+
+          BASE="$RUNNER_TEMP/ensaio"
+          mkdir -p "$BASE/evidencias" "$BASE/chaves" "$BASE/arvores" "$BASE/contextos"
+
+          PG_SENHA=$(openssl rand -hex 24)
+          ADMIN_SENHA=$(openssl rand -hex 24)
+          echo "::add-mask::$PG_SENHA"
+          echo "::add-mask::$ADMIN_SENHA"
+
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$BASE/chaves/private.pem" 2>/dev/null
+          openssl pkey -in "$BASE/chaves/private.pem" -pubout -out "$BASE/chaves/public.pem"
+          chmod 755 "$BASE/chaves"
+          chmod 644 "$BASE/chaves/private.pem" "$BASE/chaves/public.pem"
+
+          {
+            echo "BASE=$BASE"
+            echo "EVID=$BASE/evidencias"
+            echo "REDE=$P-rede"
+            echo "PG=$P-pg"
+            echo "PG_SENHA=$PG_SENHA"
+            echo "ADMIN_SENHA=$ADMIN_SENHA"
+          } >> "$GITHUB_ENV"
+
+          cat > "$BASE/lib.sh" <<'LIB'
+          set -euo pipefail
+          # O GITHUB_ENV só vale a partir do PRÓXIMO passo: este arquivo nunca é
+          # carregado no passo que o grava. Se algo faltar, para aqui com nome
+          # e motivo, em vez de "unbound variable" no meio de uma função.
+          for _v in BASE EVID REDE PG PG_SENHA ADMIN_SENHA P GITHUB_STEP_SUMMARY; do
+            [ -n "${!_v:-}" ] || { echo "::error::lib.sh: $_v ausente (o preparo não exportou ou este passo roda antes dele)"; exit 1; }
+          done
+          [ -d "$EVID" ] && [ -w "$EVID" ] || { echo "::error::lib.sh: pasta de evidências ausente ou sem escrita"; exit 1; }
+          unset _v
+          ADMIN_EMAIL="admin@healthsafety.com"
+          INT32_MAX=2147483647
+
+          falha() { echo "::error::$*"; exit 1; }
+          ok() { echo "ok: $*"; echo "ok: $*" >> "$EVID/verificacoes.txt"; echo "- ✅ $*" >> "$GITHUB_STEP_SUMMARY"; }
+          confere() {
+            [ "$2" = "$3" ] || falha "$1: esperado '$3', veio '$2'"
+            ok "$1 = $3"
+          }
+          # Qualquer saída que vá para evidência passa por aqui: a senha do banco
+          # do ensaio nunca é gravada, nem dentro de URL de teste.
+          limpa() { sed -e "s/${PG_SENHA}/***/g" -e "s/${ADMIN_SENHA}/***/g"; }
+
+          sql() { docker exec "$PG" psql -U postgres -d "$1" -At -v ON_ERROR_STOP=1 -c "$2"; }
+
+          cria_banco() {
+            sql postgres "CREATE DATABASE \"$1\"" > /dev/null
+            sql "$1" "CREATE EXTENSION IF NOT EXISTS vector" > /dev/null
+          }
+
+          # sobe <nome> <imagem> <banco> [args extras do docker run]
+          sobe() {
+            local nome=$1 imagem=$2 banco=$3; shift 3
+            DATABASE_URL="postgresql+asyncpg://postgres:${PG_SENHA}@${PG}:5432/$banco" SEED_ADMIN_PASSWORD="$ADMIN_SENHA" \
+            docker run -d --name "$P-$nome" --network "$REDE" \
+              -v "$BASE/chaves:/app/keys:ro" \
+              -e APP_ENV=testing \
+              -e DATABASE_URL \
+              -e SEED_ADMIN_PASSWORD \
+              -e "REDIS_URL=redis://$P-redis:6379/0" \
+              -e LLM_ENABLED=false \
+              -e HELO_ENABLED=false \
+              -e SLA_WARNING_INTERVAL_SECONDS=0 \
+              "$@" \
+              "$imagem" > /dev/null
+          }
+
+          guarda_log() { docker logs "$P-$1" 2>&1 | limpa > "$EVID/$2.log" || true; }
+
+          aguarda() {
+            local i estado
+            for i in $(seq 1 90); do
+              estado=$(docker inspect -f '{{.State.Status}}' "$P-$1" 2>/dev/null || echo ausente)
+              if [ "$estado" != "running" ]; then
+                guarda_log "$1" "$2"; tail -n 40 "$EVID/$2.log" || true
+                falha "contêiner $1 parou no boot (estado: $estado)"
+              fi
+              if docker exec "$P-$1" curl -fsS -m 5 -o /dev/null http://localhost:8000/health 2>/dev/null; then
+                ok "$2: /health 200"
+                return 0
+              fi
+              sleep 2
+            done
+            guarda_log "$1" "$2"; tail -n 40 "$EVID/$2.log" || true
+            falha "$1 não respondeu ao /health em 180 s"
+          }
+
+          # morre_no_boot <nome> <arquivo de log> — o boot TEM de falhar (set -e do start.sh).
+          morre_no_boot() {
+            local i estado codigo
+            for i in $(seq 1 60); do
+              estado=$(docker inspect -f '{{.State.Status}}' "$P-$1" 2>/dev/null || echo ausente)
+              [ "$estado" = "exited" ] && break
+              sleep 2
+            done
+            [ "$estado" = "exited" ] || { guarda_log "$1" "$2"; falha "$1 deveria ter parado no boot e está '$estado'"; }
+            codigo=$(docker inspect -f '{{.State.ExitCode}}' "$P-$1")
+            [ "$codigo" != "0" ] || falha "$1 saiu com código 0: o boot não falhou"
+            guarda_log "$1" "$2"
+            docker rm -f -v "$P-$1" > /dev/null
+            ok "$2: o boot parou (código $codigo)"
+          }
+
+          para() { guarda_log "$1" "$2"; docker rm -f -v "$P-$1" > /dev/null; }
+
+          sem_saida() {
+            if docker exec "$P-$1" curl -sS -m 6 -o /dev/null https://pypi.org/simple/ 2> /dev/null; then
+              falha "$1 alcançou a internet: a rede do ensaio não está isolada"
+            fi
+            [ -z "$(docker port "$P-$1")" ] || falha "$1 tem porta publicada no runner"
+            ok "$1: sem saída para a internet e sem porta publicada"
+          }
+
+          sem_conexoes() {
+            local i n
+            for i in $(seq 1 15); do
+              n=$(sql postgres "select count(*) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()")
+              [ "$n" = "0" ] && { ok "nenhuma conexão aberta em $1"; return 0; }
+              sleep 1
+            done
+            falha "ainda há $n conexão(ões) em $1"
+          }
+
+          api() {
+            local nome=$1 metodo=$2 caminho=$3 token=${4:-} corpo=${5:-} r
+            local args=(-sS -m 30 -w '\n%{http_code}' -X "$metodo" -H 'Accept: application/json')
+            [ -n "$token" ] && args+=(-H "Authorization: Bearer $token")
+            [ -n "$corpo" ] && args+=(-H 'Content-Type: application/json' --data "$corpo")
+            r=$(docker exec "$P-$nome" curl "${args[@]}" "http://localhost:8000$caminho") \
+              || falha "curl falhou em $metodo $caminho ($nome)"
+            API_CODIGO=${r##*$'\n'}
+            API_CORPO=${r%$'\n'*}
+          }
+
+          espera_status() {
+            [ "$API_CODIGO" = "$1" ] && { ok "$2: HTTP $1"; return 0; }
+            falha "$2: HTTP $API_CODIGO (esperado $1) — $(echo "$API_CORPO" | jq -c '.detail? // "sem detail"' 2>/dev/null || echo 'corpo não é JSON')"
+          }
+
+          entra() {
+            api "$1" POST /api/v1/auth/login "" \
+              "$(jq -nc --arg e "$ADMIN_EMAIL" --arg p "$ADMIN_SENHA" '{email: $e, password: $p}')"
+            [ "$API_CODIGO" = "200" ] || falha "login em $1: HTTP $API_CODIGO"
+            TOKEN=$(echo "$API_CORPO" | jq -r '.access_token')
+            [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ] || falha "login em $1 sem access_token"
+            echo "::add-mask::$TOKEN"
+            ok "$1: login pelo REST"
+          }
+
+          # chamado <nome> <rótulo> — abre um chamado sintético pela API; deixa CHAMADO.
+          chamado() {
+            api "$1" POST /api/v1/tickets "$TOKEN" \
+              "$(jq -nc --arg t "Chamado sintetico $2" '{title: $t, description: "Chamado sintetico do ensaio do SLA."}')"
+            espera_status 201 "$1: abrir chamado $2"
+            CHAMADO=$(echo "$API_CORPO" | jq -r '.id')
+          }
+
+          # pausa_longa <banco> <id> <dias> — põe o chamado em "Aguardando cliente"
+          # pausado há <dias>, com o admin como responsável, como a produção deixaria.
+          pausa_longa() {
+            sql "$1" "update tickets set status = 'awaiting_client', sla_paused_at = now() - interval '$3 days',
+                      assignee_id = (select id from users where email = '$ADMIN_EMAIL')
+                      where id = '$2'" > /dev/null
+          }
+
+          conclui() {
+            api "$1" POST "/api/v1/tickets/$2/resolve" "$TOKEN" \
+              '{"resolution_note": "Solucao aplicada no ensaio", "sla_breach_justification": "Aguardou o cliente"}'
+          }
+
+          # valores <banco> — impressão dos acumulados de pausa (id:valor), para comparar.
+          valores() { sql "$1" "select coalesce(md5(string_agg(id::text || ':' || sla_total_paused_ms, ',' order by id)), '-') from tickets"; }
+          tipo() { sql "$1" "select data_type from information_schema.columns where table_name = 'tickets' and column_name = 'sla_total_paused_ms'"; }
+          versao() { sql "$1" "select version_num from alembic_version"; }
+
+          # pytest_em <imagem de teste> <banco> <log> <args do pytest...>
+          # O TEST_POSTGRES_URL leva a senha efêmera; o log passa por `limpa`.
+          pytest_em() {
+            local img=$1 banco=$2 log=$3; shift 3
+            local rc=0
+            TEST_POSTGRES_URL="postgresql://postgres:${PG_SENHA}@${PG}:5432/$banco" \
+            docker run --rm --network "$REDE" \
+              -e APP_ENV=testing \
+              -e DATABASE_URL=postgresql+asyncpg://ninguem@127.0.0.1/nenhum \
+              -e TEST_POSTGRES_URL \
+              "$img" python -m pytest -p no:cacheprovider "$@" > "$EVID/$log.bruto" 2>&1 || rc=$?
+            limpa < "$EVID/$log.bruto" > "$EVID/$log.log"; rm -f "$EVID/$log.bruto"
+            tail -n 3 "$EVID/$log.log"
+            PYTEST_RC=$rc
+          }
+          LIB
+          bash -n "$BASE/lib.sh"
+
+      - name: Confere as referências e monta as árvores
+        run: |
+          . "$BASE/lib.sh"
+          for c in "$SHA_BASE" "$SHA_HOTFIX" "$SHA_RECUPERACAO"; do
+            [ "$(git cat-file -t "$c" 2>/dev/null || true)" = "commit" ] || falha "commit $c ausente do clone"
+          done
+          confere "tree da base" "$(git rev-parse "$SHA_BASE^{tree}")" "$TREE_BASE"
+          git merge-base --is-ancestor "$SHA_HOTFIX" "origin/$BRANCH_HOTFIX" || falha "SHA_HOTFIX não está em $BRANCH_HOTFIX"
+          git merge-base --is-ancestor "$SHA_RECUPERACAO" "origin/$BRANCH_RECUPERACAO" || falha "SHA_RECUPERACAO não está em $BRANCH_RECUPERACAO"
+          confere "pai(s) do hotfix" "$(git rev-list --parents -n 1 "$SHA_HOTFIX" | cut -d' ' -f2-)" "$SHA_BASE"
+          confere "tree do hotfix" "$(git rev-parse "$SHA_HOTFIX^{tree}")" "$TREE_HOTFIX"
+          confere "pai(s) da recuperação" "$(git rev-list --parents -n 1 "$SHA_RECUPERACAO" | cut -d' ' -f2-)" "$SHA_BASE"
+          confere "tree da recuperação" "$(git rev-parse "$SHA_RECUPERACAO^{tree}")" "$TREE_RECUPERACAO"
+
+          esperado=$(printf '%s\t%s\n' \
+            A "$ARQ_REV" \
+            M backend/app/models/models.py \
+            M backend/tests/test_cadeia_apos_colisao_postgres.py \
+            M backend/tests/test_migracao_concorrente_postgres.py \
+            M backend/tests/test_migrations_limite_postgres.py \
+            A backend/tests/test_sla_pausa_bigint_migracao_postgres.py \
+            A backend/tests/test_sla_pausa_bigint_modelo.py \
+            A backend/tests/test_sla_pausa_bigint_postgres.py)
+          obtido=$(git diff --no-renames --name-status "$SHA_BASE" "$SHA_HOTFIX")
+          echo "$obtido" > "$EVID/hotfix-arquivos.txt"
+          [ "$obtido" = "$esperado" ] || { echo "$obtido"; falha "o hotfix não é exatamente os 8 arquivos aprovados"; }
+          ok "hotfix = base + 8 arquivos aprovados; nada mais"
+          confere "linhas do modelo alteradas" "$(git diff --numstat "$SHA_BASE" "$SHA_HOTFIX" -- backend/app/models/models.py | cut -f1-2)" "$(printf '4\t1')"
+
+          h=$(git cat-file blob "$SHA_HOTFIX:$ARQ_REV" | sha256sum | cut -d' ' -f1)
+          confere "SHA-256 da revision $REV_HOTFIX" "$h" "$HASH_REV"
+          grep -Eq "^down_revision.*\"$REV_BASE\"" <<< "$(git cat-file blob "$SHA_HOTFIX:$ARQ_REV")" || falha "$REV_HOTFIX não desce de $REV_BASE"
+
+          # R1: a base + a revision + os ajustes de cadeia, cada arquivo com o
+          # MESMO blob do hotfix; nada em backend/app (o modelo continua Integer).
+          esperado_r1=$(printf '%s\t%s\n' \
+            A "$ARQ_REV" \
+            M backend/tests/test_cadeia_apos_colisao_postgres.py \
+            M backend/tests/test_migracao_concorrente_postgres.py \
+            M backend/tests/test_migrations_limite_postgres.py \
+            A backend/tests/test_sla_pausa_bigint_migracao_postgres.py)
+          obtido_r1=$(git diff --no-renames --name-status "$SHA_BASE" "$SHA_RECUPERACAO")
+          echo "$obtido_r1" > "$EVID/recuperacao-arquivos.txt"
+          [ "$obtido_r1" = "$esperado_r1" ] || { echo "$obtido_r1"; falha "a recuperação não é exatamente os 5 arquivos aprovados"; }
+          ok "recuperação = base + 5 arquivos aprovados; nada mais"
+          for f in $(git diff --no-renames --name-only "$SHA_BASE" "$SHA_RECUPERACAO"); do
+            confere "recuperação: $f igual ao hotfix" "$(git rev-parse "$SHA_RECUPERACAO:$f")" "$(git rev-parse "$SHA_HOTFIX:$f")"
+          done
+          confere "recuperação: nada em backend/app" "$(git diff --name-only "$SHA_BASE" "$SHA_RECUPERACAO" -- backend/app | wc -l)" "0"
+          confere "SHA-256 da revision na recuperação" "$(git cat-file blob "$SHA_RECUPERACAO:$ARQ_REV" | sha256sum | cut -d' ' -f1)" "$HASH_REV"
+
+          git worktree add --detach "$BASE/arvores/base" "$SHA_BASE" > /dev/null
+          git worktree add --detach "$BASE/arvores/hotfix" "$SHA_HOTFIX" > /dev/null
+          git worktree add --detach "$BASE/arvores/recuperacao" "$SHA_RECUPERACAO" > /dev/null
+          {
+            echo "sha_base=$SHA_BASE tree=$TREE_BASE"
+            echo "sha_hotfix=$SHA_HOTFIX tree=$TREE_HOTFIX"
+            echo "sha_recuperacao=$SHA_RECUPERACAO tree=$TREE_RECUPERACAO"
+            echo "workflow_ref=${GITHUB_WORKFLOW_REF:-}"; echo "workflow_sha=${GITHUB_SHA:-}"
+          } >> "$EVID/commits.txt"
+
+          # Contextos dos testes (o .dockerignore da aplicação tira tests/).
+          monta_contexto() {  # <nome> <árvore do app>
+            local c="$BASE/contextos/$1"
+            mkdir -p "$c"
+            cp -r "$2/backend/app" "$2/backend/tests" "$c/"
+            cp "$2/backend/requirements.txt" "$2/backend/requirements-dev.txt" "$2/backend/pyproject.toml" "$c/"
+            cat > "$c/Dockerfile" <<'DF'
+          ARG IMAGEM_APP
+          FROM ${IMAGEM_APP}
+          USER root
+          COPY requirements.txt requirements-dev.txt /tmp/req/
+          RUN pip install --no-cache-dir -r /tmp/req/requirements-dev.txt
+          COPY pyproject.toml /app/pyproject.toml
+          COPY app /app/app
+          COPY tests /app/tests
+          WORKDIR /app
+          DF
+          }
+          monta_contexto teste-hotfix "$BASE/arvores/hotfix"
+          monta_contexto teste-recuperacao "$BASE/arvores/recuperacao"
+          # Reprodução: código da BASE com o arquivo de testes do hotfix.
+          monta_contexto teste-reproducao "$BASE/arvores/base"
+          git cat-file blob "$SHA_HOTFIX:backend/tests/test_sla_pausa_bigint_postgres.py" \
+            > "$BASE/contextos/teste-reproducao/tests/test_sla_pausa_bigint_postgres.py"
+          # Mutação: o hotfix com o modelo de volta a Integer, uma linha só.
+          monta_contexto teste-mutacao "$BASE/arvores/hotfix"
+          m="$BASE/contextos/teste-mutacao/app/models/models.py"
+          sed -i 's/sla_total_paused_ms: Mapped\[int\] = mapped_column(BigInteger, default=0)/sla_total_paused_ms: Mapped[int] = mapped_column(Integer, default=0)/' "$m"
+          confere "mutação: linhas trocadas" \
+            "$(diff "$BASE/arvores/hotfix/backend/app/models/models.py" "$m" | grep -c '^>' || true)" "1"
+          grep -q 'sla_total_paused_ms: Mapped\[int\] = mapped_column(Integer, default=0)' "$m" || falha "mutação não aplicada"
+
+      - name: Constrói as imagens (sem publicar)
+        run: |
+          . "$BASE/lib.sh"
+          [ -z "$(docker ps -aq --filter "name=$P-")" ] || falha "já há contêiner do ensaio antes do build"
+          for nome in base hotfix recuperacao; do
+            docker build -t "$P-img-$nome" "$BASE/arvores/$nome/backend" > "$EVID/build-$nome.log" 2>&1 \
+              || { tail -n 40 "$EVID/build-$nome.log"; falha "build da imagem $nome falhou"; }
+            echo "$nome $(docker image inspect -f '{{.Id}}' "$P-img-$nome")" >> "$EVID/imagens.txt"
+            ok "imagem $nome construída"
+          done
+          for par in teste-hotfix:hotfix teste-recuperacao:recuperacao teste-reproducao:base teste-mutacao:hotfix; do
+            nome=${par%%:*}; app=${par##*:}
+            docker build --build-arg "IMAGEM_APP=$P-img-$app" -t "$P-img-$nome" "$BASE/contextos/$nome" > "$EVID/build-$nome.log" 2>&1 \
+              || { tail -n 40 "$EVID/build-$nome.log"; falha "build da imagem $nome falhou"; }
+            echo "$nome $(docker image inspect -f '{{.Id}}' "$P-img-$nome")" >> "$EVID/imagens.txt"
+            ok "imagem $nome construída"
+          done
+          cabeca() {
+            docker run --rm --network none -e APP_ENV=testing \
+              -e DATABASE_URL=postgresql+asyncpg://ninguem@127.0.0.1/nenhum \
+              "$P-img-$1" alembic heads 2>/dev/null
+          }
+          confere "head da base" "$(cabeca base)" "$REV_BASE (head)"
+          confere "head do hotfix" "$(cabeca hotfix)" "$REV_HOTFIX (head)"
+          confere "head da recuperação" "$(cabeca recuperacao)" "$REV_HOTFIX (head)"
+          docker run --rm --network none "$P-img-hotfix" python --version >> "$EVID/imagens.txt" 2>&1 || true
+
+      - name: Rede isolada, PostgreSQL 17 (pgvector) e Redis
+        run: |
+          . "$BASE/lib.sh"
+          docker pull -q "$IMAGEM_BANCO" > /dev/null
+          docker pull -q "$IMAGEM_REDIS" > /dev/null
+          docker network create --internal "$REDE" > /dev/null
+          confere "rede do ensaio é interna" "$(docker network inspect -f '{{.Internal}}' "$REDE")" "true"
+          POSTGRES_PASSWORD="$PG_SENHA" docker run -d --name "$PG" --network "$REDE" \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD -e POSTGRES_DB=postgres \
+            "$IMAGEM_BANCO" > /dev/null
+          docker run -d --name "$P-redis" --network "$REDE" "$IMAGEM_REDIS" > /dev/null
+          for i in $(seq 1 60); do
+            docker exec "$PG" pg_isready -h 127.0.0.1 -U postgres -d postgres > /dev/null 2>&1 && break
+            [ "$i" = "60" ] && { docker logs "$PG" | tail -n 30; falha "Postgres não ficou pronto"; }
+            sleep 2
+          done
+          for i in $(seq 1 30); do
+            [ "$(docker exec "$P-redis" redis-cli ping 2>/dev/null)" = "PONG" ] && break
+            [ "$i" = "30" ] && falha "Redis não respondeu"
+            sleep 1
+          done
+          servidor=$(sql postgres 'SHOW server_version')
+          pgvector=$(sql postgres "SELECT default_version FROM pg_available_extensions WHERE name = 'vector'")
+          [[ "$servidor" == 17.* ]] || falha "o servidor não é PostgreSQL 17 ($servidor)"
+          {
+            echo "servidor: $servidor"
+            echo "pgvector disponível: $pgvector"
+            echo "imagem do banco: $IMAGEM_BANCO"
+            echo "digest do banco: $(docker image inspect -f '{{index .RepoDigests 0}}' "$IMAGEM_BANCO")"
+            echo "imagem do redis: $IMAGEM_REDIS"
+            echo "runner: $(lsb_release -ds 2>/dev/null || true); docker $(docker version -f '{{.Server.Version}}')"
+          } | tee "$EVID/ambiente.txt"
+          ok "PostgreSQL $servidor, pgvector $pgvector"
+
+      # ── A + C: testes em PG17 ────────────────────────────────
+      - name: "A — reprodução do estouro no código da base"
+        run: |
+          . "$BASE/lib.sh"
+          cria_banco teste_reproducao
+          pytest_em "$P-img-teste-reproducao" teste_reproducao A0-reproducao-base --no-cov -q tests/test_sla_pausa_bigint_postgres.py
+          [ "$PYTEST_RC" = "1" ] || falha "A: na base os testes deveriam falhar (rc=1), veio rc=$PYTEST_RC"
+          grep -q "value out of int32 range" "$EVID/A0-reproducao-base.log" || falha "A: a falha na base não é o estouro de int32"
+          ok "A: na base o estouro reproduz ($(grep -Eo '[0-9]+ failed' "$EVID/A0-reproducao-base.log" | tail -n 1))"
+
+      - name: "A — testes do hotfix e da cadeia em PG17"
+        run: |
+          . "$BASE/lib.sh"
+          cria_banco teste_hotfix
+          pytest_em "$P-img-teste-hotfix" teste_hotfix A1-testes-hotfix --no-cov -q \
+            tests/test_sla_pausa_bigint_postgres.py \
+            tests/test_sla_pausa_bigint_migracao_postgres.py \
+            tests/test_sla_pausa_bigint_modelo.py \
+            tests/test_cadeia_apos_colisao_postgres.py \
+            tests/test_migrations_limite_postgres.py \
+            tests/test_migracao_concorrente_postgres.py
+          [ "$PYTEST_RC" = "0" ] || falha "A: testes do hotfix falharam em PG17 (rc=$PYTEST_RC)"
+          ! grep -Eq '[0-9]+ (skipped|deselected)' "$EVID/A1-testes-hotfix.log" || falha "A: há teste pulado — PG17 não foi exercido por inteiro"
+          ok "A: testes do hotfix e da cadeia passaram em PG17 ($(grep -Eo '[0-9]+ passed' "$EVID/A1-testes-hotfix.log" | tail -n 1))"
+
+      - name: "E — testes de cadeia e da migration na R1 em PG17"
+        run: |
+          . "$BASE/lib.sh"
+          cria_banco teste_recuperacao
+          pytest_em "$P-img-teste-recuperacao" teste_recuperacao E9-testes-recuperacao --no-cov -q \
+            tests/test_sla_pausa_bigint_migracao_postgres.py \
+            tests/test_cadeia_apos_colisao_postgres.py \
+            tests/test_migrations_limite_postgres.py \
+            tests/test_migracao_concorrente_postgres.py
+          [ "$PYTEST_RC" = "0" ] || falha "E: testes da R1 falharam em PG17 (rc=$PYTEST_RC)"
+          ! grep -Eq '[0-9]+ (skipped|deselected)' "$EVID/E9-testes-recuperacao.log" || falha "E: há teste pulado na R1"
+          ok "E: cadeia e migration da R1 passaram em PG17 ($(grep -Eo '[0-9]+ passed' "$EVID/E9-testes-recuperacao.log" | tail -n 1))"
+
+      - name: "C — mutação: modelo de volta a Integer"
+        run: |
+          . "$BASE/lib.sh"
+          cria_banco teste_mutacao
+          pytest_em "$P-img-teste-mutacao" teste_mutacao C1-mutacao --no-cov -q tests/test_sla_pausa_bigint_postgres.py
+          [ "$PYTEST_RC" = "1" ] || falha "C: com o modelo em Integer os testes deveriam falhar (rc=1), veio rc=$PYTEST_RC"
+          grep -q "value out of int32 range" "$EVID/C1-mutacao.log" || falha "C: a falha da mutação não é o estouro de int32"
+          ok "C: a mutação é pega ($(grep -Eo '[0-9]+ failed' "$EVID/C1-mutacao.log" | tail -n 1))"
+
+      - name: "A — suíte completa do backend em PG17 (opcional)"
+        if: env.SUITE == 'sim'
+        run: |
+          . "$BASE/lib.sh"
+          cria_banco teste_suite
+          pytest_em "$P-img-teste-hotfix" teste_suite A2-suite-completa -q -rfEs
+          [ "$PYTEST_RC" = "0" ] || falha "A: a suíte completa falhou em PG17 (rc=$PYTEST_RC)"
+          ok "A: suíte completa em PG17 ($(grep -Eo '[0-9]+ passed' "$EVID/A2-suite-completa.log" | tail -n 1))"
+
+      # ── B: migration pelo start.sh real ──────────────────────
+      - name: "B — base em n0i1; hotfix com lock_timeout desiste; depois aplica t1c2"
+        run: |
+          . "$BASE/lib.sh"
+          cria_banco cen_b
+          sobe base "$P-img-base" cen_b; aguarda base B1-base
+          confere "B: revision deixada pela base" "$(versao cen_b)" "$REV_BASE"
+          confere "B: tipo na base" "$(tipo cen_b)" "integer"
+          sem_saida base
+          entra base
+          chamado base pausado; PAUSADO=$CHAMADO
+          chamado base limite; LIMITE=$CHAMADO
+          chamado base zero; ZERO=$CHAMADO
+          api base GET "/api/v1/tickets/$ZERO" "$TOKEN"; espera_status 200 "B: abrir chamado na base"
+          echo "$API_CORPO" | jq -S 'keys' > "$EVID/contrato-chamado-base.json"
+          sql cen_b "update tickets set sla_total_paused_ms = $INT32_MAX where id = '$LIMITE'" > /dev/null
+          pausa_longa cen_b "$PAUSADO" 60
+          conclui base "$PAUSADO"
+          espera_status 500 "B: na base, concluir chamado pausado há 60 d falha (o defeito)"
+          antes=$(valores cen_b)
+          para base B1-base; sem_conexoes cen_b
+          grep -q "value out of int32 range" "$EVID/B1-base.log" || falha "B: o log da base não mostra o estouro"
+          ok "B: o log da base registra 'value out of int32 range'"
+
+          # Um leitor segura `tickets` (ACCESS SHARE) — como uma instância que ainda atende.
+          docker exec -d -e PGAPPNAME=segura "$PG" psql -U postgres -d cen_b \
+            -c "BEGIN; LOCK TABLE tickets IN ACCESS SHARE MODE; SELECT pg_sleep(120); COMMIT;"
+          for i in $(seq 1 30); do
+            [ "$(sql postgres "select count(*) from pg_stat_activity where application_name = 'segura' and state <> 'idle'")" = "1" ] && break
+            [ "$i" = "30" ] && falha "B: o leitor não abriu"
+            sleep 1
+          done
+          sobe hotfix "$P-img-hotfix" cen_b -e ALEMBIC_LOCK_TIMEOUT=5s
+          morre_no_boot hotfix B2-hotfix-desiste
+          grep -qi "lock timeout" "$EVID/B2-hotfix-desiste.log" || falha "B: o boot não parou por lock timeout"
+          confere "B: revision depois da desistência" "$(versao cen_b)" "$REV_BASE"
+          confere "B: tipo depois da desistência" "$(tipo cen_b)" "integer"
+          confere "B: valores intactos depois da desistência" "$(valores cen_b)" "$antes"
+          sql postgres "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'segura'" > /dev/null
+          sem_conexoes cen_b
+
+          sobe hotfix "$P-img-hotfix" cen_b -e ALEMBIC_LOCK_TIMEOUT=5s; aguarda hotfix B3-hotfix
+          guarda_log hotfix B3-hotfix
+          grep -q "Running upgrade $REV_BASE -> $REV_HOTFIX" "$EVID/B3-hotfix.log" || falha "B: o log não mostra a $REV_HOTFIX"
+          confere "B: revision depois do hotfix" "$(versao cen_b)" "$REV_HOTFIX"
+          confere "B: tipo depois do hotfix" "$(tipo cen_b)" "bigint"
+          confere "B: nullability preservada" "$(sql cen_b "select is_nullable from information_schema.columns where table_name = 'tickets' and column_name = 'sla_total_paused_ms'")" "NO"
+          confere "B: sem server_default" "$(sql cen_b "select coalesce(column_default, '-') from information_schema.columns where table_name = 'tickets' and column_name = 'sla_total_paused_ms'")" "-"
+          confere "B: valores preservados (incluindo $INT32_MAX)" "$(valores cen_b)" "$antes"
+          sem_saida hotfix
+          entra hotfix
+          api hotfix GET "/api/v1/tickets/$ZERO" "$TOKEN"; espera_status 200 "A: abrir chamado no hotfix"
+          echo "$API_CORPO" | jq -S 'keys' > "$EVID/contrato-chamado-hotfix.json"
+          cmp -s "$EVID/contrato-chamado-base.json" "$EVID/contrato-chamado-hotfix.json" || falha "A: o contrato do GET de chamado mudou"
+          ok "A: contrato do GET de chamado idêntico ao da base"
+          conclui hotfix "$PAUSADO"
+          espera_status 200 "A: hotfix conclui chamado pausado há 60 d (imagem real)"
+          ac=$(sql cen_b "select sla_total_paused_ms from tickets where id = '$PAUSADO'")
+          [ "$ac" -gt "$INT32_MAX" ] || falha "A: acumulado $ac não passou de $INT32_MAX"
+          ok "A: acumulado gravado $ac > $INT32_MAX"
+          confere "A: status do chamado concluído" "$(sql cen_b "select status from tickets where id = '$PAUSADO'")" "resolved"
+          conclui hotfix "$PAUSADO"
+          espera_status 409 "A: concluir de novo é recusado"
+          # Deixa o banco como a produção ficaria para o cenário E.
+          chamado hotfix em-atendimento; EM_ATENDIMENTO=$CHAMADO
+          sql cen_b "update tickets set sla_total_paused_ms = 5000000000, status = 'in_progress',
+                     assignee_id = (select id from users where email = '$ADMIN_EMAIL') where id = '$EM_ATENDIMENTO'" > /dev/null
+          chamado hotfix pausado-de-novo; PAUSADO2=$CHAMADO
+          pausa_longa cen_b "$PAUSADO2" 60
+          {
+            echo "PAUSADO=$PAUSADO"; echo "EM_ATENDIMENTO=$EM_ATENDIMENTO"; echo "PAUSADO2=$PAUSADO2"
+          } >> "$GITHUB_ENV"
+          para hotfix B4-hotfix-final; sem_conexoes cen_b
+
+      - name: "B — medição: espera por lock × execução do ALTER"
+        run: |
+          . "$BASE/lib.sh"
+          cria_banco cen_m
+          sobe base "$P-img-base" cen_m; aguarda base M0-base
+          entra base; chamado base semente; SEMENTE=$CHAMADO
+          para base M0-base; sem_conexoes cen_m
+          cat > "$BASE/replica.sql" <<'SQL'
+          INSERT INTO tickets
+          SELECT (jsonb_populate_record(
+                    NULL::tickets,
+                    to_jsonb(t) || jsonb_build_object('id', gen_random_uuid(), 'protocol', 'SYN-' || g)
+                 )).*
+          FROM tickets t
+          CROSS JOIN generate_series(1, :linhas) AS g
+          WHERE t.id = :'semente';
+          ANALYZE tickets;
+          SQL
+          docker cp "$BASE/replica.sql" "$PG:/tmp/replica.sql"
+          docker exec "$PG" psql -U postgres -d cen_m -v ON_ERROR_STOP=1 -v "linhas=$LINHAS" -v "semente=$SEMENTE" -f /tmp/replica.sql > /dev/null
+          {
+            echo "linhas: $(sql cen_m 'select count(*) from tickets')"
+            echo "tabela+toast+indices: $(sql cen_m "select pg_size_pretty(pg_total_relation_size('tickets'))")"
+            echo "indices: $(sql cen_m "select pg_size_pretty(pg_indexes_size('tickets'))") em $(sql cen_m "select count(*) from pg_indexes where tablename = 'tickets'") índice(s)"
+          } | tee "$EVID/medicao.txt"
+          sql postgres "CREATE DATABASE cen_m_exec TEMPLATE cen_m" > /dev/null
+
+          # 1) Execução pura: o ALTER sozinho, sem concorrência (\timing do psql).
+          t_exec=$(docker exec "$PG" psql -U postgres -d cen_m_exec -v ON_ERROR_STOP=1 -c '\timing on' \
+            -c 'ALTER TABLE tickets ALTER COLUMN sla_total_paused_ms TYPE bigint' | grep -Eo 'Time: [0-9.]+ ms' | tail -n 1)
+          echo "execucao do ALTER sem concorrencia: $t_exec" | tee -a "$EVID/medicao.txt"
+
+          # 2) Upgrade pelo alembic do hotfix com um leitor segurando a tabela por 10 s.
+          docker exec -d -e PGAPPNAME=segura "$PG" psql -U postgres -d cen_m \
+            -c "BEGIN; LOCK TABLE tickets IN ACCESS SHARE MODE; SELECT pg_sleep(10); COMMIT;"
+          sleep 1
+          inicio=$(date +%s.%N)
+          DATABASE_URL="postgresql+asyncpg://postgres:${PG_SENHA}@${PG}:5432/cen_m" \
+          docker run -d --name "$P-alembic" --network "$REDE" -e APP_ENV=testing -e DATABASE_URL \
+            -e ALEMBIC_ALVO_REMOTO_LIBERADO=1 "$P-img-hotfix" alembic upgrade head > /dev/null
+          espera_ini=""; espera_fim=""
+          while [ "$(docker inspect -f '{{.State.Status}}' "$P-alembic")" = "running" ]; do
+            w=$(sql postgres "select coalesce(min(extract(epoch from l.waitstart)), 0) from pg_locks l join pg_stat_activity a using (pid)
+                              where not l.granted and a.datname = 'cen_m' and a.application_name <> 'segura'")
+            if [ "$w" != "0" ]; then espera_ini=$w; espera_fim=$(date +%s.%N); fi
+            sleep 0.2
+          done
+          fim=$(date +%s.%N)
+          confere "medição: alembic saiu" "$(docker inspect -f '{{.State.ExitCode}}' "$P-alembic")" "0"
+          docker logs "$P-alembic" 2>&1 | limpa > "$EVID/M1-alembic.log"; docker rm -f "$P-alembic" > /dev/null
+          confere "medição: tipo final" "$(tipo cen_m)" "bigint"
+          {
+            echo "total do upgrade (container alembic, com leitor de 10 s): $(awk -v a="$fim" -v b="$inicio" 'BEGIN { printf "%.3f", a - b }') s"
+            if [ -n "$espera_ini" ]; then
+              echo "espera por lock (amostra a cada 0,2 s, waitstart do pg_locks): $(awk -v a="$espera_fim" -v b="$espera_ini" 'BEGIN { printf "%.3f", a - b }') s"
+            else
+              echo "espera por lock: não observada"
+            fi
+            echo "observação: total = partida do Python/alembic + espera + execução; a execução pura é a linha do \\timing acima"
+          } | tee -a "$EVID/medicao.txt"
+          ok "medição de lock/ALTER registrada"
+
+      # ── E: recuperação ───────────────────────────────────────
+      - name: "E — recuperação sobe sem migrar com o banco em t1c2; a base pura não"
+        run: |
+          . "$BASE/lib.sh"
+          confere "E: banco do cenário em t1c2" "$(versao cen_b)" "$REV_HOTFIX"
+          antes=$(valores cen_b)
+
+          sobe base "$P-img-base" cen_b
+          morre_no_boot base E0-base-pura
+          grep -q "Can't locate revision identified by '$REV_HOTFIX'" "$EVID/E0-base-pura.log" || falha "E: a base pura parou por outro motivo"
+          ok "E: a imagem 94e2037 pura NÃO sobe com o banco em t1c2 (controle)"
+          confere "E: banco intacto depois da tentativa" "$(valores cen_b)" "$antes"
+          sem_conexoes cen_b
+
+          sobe recuperacao "$P-img-recuperacao" cen_b; aguarda recuperacao E1-recuperacao
+          guarda_log recuperacao E1-recuperacao
+          if grep -q "Running upgrade" "$EVID/E1-recuperacao.log"; then falha "E: a recuperação aplicou migration"; fi
+          if grep -q "Running downgrade" "$EVID/E1-recuperacao.log"; then falha "E: a recuperação fez downgrade"; fi
+          ok "E: a R1 subiu sem upgrade e sem downgrade"
+          grep -Fq "Migrations complete." "$EVID/E1-recuperacao.log" || falha "E: migrations não concluíram"
+          confere "E: revision continua" "$(versao cen_b)" "$REV_HOTFIX"
+          confere "E: tipo continua" "$(tipo cen_b)" "bigint"
+          confere "E: nenhum valor mudou no boot" "$(valores cen_b)" "$antes"
+          sem_saida recuperacao
+          entra recuperacao
+          api recuperacao GET /api/v1/tickets "$TOKEN"; espera_status 200 "E: listar chamados"
+          api recuperacao GET "/api/v1/tickets/$PAUSADO" "$TOKEN"; espera_status 200 "E: abrir chamado concluído pelo hotfix (acumulado > int32)"
+          api recuperacao GET "/api/v1/tickets/$EM_ATENDIMENTO" "$TOKEN"; espera_status 200 "E: abrir chamado com acumulado de 5e9 ms"
+          conclui recuperacao "$EM_ATENDIMENTO"
+          espera_status 200 "E: concluir chamado NÃO pausado com acumulado > int32"
+          confere "E: acumulado preservado, sem truncar" "$(sql cen_b "select sla_total_paused_ms from tickets where id = '$EM_ATENDIMENTO'")" "5000000000"
+          # Modo degradado, registrado e não escondido: a recuperação traz de
+          # volta o defeito para quem retomar pausa longa (o cast $n::INTEGER do
+          # SQLAlchemy vem do modelo, não do banco).
+          antes2=$(valores cen_b)
+          conclui recuperacao "$PAUSADO2"
+          espera_status 500 "E: modo degradado — concluir pausa > 24,86 d volta a falhar"
+          confere "E: a falha não deixa estado parcial" "$(valores cen_b)" "$antes2"
+          para recuperacao E2-recuperacao-final; sem_conexoes cen_b
+
+          # Volta ao hotfix: sem migration, sem perda, e o chamado que a R1 não
+          # conseguiu concluir agora conclui.
+          sobe hotfix "$P-img-hotfix" cen_b; aguarda hotfix E3-volta-hotfix
+          guarda_log hotfix E3-volta-hotfix
+          if grep -Eq "Running (upgrade|downgrade)" "$EVID/E3-volta-hotfix.log"; then falha "E: a volta ao hotfix mexeu na cadeia"; fi
+          confere "E: revision na volta ao hotfix" "$(versao cen_b)" "$REV_HOTFIX"
+          confere "E: dados sintéticos intactos na volta ao hotfix" "$(valores cen_b)" "$antes2"
+          entra hotfix
+          conclui hotfix "$PAUSADO2"
+          espera_status 200 "E: de volta ao hotfix, a pausa de 60 d conclui"
+          ac=$(sql cen_b "select sla_total_paused_ms from tickets where id = '$PAUSADO2'")
+          [ "$ac" -gt "$INT32_MAX" ] || falha "E: acumulado $ac não passou de $INT32_MAX"
+          confere "E: 5e9 continua intacto" "$(sql cen_b "select sla_total_paused_ms from tickets where id = '$EM_ATENDIMENTO'")" "5000000000"
+          para hotfix E3-volta-hotfix-final; sem_conexoes cen_b
+
+      - name: "E — restrição: a R1 com o banco ainda em n0i1 aplica a t1c2"
+        run: |
+          . "$BASE/lib.sh"
+          cria_banco cen_e4
+          sobe base "$P-img-base" cen_e4; aguarda base E4-base
+          para base E4-base; sem_conexoes cen_e4
+          confere "E4: banco em n0i1" "$(versao cen_e4)" "$REV_BASE"
+          sobe recuperacao "$P-img-recuperacao" cen_e4; aguarda recuperacao E4-recuperacao
+          guarda_log recuperacao E4-recuperacao
+          grep -q "Running upgrade $REV_BASE -> $REV_HOTFIX" "$EVID/E4-recuperacao.log" || falha "E4: esperava a R1 aplicar a $REV_HOTFIX"
+          confere "E4: revision depois da R1" "$(versao cen_e4)" "$REV_HOTFIX"
+          confere "E4: tipo depois da R1" "$(tipo cen_e4)" "bigint"
+          ok "E4: medido — a R1 ANTECIPA a migration se o banco estiver em n0i1; o runbook proíbe usá-la nesse estado"
+          para recuperacao E4-recuperacao-final; sem_conexoes cen_e4
+
+      # ── Evidências ───────────────────────────────────────────
+      - name: Coleta e confere as evidências
+        id: coleta
+        if: always()
+        run: |
+          set -uo pipefail
+          if [ ! -d "${EVID:-}" ]; then
+            echo "::error::pasta de evidências ausente (o preparo não concluiu): nada foi conferido e nada é publicado"
+            exit 1
+          fi
+          AVISO="$(dirname "$EVID")/aviso"
+          retem() {
+            echo "::error::$1 — evidências retidas; no máximo o aviso é publicado"
+            if mkdir -p "$AVISO" && printf 'Evidencias do ensaio retidas: %s.\nOs logs desta execucao nao foram publicados.\n' "$1" > "$AVISO/EVIDENCIAS-RETIDAS.txt"; then
+              echo "publicar=aviso" >> "$GITHUB_OUTPUT"
+            fi
+            find "$EVID" -mindepth 1 -delete || true
+            exit 1
+          }
+          # As senhas vêm ANTES de qualquer coleta: sem elas não há como limpar
+          # nem conferir, e nada é escrito.
+          for nome in PG_SENHA ADMIN_SENHA; do
+            [ -n "${!nome:-}" ] || retem "senha do ensaio ausente do ambiente, conferência impossível"
+          done
+          for c in $(docker ps -a --filter "name=$P-" --format '{{.Names}}'); do
+            docker logs "$c" 2>&1 | sed -e "s/${PG_SENHA}/***/g" -e "s/${ADMIN_SENHA}/***/g" > "$EVID/final-${c#"$P"-}.log" || true
+          done
+          [ -n "$(find "$EVID" -mindepth 1 -maxdepth 1 -type f -print -quit)" ] || retem "coleta vazia: nenhum arquivo de evidência"
+          [ -z "$(find "$EVID" -mindepth 1 ! -type f -print -quit)" ] || retem "a pasta de evidências tem algo que não é arquivo comum"
+          for nome in PG_SENHA ADMIN_SENHA; do
+            segredo="${!nome}"
+            rc=0
+            grep -rlF -f <(printf '%s\n' "$segredo") -- "$EVID" > /dev/null || rc=$?
+            case "$rc" in
+              1) ;;
+              0) retem "credencial do ensaio encontrada nas evidências" ;;
+              *) retem "a busca por credenciais falhou (código $rc)" ;;
+            esac
+          done
+          rc=0
+          grep -rlE 'postgresql(\+asyncpg)?://[^:/@ ]+:[^@* ]+@' -- "$EVID" > /dev/null || rc=$?
+          case "$rc" in
+            1) ;;
+            0) retem "URL de banco com credencial encontrada nas evidências" ;;
+            *) retem "a busca por URL de banco falhou (código $rc)" ;;
+          esac
+          # Manifesto com a lista explícita (sem glob): não nasce vazio nem
+          # inclui a si mesmo; conferido antes de autorizar a publicação.
+          ( cd "$EVID" && find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%P\0' | sort -z \
+              | xargs -0 -r sha256sum -- > SHA256SUMS.txt ) || retem "o manifesto não pôde ser gerado"
+          [ -s "$EVID/SHA256SUMS.txt" ] || retem "manifesto vazio"
+          confere_n=$(find "$EVID" -maxdepth 1 -type f ! -name SHA256SUMS.txt | wc -l)
+          [ "$(wc -l < "$EVID/SHA256SUMS.txt")" -eq "$confere_n" ] || retem "o manifesto não cobre todos os arquivos"
+          ( cd "$EVID" && sha256sum --quiet -c SHA256SUMS.txt ) || retem "o manifesto não confere"
+          ls -la "$EVID"
+          echo "publicar=sim" >> "$GITHUB_OUTPUT"
+
+      - name: Publica as evidências (só se conferidas)
+        if: always() && steps.coleta.outputs.publicar == 'sim'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ensaio-hotfix-sla-pg17-${{ github.run_id }}
+          path: ${{ runner.temp }}/ensaio/evidencias
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publica o aviso de evidências retidas
+        if: always() && steps.coleta.outputs.publicar == 'aviso'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ensaio-hotfix-sla-pg17-retido-${{ github.run_id }}
+          path: ${{ runner.temp }}/ensaio/aviso
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Limpeza (só o que este job criou)
+        if: always()
+        run: |
+          set -uo pipefail
+          docker ps -aq --filter "name=$P-" | xargs -r docker rm -f -v > /dev/null 2>&1 || true
+          docker network rm "$P-rede" > /dev/null 2>&1 || true
+          for nome in base hotfix recuperacao teste-hotfix teste-recuperacao teste-reproducao teste-mutacao; do
+            docker rmi -f "$P-img-$nome" > /dev/null 2>&1 || true
+          done
+          rm -rf "${RUNNER_TEMP:?}/ensaio/chaves"
+          echo "restaram: $(docker ps -aq --filter "name=$P-" | wc -l) contêiner(es) do ensaio"
