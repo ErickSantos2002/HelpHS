@@ -133,6 +133,9 @@ jobs:
           mkdir -p "$BASE/evidencias" "$BASE/arvores" "$BASE/scripts"
           echo "BASE=$BASE" >> "$GITHUB_ENV"
           echo "EVID=$BASE/evidencias" >> "$GITHUB_ENV"
+          # $GITHUB_ENV só vale nos passos seguintes: o lib.sh, carregado e
+          # usado aqui mesmo (ok() grava em $EVID), precisa da variável neste shell.
+          export EVID="$BASE/evidencias"
 
           cat > "$BASE/lib.sh" <<'LIB'
           set -euo pipefail
@@ -202,7 +205,7 @@ jobs:
           # varre <segredo>... — nenhum valor pode aparecer nas evidências, nem
           # URL de banco com senha. Achou: evidências retidas, só o aviso sai.
           varre() {
-            local segredo rc
+            local segredo rc n
             AVISO="$BASE/aviso"
             retem() {
               echo "::error::$1 — evidências retidas; no máximo o aviso é publicado"
@@ -219,7 +222,15 @@ jobs:
             done
             rc=0; grep -rlE 'postgresql(\+asyncpg)?://[^:/@ ]+:[^@ ]+@' -- "$EVID" > /dev/null || rc=$?
             case "$rc" in 1) ;; 0) retem "URL de banco com credencial nas evidências" ;; *) retem "a busca por URL de banco falhou ($rc)" ;; esac
-            (cd "$EVID" && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum -- > SHA256SUMS.txt)
+            # Manifesto: sem evidência, ou com falha ao gerá-lo ou conferi-lo, nada
+            # é publicado (nem o artefato, nem o aviso).
+            n=$(find "$EVID" -type f ! -name SHA256SUMS.txt | wc -l) \
+              || { echo "::error::contagem das evidências falhou: nada é publicado"; exit 1; }
+            [ "$n" -gt 0 ] || { echo "::error::pasta de evidências vazia: nada é publicado"; exit 1; }
+            (cd "$EVID" && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 -r sha256sum -- > SHA256SUMS.txt) \
+              || { echo "::error::falha ao gerar o manifesto: nada é publicado"; exit 1; }
+            [ "$(wc -l < "$EVID/SHA256SUMS.txt")" = "$n" ] && (cd "$EVID" && sha256sum -c --quiet SHA256SUMS.txt) \
+              || { echo "::error::manifesto não confere com as evidências: nada é publicado"; exit 1; }
             echo "publicar=sim" >> "$GITHUB_OUTPUT"
           }
           LIB
@@ -360,6 +371,9 @@ jobs:
           mkdir -p "$BASE/evidencias" "$BASE/arvores" "$BASE/imagens"
           echo "BASE=$BASE" >> "$GITHUB_ENV"
           echo "EVID=$BASE/evidencias" >> "$GITHUB_ENV"
+          # $GITHUB_ENV só vale nos passos seguintes: o lib.sh, carregado e
+          # usado aqui mesmo (ok() grava em $EVID), precisa da variável neste shell.
+          export EVID="$BASE/evidencias"
 
           cat > "$BASE/lib.sh" <<'LIB'
           set -euo pipefail
@@ -447,7 +461,7 @@ jobs:
           corpo() { docker exec "$1" sh -c 'wget -q -O - "http://127.0.0.1$0" | md5sum | cut -d" " -f1' "$2"; }
 
           varre() {
-            local rc
+            local rc n
             AVISO="$BASE/aviso"
             retem() {
               echo "::error::$1 — evidências retidas; no máximo o aviso é publicado"
@@ -461,7 +475,15 @@ jobs:
             case "$rc" in 1) ;; 0) retem "URL de banco com credencial nas evidências" ;; *) retem "a busca por URL de banco falhou ($rc)" ;; esac
             rc=0; grep -rlE 'eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}|[Bb]earer [A-Za-z0-9._-]{20,}|BEGIN [A-Z ]*PRIVATE KEY' -- "$EVID" > /dev/null || rc=$?
             case "$rc" in 1) ;; 0) retem "token ou chave privada nas evidências" ;; *) retem "a busca por tokens falhou ($rc)" ;; esac
-            (cd "$EVID" && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum -- > SHA256SUMS.txt)
+            # Manifesto: sem evidência, ou com falha ao gerá-lo ou conferi-lo, nada
+            # é publicado (nem o artefato, nem o aviso).
+            n=$(find "$EVID" -type f ! -name SHA256SUMS.txt | wc -l) \
+              || { echo "::error::contagem das evidências falhou: nada é publicado"; exit 1; }
+            [ "$n" -gt 0 ] || { echo "::error::pasta de evidências vazia: nada é publicado"; exit 1; }
+            (cd "$EVID" && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 -r sha256sum -- > SHA256SUMS.txt) \
+              || { echo "::error::falha ao gerar o manifesto: nada é publicado"; exit 1; }
+            [ "$(wc -l < "$EVID/SHA256SUMS.txt")" = "$n" ] && (cd "$EVID" && sha256sum -c --quiet SHA256SUMS.txt) \
+              || { echo "::error::manifesto não confere com as evidências: nada é publicado"; exit 1; }
             echo "publicar=sim" >> "$GITHUB_OUTPUT"
           }
           LIB
@@ -752,6 +774,9 @@ jobs:
             echo "MSG_CANDIDATA=Mensagem sintetica enviada pela v1.23.3 na execucao $GITHUB_RUN_ID"
             echo "MSG_RECUPERACAO=Mensagem sintetica enviada pela v1.23.2 na execucao $GITHUB_RUN_ID"
           } >> "$GITHUB_ENV"
+          # $GITHUB_ENV só vale nos passos seguintes: o lib.sh, carregado e
+          # usado aqui mesmo (ok() grava em $EVID), precisa da variável neste shell.
+          export EVID="$BASE/evidencias"
 
           cat > "$BASE/lib.sh" <<'LIB'
           set -euo pipefail
@@ -870,7 +895,7 @@ jobs:
           conta_msg() { sql homolog "select count(*) from chat_messages where content = '$1'"; }
 
           varre() {
-            local segredo rc
+            local segredo rc n
             AVISO="$BASE/aviso"
             retem() {
               echo "::error::$1 — evidências retidas; no máximo o aviso é publicado"
@@ -889,7 +914,15 @@ jobs:
             case "$rc" in 1) ;; 0) retem "URL de banco com credencial nas evidências" ;; *) retem "a busca por URL de banco falhou ($rc)" ;; esac
             rc=0; grep -rlE 'eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}|[Bb]earer [A-Za-z0-9._-]{20,}|BEGIN [A-Z ]*PRIVATE KEY' -- "$EVID" > /dev/null || rc=$?
             case "$rc" in 1) ;; 0) retem "token ou chave privada nas evidências" ;; *) retem "a busca por tokens falhou ($rc)" ;; esac
-            (cd "$EVID" && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum -- > SHA256SUMS.txt)
+            # Manifesto: sem evidência, ou com falha ao gerá-lo ou conferi-lo, nada
+            # é publicado (nem o artefato, nem o aviso).
+            n=$(find "$EVID" -type f ! -name SHA256SUMS.txt | wc -l) \
+              || { echo "::error::contagem das evidências falhou: nada é publicado"; exit 1; }
+            [ "$n" -gt 0 ] || { echo "::error::pasta de evidências vazia: nada é publicado"; exit 1; }
+            (cd "$EVID" && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 -r sha256sum -- > SHA256SUMS.txt) \
+              || { echo "::error::falha ao gerar o manifesto: nada é publicado"; exit 1; }
+            [ "$(wc -l < "$EVID/SHA256SUMS.txt")" = "$n" ] && (cd "$EVID" && sha256sum -c --quiet SHA256SUMS.txt) \
+              || { echo "::error::manifesto não confere com as evidências: nada é publicado"; exit 1; }
             echo "publicar=sim" >> "$GITHUB_OUTPUT"
           }
           LIB
