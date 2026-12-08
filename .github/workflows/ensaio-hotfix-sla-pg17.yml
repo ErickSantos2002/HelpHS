@@ -296,6 +296,7 @@ jobs:
               -e APP_ENV=testing \
               -e DATABASE_URL=postgresql+asyncpg://ninguem@127.0.0.1/nenhum \
               -e TEST_POSTGRES_URL \
+              -e ALEMBIC_ALVO_REMOTO_LIBERADO=1 \
               "$img" python -m pytest -p no:cacheprovider "$@" > "$EVID/$log.bruto" 2>&1 || rc=$?
             limpa < "$EVID/$log.bruto" > "$EVID/$log.log"; rm -f "$EVID/$log.bruto"
             tail -n 3 "$EVID/$log.log"
