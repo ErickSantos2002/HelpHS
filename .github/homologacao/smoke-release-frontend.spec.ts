@@ -146,7 +146,11 @@ async function abreChamadoPelaLista(page: Page) {
 }
 
 async function chatConectado(page: Page) {
-  await expect(page.getByText("Conectado", { exact: true })).toBeVisible({ timeout: 20_000 });
+  // No ChatPanel, "Conectado" é o `title` do ponto de status do socket; o texto
+  // visível ao lado dele é "ao vivo". Os dois só aparecem com o estado
+  // `connected` e são únicos na tela.
+  await expect(page.getByTitle("Conectado", { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("ao vivo", { exact: true })).toBeVisible();
 }
 
 async function enviaMensagem(page: Page, texto: string) {
