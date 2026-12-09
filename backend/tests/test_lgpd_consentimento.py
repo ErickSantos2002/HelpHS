@@ -31,7 +31,7 @@ from app.services.consentimento import (
     avalia_aceite,
     ja_aceitou_as_revisoes_vigentes,
 )
-from tests.test_users import _ADMIN, _CLIENT, _get_redis, _user
+from tests.test_users import _ADMIN, _CLIENT, _TECH, _get_redis, _user
 
 _settings = get_settings()
 
@@ -172,7 +172,7 @@ async def test_sem_termos_de_uso_o_aceite_grava_nulo(revisoes):
 
 
 # ══════════════════════════════════════════════════════════════
-# Caminho 2 — a equipe cria a conta: aceite afirmado por terceiro
+# Caminho 2 — a equipe cria a conta: NÃO afirma consentimento (#2751, opção B)
 # ══════════════════════════════════════════════════════════════
 
 
@@ -188,7 +188,10 @@ def _corpo_criacao(consentiu: bool) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_conta_criada_pela_equipe_nao_se_disfarca_de_auto_cadastro(patch_redis, revisoes):
+async def test_conta_criada_pela_equipe_nao_grava_aceite_mesmo_marcada(patch_redis, revisoes):
+    """O consentimento é do titular. O front publicado manda `true` fixo, e antes
+    isso gravava um aceite `criado_por_terceiro` e um "Concedido" no perfil sem
+    que a pessoa tivesse aceitado. Agora o campo é ignorado."""
     from app.core.database import get_db
 
     gen, adicionados, _ = _sessao()
@@ -199,14 +202,11 @@ async def test_conta_criada_pela_equipe_nao_se_disfarca_de_auto_cadastro(patch_r
         resp = await c.post("/api/v1/users", json=_corpo_criacao(True))
 
     assert resp.status_code == 201, resp.text
+    assert resp.json()["lgpd_consent"] is False
     usuario = next(o for o in adicionados if isinstance(o, User))
-    [aceite] = _aceites(adicionados)
-    assert aceite.user_id == usuario.id
-    assert aceite.origem == ORIGEM_CRIADO_POR_TERCEIRO
-    assert aceite.revisao_politica == "07"
-    # O IP da requisição é o de quem CRIOU a conta, não o do titular: gravá-lo
-    # faria o registro afirmar de onde a pessoa aceitou, e ela não aceitou.
-    assert aceite.ip is None
+    assert usuario.lgpd_consent is False
+    assert usuario.lgpd_consent_at is None
+    assert _aceites(adicionados) == []
 
 
 @pytest.mark.asyncio
@@ -222,6 +222,55 @@ async def test_conta_criada_sem_consentimento_nao_grava_aceite(patch_redis, revi
 
     assert resp.status_code == 201, resp.text
     assert _aceites(adicionados) == []
+
+
+def test_contrato_do_post_users_documenta_a_criacao_sem_consentimento():
+    """Ignorar o campo no schema não documenta a regra (L1 do #2751): quem lê o
+    OpenAPI precisa saber que a conta nasce sem consentimento, que o
+    `lgpd_consent` legado é descartado e que a manifestação é do titular."""
+    operacao = app.openapi()["paths"]["/api/v1/users"]["post"]
+    descricao = operacao.get("description") or ""
+
+    for trecho in (
+        "não registra consentimento",
+        "`lgpd_consent=false`",
+        "nenhum aceite no histórico",
+        "campo legado `lgpd_consent` no corpo é ignorado",
+        "compatíveis os consumidores anteriores",
+        "pertence ao próprio titular",
+        "`PATCH /users/me/lgpd-consent`",
+    ):
+        assert trecho in descricao, trecho
+    assert "201" in operacao["responses"]
+    # E o campo continua fora do contrato: não volta como mecanismo de aceite.
+    esquema = operacao["requestBody"]["content"]["application/json"]["schema"]["$ref"]
+    nome = esquema.rsplit("/", 1)[-1]
+    assert "lgpd_consent" not in app.openapi()["components"]["schemas"][nome]["properties"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ator", [_ADMIN, _TECH], ids=["admin", "technician"])
+async def test_equipe_nao_manifesta_consentimento_pela_edicao_da_conta(patch_redis, revisoes, ator):
+    """O único caminho que grava `alteracao_propria` é o `/me`: a equipe editando
+    a conta de outra pessoa não consegue conceder por ela, nem pelo campo."""
+    from app.core.database import get_db
+
+    alvo = _user(UserRole.client)
+    alvo.lgpd_consent = False
+    alvo.lgpd_consent_at = None
+    gen, adicionados, _ = _sessao(usuario_da_consulta=alvo)
+    app.dependency_overrides[get_db] = gen
+    _como(ator)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        resp = await c.patch(
+            f"/api/v1/users/{alvo.id}", json={"department": "RH", "lgpd_consent": True}
+        )
+
+    assert resp.status_code == 200, resp.text
+    assert _aceites(adicionados) == []
+    assert alvo.lgpd_consent is False
+    assert alvo.lgpd_consent_at is None
 
 
 # ══════════════════════════════════════════════════════════════
