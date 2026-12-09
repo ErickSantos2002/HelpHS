@@ -417,6 +417,20 @@ async def create_user(
     db: Annotated[AsyncSession, Depends(get_db)],
     actor: Annotated[User, Depends(authorize(UserRole.admin, UserRole.technician))],
 ) -> UserResponse:
+    """Cria uma conta pela equipe (admin ou técnico).
+
+    **Consentimento LGPD (#2751, opção B):** a criação administrativa não
+    registra consentimento. A conta nasce com `lgpd_consent=false`,
+    `lgpd_consent_at=null` e nenhum aceite no histórico (`lgpd_consents`).
+
+    Um campo legado `lgpd_consent` no corpo é ignorado, seja qual for o valor:
+    não registra consentimento e não muda a resposta. Ele não é recusado com
+    422 para manter compatíveis os consumidores anteriores, que ainda o enviam.
+
+    O consentimento pertence ao próprio titular, que o manifesta depois de
+    entrar, por `PATCH /users/me/lgpd-consent`: pela ação do perfil ou pela
+    tela de re-aceite.
+    """
     # Autorização antes de validação: o que decide é QUEM está criando.
     _guarda_de_atribuicao_de_papel(
         ator=actor,
