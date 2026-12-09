@@ -101,7 +101,10 @@ digest_atual() {
   local cab=() token
   if [ "$1" = "docker.io" ]; then
     token=$(curl -fsS -m 20 "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$2:pull" | jq -r '.token')
-    echo "::add-mask::$token"
+    # Na saída de erro: esta função roda dentro de $(…), e a máscara (com o token)
+    # não pode virar parte do digest que vai para bases.txt. O runner processa
+    # comandos ::add-mask:: das duas saídas.
+    echo "::add-mask::$token" >&2
     cab=(-H "Authorization: Bearer $token")
     set -- registry-1.docker.io "$2" "$3"
   fi
