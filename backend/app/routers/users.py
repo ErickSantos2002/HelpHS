@@ -417,6 +417,20 @@ async def create_user(
     db: Annotated[AsyncSession, Depends(get_db)],
     actor: Annotated[User, Depends(authorize(UserRole.admin, UserRole.technician))],
 ) -> UserResponse:
+    """Cria uma conta pela equipe (admin ou técnico).
+
+    **Consentimento LGPD (#2751, opção B):** a criação administrativa não
+    registra consentimento. A conta nasce com `lgpd_consent=false`,
+    `lgpd_consent_at=null` e nenhum aceite no histórico (`lgpd_consents`).
+
+    Um campo legado `lgpd_consent` no corpo é ignorado, seja qual for o valor:
+    não registra consentimento e não muda a resposta. Ele não é recusado com
+    422 para manter compatíveis os consumidores anteriores, que ainda o enviam.
+
+    O consentimento pertence ao próprio titular, que o manifesta depois de
+    entrar, por `PATCH /users/me/lgpd-consent`: pela ação do perfil ou pela
+    tela de re-aceite.
+    """
     # Autorização antes de validação: o que decide é QUEM está criando.
     _guarda_de_atribuicao_de_papel(
         ator=actor,
@@ -452,8 +466,9 @@ async def create_user(
         status=UserStatus.active,
         phone=body.phone,
         department=body.department,
-        lgpd_consent=body.lgpd_consent,
-        lgpd_consent_at=ts if body.lgpd_consent else None,
+        # A conta nasce sem consentimento: só o titular o concede (#2751, opção B).
+        lgpd_consent=False,
+        lgpd_consent_at=None,
         # Explícito: o default da coluna só seria aplicado no INSERT, e a resposta
         # é montada a partir do objeto em memória
         onboarding_completed=False,
@@ -469,17 +484,12 @@ async def create_user(
         updated_at=ts,
     )
     db.add(user)
+    # O usuário vai ao banco antes de qualquer linha que aponte para ele. Sem
+    # `relationship`, o unit of work não ordena por FK: era o 500 da
+    # `lgpd_consents_user_id_fkey` (#2751). O `register` faz o mesmo flush. A
+    # transação continua uma só: se algo depois falhar, o usuário sai junto.
+    await db.flush()
     _audit(db, AuditAction.create, actor.id, user.id)
-    if body.lgpd_consent:
-        # Quem marcou foi a equipe, não o titular: a origem diz isso, e o IP
-        # fica de fora porque seria o de quem criou a conta.
-        consentimento.registra_aceite(
-            db,
-            user_id=user.id,
-            origem=consentimento.ORIGEM_CRIADO_POR_TERCEIRO,
-            ip=None,
-            agora=ts,
-        )
     await db.commit()
     await db.refresh(user)
     return _to_response(user)
