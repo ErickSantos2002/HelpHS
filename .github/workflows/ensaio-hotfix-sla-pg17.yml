@@ -372,6 +372,10 @@ jobs:
             mkdir -p "$c"
             cp -r "$2/backend/app" "$2/backend/tests" "$c/"
             cp "$2/backend/requirements.txt" "$2/backend/requirements-dev.txt" "$2/backend/pyproject.toml" "$c/"
+            # Arquivos da raiz que 4 testes da suíte leem por parents[2] (= / na imagem).
+            mkdir -p "$c/raiz"
+            ( cd "$2" && cp --parents .github/scripts/verifica_dependencias.py .github/dependencias-conhecidas.toml \
+                .github/workflows/e2e.yml frontend/src/data/changelog.ts frontend/e2e/helpers.ts "$c/raiz/" )
             cat > "$c/Dockerfile" <<'DF'
           ARG IMAGEM_APP
           FROM ${IMAGEM_APP}
@@ -381,6 +385,7 @@ jobs:
           COPY pyproject.toml /app/pyproject.toml
           COPY app /app/app
           COPY tests /app/tests
+          COPY raiz/ /
           WORKDIR /app
           DF
           }
@@ -473,7 +478,8 @@ jobs:
         run: |
           . "$BASE/lib.sh"
           cria_banco teste_hotfix
-          pytest_em "$P-img-teste-hotfix" teste_hotfix A1-testes-hotfix --no-cov -q \
+          # -rA lista cada caso PASSED: a A2 confere por ID que o arquivo que ela deixa de fora passou aqui.
+          pytest_em "$P-img-teste-hotfix" teste_hotfix A1-testes-hotfix --no-cov -q -rA \
             tests/test_sla_pausa_bigint_postgres.py \
             tests/test_sla_pausa_bigint_migracao_postgres.py \
             tests/test_sla_pausa_bigint_modelo.py \
@@ -511,9 +517,38 @@ jobs:
         run: |
           . "$BASE/lib.sh"
           cria_banco teste_suite
-          pytest_em "$P-img-teste-hotfix" teste_suite A2-suite-completa -q -rfEs
+          # test_sla_pausa_bigint_postgres.py comita de verdade e não limpa: no banco único da suíte
+          # ele polui test_tickets_postgres. Já roda no A1, em banco próprio (R07/D11).
+          X=tests/test_sla_pausa_bigint_postgres.py
+          # Cobertura (R08/D3), provada pela coleta ANTES da suíte: total = restante + excluído,
+          # sem interseção, e cada caso excluído PASSED no A1. UUID aleatório de parametrização
+          # é normalizado para comparar IDs.
+          ids() { sed -E 's/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/<uuid>/g' | sort; }
+          coleta() {
+            pytest_em "$P-img-teste-hotfix" teste_suite "$1" --no-cov -q --collect-only "${@:2}"
+            [ "$PYTEST_RC" = "0" ] || falha "A: a coleta $1 falhou (rc=$PYTEST_RC)"
+            { grep -E '^tests/.*::' "$EVID/$1.log" || true; } | ids > "$EVID/$1.ids"
+          }
+          coleta A2-coleta-total
+          coleta A2-coleta-restante --ignore="$X"
+          coleta A2-coleta-excluido "$X"
+          n_total=$(wc -l < "$EVID/A2-coleta-total.ids"); n_rest=$(wc -l < "$EVID/A2-coleta-restante.ids")
+          n_excl=$(wc -l < "$EVID/A2-coleta-excluido.ids")
+          [ "$n_excl" -gt 0 ] || falha "A: a coleta do arquivo excluído veio vazia"
+          confere "A: coleta total = restante + excluído" "$n_total" "$((n_rest + n_excl))"
+          confere "A: casos em comum entre restante e excluído" "$(comm -12 "$EVID/A2-coleta-restante.ids" "$EVID/A2-coleta-excluido.ids" | wc -l)" "0"
+          sed -n 's/^PASSED //p' "$EVID/A1-testes-hotfix.log" | ids > "$EVID/A1-aprovados.ids"
+          confere "A: casos excluídos da A2 sem PASSED no A1" "$(comm -23 "$EVID/A2-coleta-excluido.ids" "$EVID/A1-aprovados.ids" | wc -l)" "0"
+          pytest_em "$P-img-teste-hotfix" teste_suite A2-suite-completa -q -rfEs --ignore="$X"
           [ "$PYTEST_RC" = "0" ] || falha "A: a suíte completa falhou em PG17 (rc=$PYTEST_RC)"
-          ok "A: suíte completa em PG17 ($(grep -Eo '[0-9]+ passed' "$EVID/A2-suite-completa.log" | tail -n 1))"
+          # Com -q a linha final vem sem a moldura de '='; aceita as duas formas.
+          resumo=$({ grep -E '^(=+ )?[0-9]+ (passed|failed|skipped|error).* in [0-9.]+s' "$EVID/A2-suite-completa.log" || true; } | tail -n 1)
+          [ -n "$resumo" ] || falha "A: linha de resumo da A2 ausente"
+          ! grep -Eq '^SKIPPED .*sem PostgreSQL' "$EVID/A2-suite-completa.log" || falha "A: teste pulado por falta de PostgreSQL — o PG17 não foi exercido"
+          conta() { grep -Eo "[0-9]+ $1" <<< "$resumo" | grep -Eo '^[0-9]+' || echo 0; }
+          confere "A: resultados da A2 = casos coletados" \
+            "$(( $(conta passed) + $(conta skipped) + $(conta xfailed) + $(conta xpassed) ))" "$n_rest"
+          ok "A: suíte completa em PG17 ($n_rest casos: $(conta passed) passed, $(conta skipped) skipped; $n_excl excluídos, todos PASSED no A1)"
 
       # ── B: migration pelo start.sh real ──────────────────────
       - name: "B — base em n0i1; hotfix com lock_timeout desiste; depois aplica t1c2"
