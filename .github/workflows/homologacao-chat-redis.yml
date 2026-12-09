@@ -1,0 +1,297 @@
+# Homologação do chat com Redis 7 REAL (CHAT-01, TaskHS #2746, critério 6).
+#
+# Só roda por disparo manual, e só com os SHAs aprovados: não há push,
+# pull_request nem agenda. Não usa segredo do repositório, não fala com
+# produção nem com o EasyPanel, não publica imagem e não publica porta.
+#
+# Objetos (entrada `objeto`):
+#   B (padrão)  a futura release frontend isolada: v1.23.3 publicada (7ca677e)
+#               com SÓ a mudança do commit do CHAT-01 (f2e43bc), composta sem
+#               commit nem ref (compoe_release.sh), contra a API aprovada
+#               94e2037. É também a prova de compatibilidade (objeto C): o
+#               front do CHAT-01 falando com a API em produção.
+#   A           a main integrada 959e274 (front e API do mesmo commit).
+#
+# Topologias (uma perna da matriz cada, aprovadas em separado):
+#   T1  um processo da API, como a produção (uvicorn --workers 1).
+#   T2  dois processos da API em contêineres distintos, mesmo Redis e mesmo
+#       banco; cliente e equipe em processos diferentes.
+#
+# Em ambas: Redis 7.4.12 real, PostgreSQL 17 com pgvector descartável, front
+# pelo Dockerfile real (node:20-alpine → nginx:alpine), Playwright fixado, dados
+# sintéticos (semear.py), senhas e chaves geradas no job. A internet só é usada
+# no preparo (pull, npm, pip); os serviços rodam numa rede `--internal`.
+#
+# Arquivos do laboratório: .github/homologacao-chat/ (lib.sh, semear.py,
+# compoe_release.sh, filtra_logs.py, cenarios-chat-redis.spec.ts,
+# playwright.config.ts).
+name: Homologação do chat com Redis real (CHAT-01)
+
+on:
+  workflow_dispatch:
+    inputs:
+      objeto:
+        description: "B = release frontend isolada (v1.23.3 + CHAT-01) com a API 94e2037; A = main integrada 959e274"
+        required: true
+        type: choice
+        options: ["B", "A"]
+        default: "B"
+      sha_front_base:
+        description: "Base do front (40 hex). B: 7ca677e…; A: 959e274…. Só o SHA aprovado é aceito."
+        required: true
+        default: "7ca677e6cdabde6df2a0adc506ae77a8960b881c"
+      sha_api:
+        description: "API (40 hex). B: 94e2037…; A: 959e274…. Só o SHA aprovado é aceito."
+        required: true
+        default: "94e2037287d13d9a6cb3d8e8f37c46399b8f9813"
+      topologias:
+        description: "T1 (um processo), T2 (dois processos) ou as duas"
+        required: true
+        type: choice
+        options: ["T1+T2", "T1", "T2"]
+        default: "T1+T2"
+      confirmacao:
+        description: "Digite exatamente: HOMOLOGAR CHAT-01 REDIS"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: homologacao-chat-redis
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  IN_OBJETO: ${{ inputs.objeto }}
+  IN_FRONT_BASE: ${{ inputs.sha_front_base }}
+  IN_API: ${{ inputs.sha_api }}
+  IN_TOPOLOGIAS: ${{ inputs.topologias }}
+  IN_CONFIRMACAO: ${{ inputs.confirmacao }}
+  CONFIRMACAO_ESPERADA: "HOMOLOGAR CHAT-01 REDIS"
+
+  APROVADO_RELEASE: "7ca677e6cdabde6df2a0adc506ae77a8960b881c"
+  TREE_RELEASE: "0f7b7964b0c3618229e1d1c44e79643cd0e34eda"
+  APROVADO_MAIN: "959e274f1cb0f04ed57115a36dc4635f60f019ad"
+  TREE_MAIN: "2990080ae483845c9755e472f7e9348d54703797"
+  APROVADO_API: "94e2037287d13d9a6cb3d8e8f37c46399b8f9813"
+  TREE_API: "7a3a63ce11339208f6b4f4ae4f7fc4b89558b610"
+  APROVADO_CHAT01: "f2e43bc6fd01d6849b66da83a2795dc2c7a93565"
+  ARQUIVOS_BACKEND_CHAT: "backend/app/routers/chat.py backend/app/services/chat_backplane.py backend/app/core/security.py backend/app/core/redis.py backend/app/schemas/chat.py backend/app/main.py backend/start.sh"
+
+  # Digests conferidos nos registros em 07/12/2026 (manifest list / índice OCI).
+  IMAGEM_NODE: "node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293"
+  IMAGEM_NGINX: "nginx:alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae"
+  IMAGEM_PYTHON: "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7"
+  IMAGEM_PW: "mcr.microsoft.com/playwright:v1.59.1-noble@sha256:b0ab6f3cb99aa7803adbc14d9027ec1785fc6e433b97e134e0f8fe61683b6b53"
+  VERSAO_PW: "1.59.1"
+  IMAGEM_BANCO: "pgvector/pgvector:0.8.6-pg17@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f"
+  IMAGEM_REDIS: "redis:7.4.12@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738"
+
+jobs:
+  entradas:
+    name: Entradas e referências
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matriz: ${{ steps.matriz.outputs.matriz }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Valida entradas, referências e a composição do objeto B
+        run: |
+          BASE="$RUNNER_TEMP/lab"; EVID="$BASE/evidencias"; mkdir -p "$EVID" "$BASE/arvores"
+          export BASE EVID
+          . .github/homologacao-chat/lib.sh
+          valida_entradas
+          confere_referencias
+          if [ "$IN_OBJETO" = "B" ]; then
+            bash "$DIR_LAB/compoe_release.sh" "$GITHUB_WORKSPACE" "$BASE/arvores/front"
+          fi
+
+      - name: Matriz de topologias
+        id: matriz
+        run: |
+          case "$IN_TOPOLOGIAS" in
+            T1+T2) echo 'matriz=["T1","T2"]' >> "$GITHUB_OUTPUT" ;;
+            T1) echo 'matriz=["T1"]' >> "$GITHUB_OUTPUT" ;;
+            T2) echo 'matriz=["T2"]' >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::topologias fora da lista"; exit 1 ;;
+          esac
+
+  laboratorio:
+    name: Laboratório ${{ matrix.topologia }} (objeto ${{ inputs.objeto }})
+    needs: entradas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        topologia: ${{ fromJSON(needs.entradas.outputs.matriz) }}
+    env:
+      TOPOLOGIA: ${{ matrix.topologia }}
+      P: homolog-chat-${{ matrix.topologia }}-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Preparo (entradas, senhas e chaves efêmeras)
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          BASE="$RUNNER_TEMP/lab"
+          mkdir -p "$BASE/evidencias" "$BASE/bruto" "$BASE/chaves" "$BASE/arvores"
+          export BASE EVID="$BASE/evidencias"
+          . .github/homologacao-chat/lib.sh
+          valida_entradas
+          ADMIN_EMAIL=$(git cat-file blob "$APROVADO_API:backend/app/seeds.py" | sed -n 's/^ *"email": "\([^"]*\)",$/\1/p')
+          [ "$(wc -l <<< "$ADMIN_EMAIL")" = "1" ] && [[ "$ADMIN_EMAIL" =~ ^[a-z0-9.]+@[a-z0-9.]+$ ]] || falha "e-mail do admin do seed não encontrado"
+          # Senhas efêmeras: nascem aqui, são mascaradas e morrem com o runner.
+          PG_SENHA=$(openssl rand -hex 24); ADMIN_SENHA=$(openssl rand -hex 24)
+          SENHA_CLI_A="Lab9$(openssl rand -hex 24)"; SENHA_CLI_B="Lab9$(openssl rand -hex 24)"
+          SENHA_TEC_A="Lab9$(openssl rand -hex 24)"; SENHA_TEC_B="Lab9$(openssl rand -hex 24)"
+          for s in "$PG_SENHA" "$ADMIN_SENHA" "$SENHA_CLI_A" "$SENHA_CLI_B" "$SENHA_TEC_A" "$SENHA_TEC_B"; do echo "::add-mask::$s"; done
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$BASE/chaves/private.pem" 2>/dev/null
+          openssl pkey -in "$BASE/chaves/private.pem" -pubout -out "$BASE/chaves/public.pem"
+          chmod 755 "$BASE/chaves"; chmod 644 "$BASE/chaves/private.pem" "$BASE/chaves/public.pem"
+          umask 077
+          {
+            echo "export PG_SENHA=$PG_SENHA ADMIN_SENHA=$ADMIN_SENHA ADMIN_EMAIL=$ADMIN_EMAIL"
+            echo "export SENHA_CLI_A=$SENHA_CLI_A SENHA_CLI_B=$SENHA_CLI_B SENHA_TEC_A=$SENHA_TEC_A SENHA_TEC_B=$SENHA_TEC_B"
+          } > "$BASE/segredos.env"
+          if [ "$TOPOLOGIA" = "T1" ]; then
+            APIS="api-a"; FRONTS="front-a"; ORIGENS="http://front-a"
+            CLI_FRONT="http://front-a"; EQ_FRONT="http://front-a"; CLI_API="http://api-a:8000"; EQ_API="http://api-a:8000"
+          else
+            APIS="api-a api-b"; FRONTS="front-a front-b"; ORIGENS="http://front-a,http://front-b"
+            CLI_FRONT="http://front-a"; EQ_FRONT="http://front-b"; CLI_API="http://api-a:8000"; EQ_API="http://api-b:8000"
+          fi
+          {
+            echo "BASE=$BASE"; echo "EVID=$BASE/evidencias"; echo "REDE=$P-rede"
+            echo "RODADA=${GITHUB_RUN_ID}${GITHUB_RUN_ATTEMPT}${TOPOLOGIA,,}"
+            echo "APIS=$APIS"; echo "FRONTS=$FRONTS"; echo "ORIGENS_FRONT=$ORIGENS"
+            echo "FRONT_CLIENTE=$CLI_FRONT"; echo "FRONT_EQUIPE=$EQ_FRONT"; echo "API_CLIENTE=$CLI_API"; echo "API_EQUIPE=$EQ_API"
+          } >> "$GITHUB_ENV"
+
+      - name: Referências e árvores (front do objeto, API aprovada)
+        timeout-minutes: 3
+        run: |
+          . .github/homologacao-chat/lib.sh
+          confere_referencias
+          prepara_arvores
+
+      - name: Bases fixadas por digest (pull antes do isolamento)
+        timeout-minutes: 8
+        run: |
+          . .github/homologacao-chat/lib.sh
+          [ -z "$(docker ps -aq --filter "name=$P-")" ] || falha "já há contêiner do laboratório antes do build"
+          fixa_bases
+
+      - name: Imagens pelos Dockerfiles reais (sem publicar)
+        timeout-minutes: 15
+        run: |
+          . .github/homologacao-chat/lib.sh
+          constroi_api
+          for f in $FRONTS; do constroi_front "$f" "http://api-${f#front-}:8000/api/v1"; done
+
+      - name: Playwright fixado (npm ci antes do isolamento)
+        timeout-minutes: 5
+        run: |
+          . .github/homologacao-chat/lib.sh
+          prepara_playwright
+
+      - name: Rede interna, PostgreSQL 17, Redis 7, APIs e fronts
+        timeout-minutes: 8
+        run: |
+          . .github/homologacao-chat/lib.sh
+          . "$BASE/segredos.env"
+          sobe_banco_e_redis
+          # A primeira API roda as migrations e o seed de boot; só depois a segunda.
+          for a in $APIS; do sobe_api "$a"; done
+          for f in $FRONTS; do sobe_front "$f"; done
+          for c in $APIS $FRONTS pg redis; do sem_porta "$c"; done
+          sem_saida
+          confere_assinantes "antes dos cenários"
+          semeia
+
+      - name: Cenários R1–R12 (${{ matrix.topologia }})
+        id: cenarios
+        timeout-minutes: 20
+        run: |
+          . .github/homologacao-chat/lib.sh
+          . "$BASE/segredos.env"
+          roda_cenarios
+          echo "rc=$(cat "$BASE/rc-playwright")" >> "$GITHUB_OUTPUT"
+          echo "rc_logs=$(cat "$BASE/rc-logs")" >> "$GITHUB_OUTPUT"
+
+      - name: Coleta filtrada e varredura
+        id: coleta
+        if: always()
+        timeout-minutes: 5
+        env:
+          RC_CENARIOS: ${{ steps.cenarios.outputs.rc }}
+        run: |
+          . .github/homologacao-chat/lib.sh
+          . "$BASE/segredos.env"
+          coleta
+          varre
+          if [ -s "$EVID/playwright.log" ]; then tail -n 80 "$EVID/playwright.log"; fi
+          {
+            echo "### Laboratório $TOPOLOGIA, objeto $IN_OBJETO"
+            echo "- Playwright: exit ${RC_CENARIOS:-não rodou}"
+            jq -r '.stats | "- passaram \(.expected), falharam \(.unexpected), pulados \(.skipped)"' "$EVID/playwright.json" 2>/dev/null || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publica as evidências filtradas
+        if: always() && steps.coleta.outputs.publicar == 'evidencias'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: homologacao-chat-redis-${{ matrix.topologia }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lab/evidencias
+          retention-days: 7
+          if-no-files-found: error
+
+      # Achado sensível: as evidências NÃO sobem (nem são apagadas); sobe só o
+      # diagnóstico com contagem e nomes fixos, que passou pela mesma varredura.
+      - name: Publica só o diagnóstico (publicação bloqueada)
+        if: always() && steps.coleta.outputs.publicar == 'diagnostico'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: homologacao-chat-redis-${{ matrix.topologia }}-bloqueado-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lab/diagnostico/PUBLICACAO-BLOQUEADA.txt
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Veredito
+        timeout-minutes: 1
+        env:
+          RC_CENARIOS: ${{ steps.cenarios.outputs.rc }}
+          RC_LOGS: ${{ steps.cenarios.outputs.rc_logs }}
+        run: |
+          rc="$RC_CENARIOS"
+          [ "$rc" = "0" ] || { echo "::error::cenários $TOPOLOGIA reprovados (Playwright exit ${rc:-ausente})"; exit 1; }
+          [ "$RC_LOGS" = "0" ] || { echo "::error::R12 nas APIs: traceback ou 5xx fora da janela do Redis (ver logs-api-por-fase.txt)"; exit 1; }
+          echo "cenários $TOPOLOGIA aprovados (Playwright exit 0)"
+
+      # Só recursos descartáveis do próprio laboratório: contêineres, rede,
+      # imagens e o material de credencial efêmero. Evidências e logs (inclusive
+      # o bruto) não são apagados; somem com o runner efêmero.
+      - name: Limpeza (só o que este job criou)
+        if: always()
+        run: |
+          set -uo pipefail
+          docker ps -aq --filter "name=$P-" | xargs -r docker rm -f -v > /dev/null 2>&1 || true
+          docker network rm "$P-rede" > /dev/null 2>&1 || true
+          docker images -q --filter "reference=$P-*" | xargs -r docker rmi -f > /dev/null 2>&1 || true
+          rm -rf "${RUNNER_TEMP:?}/lab/chaves" "${RUNNER_TEMP:?}/lab/segredos.env"
+          echo "restaram: $(docker ps -aq --filter "name=$P-" | wc -l) contêiner(es) do laboratório"
