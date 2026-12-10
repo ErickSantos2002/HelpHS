@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // `vi.hoisted` porque o objeto é lido de dentro da fábrica do `vi.mock`, que
@@ -22,9 +23,11 @@ vi.mock("../../services/userService", () => ({
   changePassword: vi.fn(),
   completeOnboarding: vi.fn(),
   getExibicaoDaFoto: vi.fn(),
+  getLgpdConsentStatus: vi.fn(),
   getMe: vi.fn(),
   removeAvatar: vi.fn(),
   setExibicaoDaFoto: vi.fn(),
+  updateLGPDConsent: vi.fn(),
   updateMe: vi.fn(),
   uploadAvatar: vi.fn(),
 }));
@@ -110,7 +113,12 @@ async function montar(
   vi.mocked(authService.getMfaStatusApi).mockResolvedValue(mfa);
   vi.mocked(userService.getExibicaoDaFoto).mockResolvedValue(exibicao);
 
-  render(<ProfilePage />);
+  // O roteador é para os links dos documentos no diálogo do consentimento.
+  render(
+    <MemoryRouter>
+      <ProfilePage />
+    </MemoryRouter>
+  );
   await waitFor(() =>
     expect(
       screen.getByRole("heading", { name: "Meu perfil" }),
@@ -277,6 +285,153 @@ describe("ProfilePage", () => {
 
     const aviso = await screen.findByRole("status");
     expect(aviso).toHaveTextContent("Senha alterada com sucesso!");
+  });
+});
+
+// ── Consentimento LGPD: a manifestação do próprio titular (#2751) ──────
+
+const SEM_CONSENTIMENTO = { lgpd_consent: false, lgpd_consent_at: null };
+const CONCEDIDO_AGORA = {
+  ...PERFIL,
+  lgpd_consent: true,
+  lgpd_consent_at: "2026-12-09T15:00:00Z",
+};
+
+function botaoConsentir() {
+  return screen.queryByRole("button", { name: "Dar consentimento" });
+}
+
+async function abrirConsentimento() {
+  await userEvent.click(botaoConsentir()!);
+  return screen.findByRole("dialog");
+}
+
+describe("ProfilePage — consentimento LGPD pelo próprio titular", () => {
+  it("conta sem consentimento diz isso e oferece a ação, sem pedir nada à rede", async () => {
+    await montar(SEM_CONSENTIMENTO);
+
+    expect(screen.getByText("Não concedido")).toBeInTheDocument();
+    expect(botaoConsentir()).toBeInTheDocument();
+    expect(userService.updateLGPDConsent).not.toHaveBeenCalled();
+  });
+
+  it("a ação não depende do re-aceite: o perfil nem consulta a situação dele", async () => {
+    // Com `LGPD_EXIGE_REACEITE` ligado e a Política pendente, quem intercepta
+    // é o `ReaceiteGuard`, antes de qualquer página. Desligado, é o perfil.
+    await montar(SEM_CONSENTIMENTO);
+
+    expect(botaoConsentir()).toBeInTheDocument();
+    expect(userService.getLgpdConsentStatus).not.toHaveBeenCalled();
+  });
+
+  it("quem já consentiu vê a data, o canal de revogação e nenhum botão de conceder", async () => {
+    await montar();
+
+    expect(screen.getByText("Concedido em 10/01/2026")).toBeInTheDocument();
+    expect(botaoConsentir()).not.toBeInTheDocument();
+    expect(screen.getByText(/fale com o nosso Encarregado de dados/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /revogar/i })).not.toBeInTheDocument();
+  });
+
+  it("o diálogo abre com a caixa vazia, os dois documentos e Confirmar travado", async () => {
+    await montar(SEM_CONSENTIMENTO);
+
+    const dialogo = await abrirConsentimento();
+
+    expect(dialogo).toHaveAccessibleName("Consentimento LGPD");
+    const caixa = screen.getByRole("checkbox", { name: /Li e aceito os termos de uso/ });
+    expect(caixa).not.toBeChecked();
+    expect(screen.getByRole("link", { name: "termos de uso" })).toHaveAttribute("href", "/termos");
+    expect(screen.getByRole("link", { name: "política de privacidade" })).toHaveAttribute(
+      "href",
+      "/privacidade"
+    );
+    expect(screen.getByRole("button", { name: "Confirmar" })).toBeDisabled();
+    // Abrir não é aceitar.
+    expect(userService.updateLGPDConsent).not.toHaveBeenCalled();
+  });
+
+  it("Confirmar sem marcar não manda nada", async () => {
+    await montar(SEM_CONSENTIMENTO);
+    await abrirConsentimento();
+
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+
+    expect(userService.updateLGPDConsent).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("marcar e confirmar concede, e o perfil passa a mostrar o que o servidor devolveu", async () => {
+    vi.mocked(userService.updateLGPDConsent).mockResolvedValue(CONCEDIDO_AGORA);
+    await montar(SEM_CONSENTIMENTO);
+    await abrirConsentimento();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: /Li e aceito/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(userService.updateLGPDConsent).toHaveBeenCalledTimes(1);
+    expect(userService.updateLGPDConsent).toHaveBeenCalledWith(true);
+    expect(screen.getByText("Concedido em 09/12/2026")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Consentimento registrado.");
+    expect(botaoConsentir()).not.toBeInTheDocument();
+  });
+
+  it("cancelar fecha sem conceder, e reabrir começa desmarcado", async () => {
+    await montar(SEM_CONSENTIMENTO);
+    await abrirConsentimento();
+    await userEvent.click(screen.getByRole("checkbox", { name: /Li e aceito/ }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(userService.updateLGPDConsent).not.toHaveBeenCalled();
+    expect(screen.getByText("Não concedido")).toBeInTheDocument();
+    await abrirConsentimento();
+    expect(screen.getByRole("checkbox", { name: /Li e aceito/ })).not.toBeChecked();
+  });
+
+  it("falha da API não simula sucesso: avisa no diálogo e o estado fica", async () => {
+    vi.mocked(userService.updateLGPDConsent).mockRejectedValue(new Error("rede"));
+    await montar(SEM_CONSENTIMENTO);
+    await abrirConsentimento();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: /Li e aceito/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Não foi possível registrar o seu consentimento."
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("Não concedido")).toBeInTheDocument();
+    expect(screen.queryByText("Consentimento registrado.")).not.toBeInTheDocument();
+  });
+
+  it("a resposta do servidor manda, mesmo quando contradiz o clique", async () => {
+    vi.mocked(userService.updateLGPDConsent).mockResolvedValue({
+      ...PERFIL,
+      ...SEM_CONSENTIMENTO,
+    });
+    await montar(SEM_CONSENTIMENTO);
+    await abrirConsentimento();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: /Li e aceito/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByText("Não concedido")).toBeInTheDocument();
+    expect(screen.queryByText("Consentimento registrado.")).not.toBeInTheDocument();
+  });
+
+  it("nenhum caminho do perfil revoga: o PATCH nunca sai com false", async () => {
+    vi.mocked(userService.updateLGPDConsent).mockResolvedValue(CONCEDIDO_AGORA);
+    await montar(SEM_CONSENTIMENTO);
+    await abrirConsentimento();
+    await userEvent.click(screen.getByRole("checkbox", { name: /Li e aceito/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    expect(vi.mocked(userService.updateLGPDConsent).mock.calls).toEqual([[true]]);
   });
 });
 
