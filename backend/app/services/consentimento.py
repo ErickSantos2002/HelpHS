@@ -28,6 +28,8 @@ ORIGEM_AUTO_CADASTRO = "auto_cadastro"
 # Alguém da equipe criou a conta e afirmou o consentimento pela pessoa. Fica
 # separado porque NÃO é manifestação do titular — se pode valer como tal é
 # pergunta jurídica, e o registro não pode decidi-la escondendo a diferença.
+# Desde o #2751 (opção B) nenhum caminho grava esta origem: a equipe cria a conta
+# sem consentimento. Fica para ler os registros históricos, que não mudam.
 ORIGEM_CRIADO_POR_TERCEIRO = "criado_por_terceiro"
 # O titular concedeu depois do cadastro — pelo perfil ou pela tela de re-aceite.
 ORIGEM_ALTERACAO_PROPRIA = "alteracao_propria"

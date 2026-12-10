@@ -1,5 +1,21 @@
-import { test, expect } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { test, expect, type Page } from "@playwright/test";
 import { login } from "./helpers";
+
+/**
+ * Baixa o relatório pelo menu "Exportar" e devolve o arquivo que o navegador
+ * recebeu. CSV e PDF deixaram de ser links soltos na página: ficam dentro do
+ * menu, e o download sai por `baixarRelatorio` (blob + `<a download>`), que
+ * só entrega o arquivo depois de conferir o tipo e o começo dele.
+ */
+async function baixarPeloMenu(page: Page, item: "Exportar CSV" | "Exportar PDF") {
+  await page.getByRole("button", { name: "Exportar", exact: true }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: item }).click();
+  const arquivo = await download;
+  const caminho = await arquivo.path();
+  return { nome: arquivo.suggestedFilename(), conteudo: await readFile(caminho) };
+}
 
 test.describe("Dashboard e Relatórios", () => {
   test.beforeEach(async ({ page }) => {
@@ -62,14 +78,24 @@ test.describe("Dashboard e Relatórios", () => {
     });
   });
 
-  test("links de exportação CSV e PDF estão presentes", async ({ page }) => {
+  // O caso só conferia que "CSV" e "PDF" estavam na tela. Hoje eles moram no
+  // menu "Exportar", e o nome passou a dizer o que se prova: que cada um
+  // baixa um arquivo daquele formato, não vazio.
+  test("exportação baixa os relatórios em CSV e PDF", async ({ page }) => {
     await page.goto("/reports");
     await expect(page.getByRole("heading", { name: "Relatórios" })).toBeVisible(
       { timeout: 8_000 },
     );
 
-    await expect(page.getByText("CSV")).toBeVisible({ timeout: 5_000 });
-    await expect(page.getByText("PDF")).toBeVisible({ timeout: 5_000 });
+    const csv = await baixarPeloMenu(page, "Exportar CSV");
+    expect(csv.nome).toMatch(/\.csv$/);
+    expect(csv.conteudo.length).toBeGreaterThan(0);
+    // Um CSV, e não uma página HTML de erro com a extensão trocada.
+    expect(csv.conteudo.toString("utf8")).not.toMatch(/^\s*</);
+
+    const pdf = await baixarPeloMenu(page, "Exportar PDF");
+    expect(pdf.nome).toMatch(/\.pdf$/);
+    expect(pdf.conteudo.subarray(0, 4).toString("latin1")).toBe("%PDF");
   });
 
   test("página de logs de auditoria exibe registros", async ({ page }) => {
