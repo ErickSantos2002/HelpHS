@@ -90,12 +90,55 @@ def url_do_banco():
         shutil.rmtree(pasta, ignore_errors=True)
 
 
+# Este módulo COMITA (é o que ele prova), e com `TEST_POSTGRES_URL` o banco da
+# suíte é um só: o que ficasse aqui entraria nas contagens e ordenações de
+# outros módulos (`test_tickets_postgres` viu 15 chamados a mais). A limpeza
+# tira SÓ o que este módulo criou — os ids registrados em `_cenario` — e o que
+# as rotas gravaram apontando para eles, achado pelas chaves estrangeiras do
+# próprio banco. Sem TRUNCATE: o banco compartilhado tem dado de outros módulos.
+_CRIADOS: dict[str, set[uuid.UUID]] = {"tickets": set(), "users": set()}
+
+_REFERENCIAS = text(
+    "SELECT c.conrelid::regclass::text, a.attname"
+    " FROM pg_constraint c"
+    " JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)"
+    " WHERE c.contype = 'f' AND c.confrelid = CAST(:alvo AS regclass)"
+    " AND c.conrelid <> ALL (ARRAY['tickets'::regclass, 'users'::regclass])"
+)
+
+
+async def _remove_criados(motor) -> None:
+    """Chamados antes de pessoas: `tickets` aponta para `users`."""
+    async with motor.begin() as conn:
+        for alvo in ("tickets", "users"):
+            ids = list(_CRIADOS[alvo])
+            if not ids:
+                continue
+            for tabela, coluna in (await conn.execute(_REFERENCIAS, {"alvo": alvo})).all():
+                await conn.execute(
+                    text(f'DELETE FROM {tabela} WHERE "{coluna}" = ANY(:ids)'), {"ids": ids}
+                )
+            if alvo == "tickets":
+                # `audit_logs.entity_id` aponta para o chamado sem chave estrangeira.
+                await conn.execute(
+                    text("DELETE FROM audit_logs WHERE entity_id = ANY(:ids)"), {"ids": ids}
+                )
+            await conn.execute(text(f"DELETE FROM {alvo} WHERE id = ANY(:ids)"), {"ids": ids})
+    for ids in _CRIADOS.values():
+        ids.clear()
+
+
 @pytest_asyncio.fixture
 async def fabrica(url_do_banco):
     """Sessões que comitam de verdade: o rollback que se quer provar é o da rota."""
     motor = create_async_engine(url_do_banco, poolclass=NullPool)
-    yield async_sessionmaker(motor, expire_on_commit=False)
-    await motor.dispose()
+    try:
+        yield async_sessionmaker(motor, expire_on_commit=False)
+    finally:
+        try:
+            await _remove_criados(motor)
+        finally:
+            await motor.dispose()
 
 
 @pytest.fixture(autouse=True)
@@ -165,6 +208,8 @@ async def _cenario(
         await s.flush()
         s.add(chamado)
         await s.commit()
+    _CRIADOS["users"].update((admin.id, cliente.id, tecnico.id))
+    _CRIADOS["tickets"].add(chamado.id)
     return admin, cliente, tecnico, chamado.id
 
 
