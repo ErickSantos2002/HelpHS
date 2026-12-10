@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import {
   conferirPixel,
@@ -30,6 +30,59 @@ import {
  * cadeia de `var()`. Ler o esperado do próprio navegador seria circular: sem o
  * token carregado, os dois lados ficariam vazios e concordariam.
  */
+/**
+ * Espera o fundo do `body` ASSENTAR antes de uma leitura única dele.
+ *
+ * O `base.css` põe `transition: var(--transition-colors)` no `body` (150ms em
+ * `background-color`), e no servidor de desenvolvimento o CSS entra por um
+ * `<style>` que o JS injeta — às vezes já com o `body` pintado. A transição sai
+ * do transparente, e uma leitura no meio dela devolve a cor do destino com o
+ * alfa incompleto: `rgba(248, 250, 252, 0.97)` derrubou este caso nos runs
+ * 42882129940, 48121987432 e 48312521092, e passou no retry nos três.
+ *
+ * Não é espera fixa: o `expect.poll` reavalia o estado da página até ele valer,
+ * dentro do timeout padrão do `expect`. Vale quando:
+ *
+ *   - o CSS da casca já foi aplicado — a transição de `background-color` que
+ *     ele declara aparece no estilo computado. Sem isso, nada assentou ainda;
+ *     a espera não pode acabar ANTES de a transição começar;
+ *   - não há transição de `background-color` do próprio `body` em curso. Ler o
+ *     estilo computado (e o `getAnimations`) força o recálculo, então uma
+ *     transição que o CSS recém-chegado dispara já existe na hora da contagem.
+ *     Só essa conta: animação de outra propriedade, de outro elemento ou
+ *     contínua não segura a espera.
+ *
+ * Não aceita cor nenhuma: quem decide a cor continua sendo a asserção exata
+ * depois. Uma cor final errada assenta e reprova do mesmo jeito.
+ */
+async function esperarFundoDoBodyAssentar(page: Page) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const corpo = document.body;
+          if (
+            !getComputedStyle(corpo).transitionProperty.includes(
+              "background-color",
+            )
+          ) {
+            return "css da casca ainda não aplicado";
+          }
+          const emCurso = corpo
+            .getAnimations()
+            .some(
+              (a) =>
+                a instanceof CSSTransition &&
+                a.transitionProperty === "background-color" &&
+                (a.playState === "running" || a.playState === "paused"),
+            );
+          return emCurso ? "transição do fundo em curso" : "assentado";
+        }),
+      { message: "o fundo do body assentou antes da leitura" },
+    )
+    .toBe("assentado");
+}
+
 test.describe("sonda de captura — a trava de pixel", () => {
   test("o valor esperado sai do token, e não de uma faixa aproximada", () => {
     // `--bg-base` é `var(--color-slate-50)` no claro e um literal no escuro.
@@ -96,6 +149,7 @@ test.describe("sonda de captura — a trava de pixel", () => {
     await page.addStyleTag({
       content: ".min-h-screen { background: rgb(13, 27, 42) !important; }",
     });
+    await esperarFundoDoBodyAssentar(page);
     const corpo = await page.evaluate(
       () => getComputedStyle(document.body).backgroundColor,
     );

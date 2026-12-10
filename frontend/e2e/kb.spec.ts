@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { login } from "./helpers";
+import { login, respostaDaCriacao } from "./helpers";
 
 test.describe("Base de Conhecimento", () => {
   test.beforeEach(async ({ page }) => {
@@ -37,25 +37,42 @@ test.describe("Base de Conhecimento", () => {
     const title = `Artigo E2E ${Date.now()}`;
     // KBFormPage uses raw <label> without htmlFor — use placeholder instead
     await page.getByPlaceholder("Título do artigo").fill(title);
-    await page
-      .getByPlaceholder(/escreva o conteúdo/i)
-      .fill("Conteúdo de teste criado por E2E.");
 
     // Set status to "published" so the detail page can find the article
     // O campo de Status é o `SelectMenu`: o gatilho abre um painel nosso, e a
     // escolha é um clique no RÓTULO ("Publicado"), não no valor. Localizado
     // pelo nome acessível — o `<label>` do primitivo —, e não mais pela ordem
     // dos campos na tela.
-    await page.getByRole("combobox", { name: "Status" }).click();
+    //
+    // Escolhido ANTES do Conteúdo, de propósito. O painel fecha a qualquer
+    // rolagem da página, e preencher o Conteúdo rola o <main> para baixo; o
+    // clique seguinte no Status rolava de volta, e o evento de rolagem chegava
+    // depois de o painel abrir, fechando-o antes do clique na opção (run
+    // 48121987432; reproduzido em 8 de 10 tentativas, 0 de 20 nesta ordem).
+    const status = page.getByRole("combobox", { name: "Status" });
+    await status.click();
     await page.getByRole("option", { name: "Publicado" }).click();
+    await expect(status).toHaveText("Publicado");
 
+    // O Conteúdo pelo rótulo ("Conteúdo *"): o texto de exemplo do campo virou
+    // um modelo em Markdown, e procurar por ele quebrava a cada ajuste.
+    await page
+      .getByRole("textbox", { name: "Conteúdo *", exact: true })
+      .fill("Conteúdo de teste criado por E2E.");
+
+    const criacao = respostaDaCriacao(page, "/kb/articles");
     await page.getByRole("button", { name: /criar artigo/i }).click();
+    const resposta = await criacao;
+    expect(resposta.status()).toBe(201);
+    // O artigo foi gravado PUBLICADO, e não como rascunho
+    expect((await resposta.json()).status).toBe("published");
 
-    // Should redirect to article detail with the new article's ID
-    await expect(page).toHaveURL(/\/kb\/[^/]+$/, { timeout: 10_000 });
-    // Article page loaded (title shown in heading or page body)
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible({
-      timeout: 5_000,
-    });
+    // Should redirect to article detail with the new article's ID — um UUID:
+    // o padrão antigo (`/kb/[^/]+$`) casava com o próprio `/kb/new`.
+    await expect(page).toHaveURL(/\/kb\/[0-9a-f-]{36}$/, { timeout: 10_000 });
+    // Article page loaded, com o título do artigo recém-criado
+    await expect(
+      page.getByRole("heading", { level: 1, name: title }),
+    ).toBeVisible({ timeout: 5_000 });
   });
 });
