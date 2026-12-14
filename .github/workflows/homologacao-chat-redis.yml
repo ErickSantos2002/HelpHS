@@ -137,7 +137,8 @@ jobs:
         topologia: ${{ fromJSON(needs.entradas.outputs.matriz) }}
     env:
       TOPOLOGIA: ${{ matrix.topologia }}
-      P: homolog-chat-${{ matrix.topologia }}-${{ github.run_id }}-${{ github.run_attempt }}
+      # Minúsculo: o prefixo vira tag de imagem (docker build -t), e tag com maiúscula é recusada.
+      P: homolog-chat-${{ matrix.topologia == 'T1' && 't1' || 't2' }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
