@@ -1,4 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { AxiosError } from "axios";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -25,6 +26,9 @@ import {
 } from "../../services/productService";
 import { getMyEquipment, type Equipment } from "../../services/equipmentService";
 import { uploadAttachments } from "../../services/attachmentService";
+import { getApiError, getApiErrorParts } from "../../lib/apiError";
+import { ehDoProprioCliente } from "../../lib/equipamento";
+import { errosDeCampo, pareceInterno } from "../../lib/errosDeCampo";
 import { toastApiError } from "../../lib/toastError";
 import { cn, plural } from "../../lib/utils";
 import {
@@ -55,8 +59,49 @@ const schema = z.object({
 
 type FormValues = z.infer<typeof schema>;
 
-/** O que a ficha de equipamento mostra — serve ao aparelho da lista e ao do chamado. */
-type OpcaoDeEquipamento = { id: string; name: string; serial_number: string | null };
+/**
+ * O que a ficha de equipamento precisa. Serve tanto ao equipamento da lista de
+ * quem está logado quanto ao que JÁ está no chamado em edição — a equipe edita
+ * chamado de cliente, e os aparelhos dele não estão em `/equipment/my` dela.
+ */
+interface OpcaoDeEquipamento {
+  id: string;
+  name: string;
+  serial_number: string | null;
+  product_id: string | null;
+  is_mine?: boolean | null;
+}
+
+// ── Recusas do vínculo de equipamento (ECE-01) ────────────────
+
+/**
+ * Uma frase só para as duas recusas que significam "este equipamento não é
+ * para você": o 403 de fora do escopo e o 400 de id que não existe.
+ *
+ * O backend responde diferente nos dois casos; a tela não. Dizer "não existe"
+ * num e "não é seu" no outro contaria a quem está abrindo o chamado que o
+ * segundo equipamento existe.
+ */
+const EQUIPAMENTO_INDISPONIVEL =
+  "Um dos equipamentos selecionados não está mais disponível. A lista foi atualizada: confira a seleção e tente de novo.";
+
+type RecusaDeEquipamento = "indisponivel" | "mistura";
+
+function recusaDeEquipamento(err: unknown): RecusaDeEquipamento | null {
+  const resposta = (err as AxiosError<{ detail?: unknown }>)?.response;
+  const detalhe = typeof resposta?.data?.detail === "string" ? resposta.data.detail : "";
+  if (resposta?.status === 403 && detalhe.startsWith("Só é possível vincular equipamentos")) {
+    return "indisponivel";
+  }
+  if (resposta?.status === 400 && detalhe.startsWith("Um ou mais equipamentos informados")) {
+    return "indisponivel";
+  }
+  // Empresas diferentes, ou classificado junto de não classificado. Quem chega
+  // aqui já passou pelo escopo: a frase do backend só fala do que a pessoa
+  // mesma selecionou, e por isso pode ir inteira para a tela.
+  if (resposta?.status === 400 && detalhe.includes("todos da mesma empresa")) return "mistura";
+  return null;
+}
 
 /** Os mesmos ids, em qualquer ordem. */
 function mesmoConjunto(a: string[], b: string[]): boolean {
@@ -68,6 +113,65 @@ function mesmoConjunto(a: string[], b: string[]): boolean {
 const ALLOWED_EXTENSIONS = [".pdf",".doc",".docx",".xls",".xlsx",".png",".jpg",".jpeg",".gif",".txt",".csv",".zip",".rar"];
 const MAX_FILE_SIZE_MB = 25;
 const MAX_FILES = 10;
+
+/** Quando nem a API nem a rede dizem o motivo — a frase de antes do INC-01. */
+const ERRO_GENERICO = "Erro ao salvar o chamado. Tente novamente.";
+
+/**
+ * O nome, na tela, de cada campo que o 422 pode apontar.
+ *
+ * Os com aviso próprio (`COM_AVISO_NO_CAMPO`) recebem o motivo do servidor
+ * debaixo deles; os outros não têm onde mostrá-lo, e o motivo vai no alerta.
+ */
+const ROTULOS_DOS_CAMPOS: Record<string, string> = {
+  title: "Título",
+  description: "Descrição",
+  category: "Categoria",
+  client_observation: "Observações adicionais",
+  product_id: "Produto",
+  equipment_ids: "Equipamentos",
+};
+const COM_AVISO_NO_CAMPO = ["title", "description", "category", "client_observation"] as const;
+type CampoComAviso = (typeof COM_AVISO_NO_CAMPO)[number];
+
+/**
+ * A frase da pessoa, no lugar do motivo do servidor, para o campo cuja recusa
+ * só pode ser uma. Categoria tem default no backend: o 422 dela é sempre "valor
+ * fora do enum", e o texto do servidor lista os valores crus ("'hardware', …
+ * or 'general'") — útil para quem integra a API, ilegível para quem abre o
+ * chamado (INC-01). Os outros campos mantêm o motivo do servidor, que diz o
+ * que corrigir.
+ */
+const MENSAGEM_DA_RECUSA: Partial<Record<CampoComAviso, string>> = {
+  category: "A categoria selecionada não está disponível. Selecione uma das categorias válidas.",
+};
+
+function temAvisoNoCampo(campo: string): campo is CampoComAviso {
+  return (COM_AVISO_NO_CAMPO as readonly string[]).includes(campo);
+}
+
+/**
+ * Propriedade própria, e não `in`: `"constructor" in {}` é verdadeiro. (Sem
+ * `Object.hasOwn` porque o `lib` do app é ES2020.)
+ */
+function campoDaTela(campo: string): boolean {
+  return Object.prototype.hasOwnProperty.call(ROTULOS_DOS_CAMPOS, campo);
+}
+
+/**
+ * O motivo que a API deu, quando é seguro mostrar; senão, a frase do status.
+ *
+ * `getApiErrorParts` já troca traceback e corpo cru por frase por status, mas
+ * repassa qualquer outro `detail` em texto. Aqui o motivo passa ainda por
+ * `pareceInterno`; reprovado, a frase sai como se o servidor não tivesse dito
+ * nada — a do status HTTP, ou nenhuma (e aí vale a genérica).
+ */
+function motivoSeguro(err: unknown): string | undefined {
+  const { description } = getApiErrorParts(err, ERRO_GENERICO);
+  if (!description || !pareceInterno(description)) return description;
+  const status = (err as { response?: { status?: number } })?.response?.status;
+  return status ? getApiErrorParts({ response: { status, data: {} } }, ERRO_GENERICO).description : undefined;
+}
 
 /*
  * As oito categorias saíram daqui: moram em `lib/categoria.ts`, que é a fonte
@@ -346,7 +450,7 @@ export default function TicketFormPage() {
   const [loadingTicket, setLoadingTicket] = useState(isEdit);
   const [existingTicket, setExistingTicket] = useState<Ticket | null>(null);
 
-  const { register, handleSubmit, watch, setValue, reset, formState: { errors } } = useForm<FormValues>({
+  const { register, handleSubmit, watch, setValue, setError, reset, formState: { errors } } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: { category: "", product_id: "", equipment_ids: [] },
   });
@@ -371,15 +475,15 @@ export default function TicketFormPage() {
     ]).finally(() => setLoadingProducts(false));
   }, []);
 
-  // As fichas do produto escolhido: os equipamentos de quem está logado e, na
-  // edição, os que o chamado JÁ tem — quem edita é a equipe, e a lista dela não
-  // traz os aparelhos do cliente.
+  // As fichas do produto escolhido: os equipamentos de quem está logado (os
+  // próprios e, com o compartilhamento ligado no backend, os da empresa) e, na
+  // edição, os que o chamado JÁ tem.
   //
-  // Era um efeito que também ZERAVA a seleção a cada mudança de produto ou da
-  // lista — e, na edição, a carga do chamado é uma mudança de produto. O
-  // chamado abria com a seleção vazia, e salvar mandava `equipment_ids: []`:
-  // desvinculava tudo sem ninguém ter pedido. Agora a lista é só derivada, e
-  // quem limpa a seleção é o gesto de trocar o produto (`trocarProduto`).
+  // Era um efeito que também ZERAVA a seleção a cada mudança de produto — e o
+  // `reset` da edição é uma mudança de produto. O chamado abria para editar com
+  // a seleção vazia, e salvar mandava `equipment_ids: []`: desvinculava tudo
+  // sem ninguém ter pedido. Agora a lista é só derivada, e quem limpa a seleção
+  // é o gesto de trocar o produto (`trocarProduto`).
   const equipments = useMemo<OpcaoDeEquipamento[]>(() => {
     if (!selectedProductId) return [];
     const daLista = allMyEquipments.filter((e) => e.product_id === selectedProductId);
@@ -459,8 +563,10 @@ export default function TicketFormPage() {
       };
       const equipment_ids = currentValues.equipment_ids ?? [];
       // Na edição, o conjunto que não mudou NÃO é reenviado: omitir o campo é o
-      // contrato do PATCH para "não mexa nos equipamentos". Qualquer mudança
-      // vai inteira — inclusive a lista vazia, que desvincula de propósito.
+      // contrato do PATCH para "não mexa nos equipamentos". É o que mantém
+      // editável o chamado antigo cujos aparelhos, pela regra de hoje, não
+      // poderiam mais ser associados juntos — e só vale para a edição, que é da
+      // equipe. Qualquer mudança no conjunto vai inteira, e o backend confere.
       const ticket = isEdit && id
         ? await updateTicket(id, mesmoConjunto(equipment_ids, originais) ? base : { ...base, equipment_ids })
         : await createTicket({
@@ -483,8 +589,52 @@ export default function TicketFormPage() {
       }
 
       navigate(`/tickets/${ticket.id}`);
-    } catch {
-      setSubmitError("Erro ao salvar o chamado. Tente novamente.");
+    } catch (err) {
+      const recusa = recusaDeEquipamento(err);
+      if (recusa === "indisponivel") {
+        setSubmitError(EQUIPAMENTO_INDISPONIVEL);
+        // A lista que a tela tinha envelheceu (o aparelho foi inativado,
+        // reclassificado ou a pessoa saiu da empresa). Busca de novo e devolve
+        // a seleção ao que era seguro: nada, ou o que o chamado já tinha.
+        setValue("equipment_ids", originais);
+        getMyEquipment().then(setAllMyEquipments).catch(() => {});
+        setStep("form");
+        return;
+      }
+      if (recusa === "mistura") {
+        setSubmitError(getApiError(err, ERRO_GENERICO));
+        setStep("form");
+        return;
+      }
+      // Era um `catch` vazio com a frase fixa: o 422 que dizia "categoria
+      // inválida" virava "Tente novamente", e tentar de novo falhava igual
+      // (INC-01). Agora o motivo chega à tela — por `getApiErrorParts`, que já
+      // troca traceback e corpo cru por mensagem segura — e o 422 de campo
+      // marca o campo. Um aviso só, no alerta: nada de toast repetindo.
+      const recusados = errosDeCampo(err).filter((e) => campoDaTela(e.campo));
+      if (recusados.length > 0) {
+        for (const { campo, mensagem } of recusados) {
+          if (temAvisoNoCampo(campo)) {
+            setError(campo, { type: "server", message: MENSAGEM_DA_RECUSA[campo] ?? mensagem });
+          }
+        }
+        const nomes = recusados.map(({ campo, mensagem }) =>
+          temAvisoNoCampo(campo)
+            ? ROTULOS_DOS_CAMPOS[campo]
+            : `${ROTULOS_DOS_CAMPOS[campo]} (${mensagem})`,
+        );
+        setSubmitError(
+          `Não foi possível salvar o chamado. Revise ${
+            nomes.length === 1 ? "o campo" : "os campos"
+          }: ${nomes.join(", ")}.`,
+        );
+      } else {
+        const description = motivoSeguro(err);
+        setSubmitError(
+          description ? `Não foi possível salvar o chamado. ${description}` : ERRO_GENERICO,
+        );
+      }
+      // De volta ao formulário com tudo o que foi preenchido, para corrigir.
       setStep("form");
     } finally {
       setSubmitting(false);
@@ -563,7 +713,15 @@ export default function TicketFormPage() {
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_300px]">
           {/* ── Form column ─────────────────────────────────── */}
-          <form onSubmit={handleSubmit(() => setStep("preview"))} className="space-y-4 min-w-0">
+          <form
+            onSubmit={handleSubmit(() => {
+              // O alerta é da tentativa anterior; na revisão ele mentiria
+              // sobre um envio que ainda não aconteceu.
+              setSubmitError(null);
+              setStep("preview");
+            })}
+            className="space-y-4 min-w-0"
+          >
             {/* Identificação */}
             <FormSection title="Identificação">
               <div className="space-y-1">
@@ -650,13 +808,18 @@ export default function TicketFormPage() {
                   linha de flex junto: pô-lo dentro do `legend` costuraria o
                   texto dele ao nome do grupo ("Equipamentos Selecionar todos
                   (3)"), que é outra forma de perder o nome.
+
+                  O `-top-7` é a altura do `legend` mais o respiro do
+                  `space-y-2`: no navegador, o `top-0` de um filho posicionado
+                  de `fieldset` conta a partir de DEPOIS do `legend`, e o botão
+                  caía em cima da primeira linha de fichas.
                 */}
                 <legend className="text-sm font-medium text-conteudo">Equipamentos</legend>
                 {equipments.length > 1 && (
                   <button
                     type="button"
                     onClick={toggleAllEquipments}
-                    className="absolute right-0 top-0 cursor-pointer text-xs font-medium text-conteudo-link hover:underline"
+                    className="absolute right-0 -top-7 cursor-pointer text-xs font-medium text-conteudo-link hover:underline"
                   >
                     {todosMarcados
                       ? "Limpar seleção"
@@ -667,7 +830,7 @@ export default function TicketFormPage() {
                   <p className="text-sm text-conteudo-muted">Selecione um produto primeiro.</p>
                 ) : equipments.length === 0 ? (
                   <p className="text-sm text-conteudo-muted">
-                    Você não tem equipamentos cadastrados para este produto.
+                    Nenhum equipamento disponível para este produto.
                   </p>
                 ) : (
                   <>
@@ -696,6 +859,11 @@ export default function TicketFormPage() {
                               <span className="ml-2 font-mono text-xs text-conteudo-muted">
                                 {e.serial_number}
                               </span>
+                            )}
+                            {/* Cadastrado por um colega: dito em palavra, sem
+                                o nome dele — a API não manda, e não é preciso. */}
+                            {!ehDoProprioCliente(e) && (
+                              <span className="ml-2 text-xs text-conteudo-muted">· Da empresa</span>
                             )}
                           </button>
                         );

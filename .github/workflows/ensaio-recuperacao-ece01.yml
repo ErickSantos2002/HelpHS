@@ -1,0 +1,512 @@
+name: Ensaio da referência de recuperação (ECE-01)
+
+# Ensaio, não deploy. Constrói a imagem REAL do branch de recuperação
+# (`recovery/ece01-pre-feature-o1j2`) e a sobe, pelo `start.sh` de verdade,
+# contra um PostgreSQL 17 + pgvector e um Redis que nascem e morrem com o job:
+#
+#   Cenário A   banco em `n0i1j2k3l4m5` (deixado pela imagem da base).
+#               A recuperação sobe, aplica a `o1j2k3l4m5n6` e atende.
+#   Cenário B   banco já em `o1j2k3l4m5n6` (deixado pela imagem nova, com um
+#               aparelho classificado). A recuperação sobe SEM migrar e atende.
+#
+# O mesmo roteiro HTTP roda antes na imagem da base (A) e na nova (B), para
+# que uma diferença de comportamento apareça lado a lado.
+#
+# Rede, em duas fases separadas:
+#   build   `docker build` usa a rede do runner para baixar a imagem Python,
+#           os pacotes Debian e o PyPI. Nessa fase não existe banco, Redis nem
+#           contêiner da aplicação; o build não recebe variável nem arquivo
+#           do job além da árvore `backend/` do commit.
+#   ensaio  banco, Redis e aplicação só existem na rede `--internal`. Nada é
+#           instalado nem baixado dentro deles, e o roteiro confere, de dentro
+#           da aplicação, que não há saída nem porta publicada.
+#
+# Nada aqui toca produção: não há `secrets`, não há registry, não há etapa de
+# deploy, a rede dos contêineres é `--internal` (sem saída) e nenhuma porta é
+# publicada. Senhas e chaves JWT nascem no job. Dados só sintéticos. As
+# evidências ficam como artefato desta execução, depois de varridas.
+#
+# Só roda à mão.
+on:
+  workflow_dispatch:
+    inputs:
+      sha_recuperacao:
+        description: "Commit da referência de recuperação (40 hex). Tem de estar no branch recovery/ece01-pre-feature-o1j2."
+        required: true
+      sha_nova:
+        description: "Commit com a ECE-01 (40 hex), já na main. Prepara o banco do cenário B."
+        required: false
+        default: "92bd204200906b9f745ce2d849754ffbc54e20e5"
+      imagem_banco:
+        description: "Imagem do banco, com digest."
+        required: false
+        default: "pgvector/pgvector:0.8.6-pg17@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ensaio-recuperacao-ece01
+  cancel-in-progress: false
+
+jobs:
+  ensaio:
+    name: Ensaio (Docker, PostgreSQL 17)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    env:
+      # Base PROVÁVEL da API em produção (identificada pela mensagem do commit
+      # no log da implantação de 30/11/2026; o painel não mostra o SHA).
+      SHA_BASE: "94e2037287d13d9a6cb3d8e8f37c46399b8f9813"
+      SHA_RECUPERACAO: ${{ inputs.sha_recuperacao }}
+      SHA_NOVA: ${{ inputs.sha_nova }}
+      IMAGEM_BANCO: ${{ inputs.imagem_banco }}
+      # Redis 7.4.12, pelo digest do índice (conferido em 02/12/2026 no
+      # registry e no Docker Hub; a tag `7` apontava para o mesmo).
+      IMAGEM_REDIS: "redis:7.4.12@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738"
+      BRANCH_RECUPERACAO: recovery/ece01-pre-feature-o1j2
+      REV_BASE: n0i1j2k3l4m5
+      REV_ECE: o1j2k3l4m5n6
+      # SHA-256 do arquivo da revision, como homologado no ensaio de migrations.
+      HASH_REV_ECE: 4a62f0d481b6f02b09a4cb5cbb4687ddef324ef7855a49e6382670eb72340469
+      # Tudo o que o job cria leva este prefixo, e a limpeza só apaga o que o tem.
+      P: ensaio-ece01-${{ github.run_id }}-${{ github.run_attempt }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Preparo (entradas, senhas e chaves efêmeras, funções)
+        run: |
+          set -euo pipefail
+          [[ "$SHA_RECUPERACAO" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha_recuperacao precisa ter 40 hex minúsculos"; exit 1; }
+          [[ "$SHA_NOVA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha_nova precisa ter 40 hex minúsculos"; exit 1; }
+          # Só pgvector em PostgreSQL 17 e SEMPRE por digest: tag muda de lugar.
+          [[ "$IMAGEM_BANCO" =~ ^pgvector/pgvector:[0-9.]+-pg17@sha256:[0-9a-f]{64}$ ]] \
+            || { echo "::error::imagem_banco precisa ser pgvector/pgvector:<versão>-pg17@sha256:<digest>"; exit 1; }
+
+          BASE="$RUNNER_TEMP/ensaio"
+          mkdir -p "$BASE/evidencias" "$BASE/chaves" "$BASE/arvores"
+
+          PG_SENHA=$(openssl rand -hex 24)
+          ADMIN_SENHA=$(openssl rand -hex 24)
+          echo "::add-mask::$PG_SENHA"
+          echo "::add-mask::$ADMIN_SENHA"
+
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$BASE/chaves/private.pem" 2>/dev/null
+          openssl pkey -in "$BASE/chaves/private.pem" -pubout -out "$BASE/chaves/public.pem"
+          chmod 755 "$BASE/chaves"
+          chmod 644 "$BASE/chaves/private.pem" "$BASE/chaves/public.pem"
+
+          {
+            echo "BASE=$BASE"
+            echo "EVID=$BASE/evidencias"
+            echo "REDE=$P-rede"
+            echo "PG=$P-pg"
+            echo "PG_SENHA=$PG_SENHA"
+            echo "ADMIN_SENHA=$ADMIN_SENHA"
+          } >> "$GITHUB_ENV"
+
+          cat > "$BASE/lib.sh" <<'LIB'
+          set -euo pipefail
+          ADMIN_EMAIL="admin@healthsafety.com"
+
+          falha() { echo "::error::$*"; exit 1; }
+          ok() { echo "ok: $*"; echo "ok: $*" >> "$EVID/verificacoes.txt"; echo "- ✅ $*" >> "$GITHUB_STEP_SUMMARY"; }
+          confere() {
+            [ "$2" = "$3" ] || falha "$1: esperado '$3', veio '$2'"
+            ok "$1 = $3"
+          }
+
+          # sql <banco> <consulta> — pelo socket local do contêiner, sem senha.
+          sql() { docker exec "$PG" psql -U postgres -d "$1" -At -v ON_ERROR_STOP=1 -c "$2"; }
+
+          cria_banco() {
+            sql postgres "CREATE DATABASE \"$1\"" > /dev/null
+            # A migration a7v8w9x0y1z2 exige a extensão e não a cria.
+            sql "$1" "CREATE EXTENSION IF NOT EXISTS vector" > /dev/null
+          }
+
+          # sobe <nome> <imagem> <banco> — o CMD da imagem é o start.sh real.
+          sobe() {
+            DATABASE_URL="postgresql+asyncpg://postgres:${PG_SENHA}@${PG}:5432/$3" SEED_ADMIN_PASSWORD="$ADMIN_SENHA" \
+            docker run -d --name "$P-$1" --network "$REDE" \
+              -v "$BASE/chaves:/app/keys:ro" \
+              -e APP_ENV=testing \
+              -e DATABASE_URL \
+              -e SEED_ADMIN_PASSWORD \
+              -e "REDIS_URL=redis://$P-redis:6379/0" \
+              -e LLM_ENABLED=false \
+              -e HELO_ENABLED=false \
+              -e SLA_WARNING_INTERVAL_SECONDS=0 \
+              "$2" > /dev/null
+          }
+
+          guarda_log() { docker logs "$P-$1" > "$EVID/$2.log" 2>&1 || true; }
+
+          # aguarda <nome> <arquivo de log> — só vale quando o /health responde.
+          aguarda() {
+            local i estado
+            for i in $(seq 1 90); do
+              estado=$(docker inspect -f '{{.State.Status}}' "$P-$1" 2>/dev/null || echo ausente)
+              if [ "$estado" != "running" ]; then
+                guarda_log "$1" "$2"; tail -n 40 "$EVID/$2.log" || true
+                falha "contêiner $1 parou no boot (estado: $estado)"
+              fi
+              if docker exec "$P-$1" curl -fsS -m 5 -o /dev/null http://localhost:8000/health 2>/dev/null; then
+                ok "$2: /health 200"
+                return 0
+              fi
+              sleep 2
+            done
+            guarda_log "$1" "$2"; tail -n 40 "$EVID/$2.log" || true
+            falha "$1 não respondeu ao /health em 180 s"
+          }
+
+          para() { guarda_log "$1" "$2"; docker rm -f -v "$P-$1" > /dev/null; }
+
+          # sem_saida <nome> — de dentro da aplicação não se chega à internet,
+          # e o contêiner não publica porta no runner.
+          sem_saida() {
+            if docker exec "$P-$1" curl -sS -m 6 -o /dev/null https://pypi.org/simple/ 2> /dev/null; then
+              falha "$1 alcançou a internet: a rede do ensaio não está isolada"
+            fi
+            [ -z "$(docker port "$P-$1")" ] || falha "$1 tem porta publicada no runner"
+            ok "$1: sem saída para a internet e sem porta publicada"
+          }
+
+          sem_conexoes() {
+            local i n
+            for i in $(seq 1 15); do
+              n=$(sql postgres "select count(*) from pg_stat_activity where datname = '$1' and pid <> pg_backend_pid()")
+              [ "$n" = "0" ] && { ok "nenhuma conexão aberta em $1"; return 0; }
+              sleep 1
+            done
+            falha "ainda há $n conexão(ões) em $1"
+          }
+
+          # api <nome> <método> <caminho> [token] [corpo JSON] — curl DENTRO do contêiner.
+          api() {
+            local nome=$1 metodo=$2 caminho=$3 token=${4:-} corpo=${5:-} r
+            local args=(-sS -m 30 -w '\n%{http_code}' -X "$metodo" -H 'Accept: application/json')
+            [ -n "$token" ] && args+=(-H "Authorization: Bearer $token")
+            [ -n "$corpo" ] && args+=(-H 'Content-Type: application/json' --data "$corpo")
+            r=$(docker exec "$P-$nome" curl "${args[@]}" "http://localhost:8000$caminho") \
+              || falha "curl falhou em $metodo $caminho ($nome)"
+            API_CODIGO=${r##*$'\n'}
+            API_CORPO=${r%$'\n'*}
+          }
+
+          espera_status() {
+            [ "$API_CODIGO" = "$1" ] && { ok "$2: HTTP $1"; return 0; }
+            falha "$2: HTTP $API_CODIGO (esperado $1) — $(echo "$API_CORPO" | jq -c '.detail? // "sem detail"' 2>/dev/null || echo 'corpo não é JSON')"
+          }
+
+          entra() {
+            api "$1" POST /api/v1/auth/login "" \
+              "$(jq -nc --arg e "$ADMIN_EMAIL" --arg p "$ADMIN_SENHA" '{email: $e, password: $p}')"
+            [ "$API_CODIGO" = "200" ] || falha "login em $1: HTTP $API_CODIGO"
+            TOKEN=$(echo "$API_CORPO" | jq -r '.access_token')
+            [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ] || falha "login em $1 sem access_token"
+            echo "::add-mask::$TOKEN"
+            ok "$1: login pelo REST"
+          }
+
+          # semeia <nome> <rótulo> — grupo, duas empresas, produto, aparelho e chamado,
+          # tudo pela API. Deixa GRUPO, ALFA, BETA, PRODUTO, APARELHO, CHAMADO.
+          semeia() {
+            local n=$1 r=$2
+            api "$n" POST /api/v1/groups "$TOKEN" "$(jq -nc --arg x "Grupo $r" '{name: $x}')"; espera_status 201 "$n: criar grupo"
+            GRUPO=$(echo "$API_CORPO" | jq -r '.id')
+            api "$n" POST "/api/v1/groups/$GRUPO/companies" "$TOKEN" "$(jq -nc --arg x "Alfa $r" '{name: $x}')"; espera_status 201 "$n: criar empresa Alfa"
+            ALFA=$(echo "$API_CORPO" | jq -r '.id')
+            api "$n" POST "/api/v1/groups/$GRUPO/companies" "$TOKEN" "$(jq -nc --arg x "Beta $r" '{name: $x}')"; espera_status 201 "$n: criar empresa Beta"
+            BETA=$(echo "$API_CORPO" | jq -r '.id')
+            api "$n" POST /api/v1/products "$TOKEN" "$(jq -nc --arg x "Produto $r" '{name: $x}')"; espera_status 201 "$n: criar produto"
+            PRODUTO=$(echo "$API_CORPO" | jq -r '.id')
+            api "$n" POST "/api/v1/products/$PRODUTO/equipments" "$TOKEN" "$(jq -nc --arg s "SN-$r" '{name: "Aparelho sintetico", serial_number: $s}')"; espera_status 201 "$n: cadastrar aparelho"
+            APARELHO=$(echo "$API_CORPO" | jq -r '.id')
+            api "$n" POST /api/v1/tickets "$TOKEN" "$(jq -nc --arg p "$PRODUTO" --arg e "$APARELHO" '{title: "Chamado sintetico", description: "Chamado sintetico do ensaio de recuperacao.", product_id: $p, equipment_ids: [$e]}')"; espera_status 201 "$n: abrir chamado com equipamento"
+            CHAMADO=$(echo "$API_CORPO" | jq -r '.id')
+          }
+
+          # rotas <nome> <rótulo> <banco> — as rotas críticas, pela imagem <nome>.
+          rotas() {
+            local n=$1
+            api "$n" GET /api/v1/health; espera_status 200 "$n: /api/v1/health"
+            entra "$n"
+            api "$n" GET /api/v1/equipments "$TOKEN"; espera_status 200 "$n: listar aparelhos"
+            api "$n" GET /api/v1/products "$TOKEN"; espera_status 200 "$n: listar produtos"
+            api "$n" GET /api/v1/groups "$TOKEN"; espera_status 200 "$n: listar grupos"
+            api "$n" GET /api/v1/tickets "$TOKEN"; espera_status 200 "$n: listar chamados"
+            api "$n" GET /api/v1/companies "$TOKEN"; espera_status 200 "$n: listar empresas"
+            semeia "$n" "$2"
+            api "$n" GET "/api/v1/equipments/$APARELHO" "$TOKEN"; espera_status 200 "$n: abrir aparelho"
+            api "$n" PATCH "/api/v1/equipments/$APARELHO" "$TOKEN" '{"location": "Sala do ensaio"}'; espera_status 200 "$n: editar aparelho"
+            api "$n" GET "/api/v1/tickets/$CHAMADO" "$TOKEN"; espera_status 200 "$n: abrir chamado"
+            api "$n" PATCH "/api/v1/tickets/$CHAMADO" "$TOKEN" '{"title": "Chamado sintetico (editado)"}'; espera_status 200 "$n: editar chamado"
+            confere "$n: o chamado editado mantém o equipamento" "$(sql "$3" "select count(*) from ticket_equipments where ticket_id = '$CHAMADO'")" "1"
+          }
+
+          # impressao <banco> — resumo para comparar antes e depois.
+          impressao() {
+            sql "$1" "select (select count(*) from users) || '|' || (select count(*) from companies) || '|' || (select count(*) from equipments) || '|' || (select count(*) from tickets) || '|' || (select count(*) from ticket_equipments)"
+          }
+          # aparelhos <banco> — id e classificação de cada aparelho, se as colunas existirem.
+          aparelhos() {
+            sql "$1" "select coalesce(md5(string_agg(id::text || ':' || coalesce(to_jsonb(e)->>'company_id', '-') || ':' || coalesce(to_jsonb(e)->>'sem_empresa_por_decisao', '-'), ',' order by id)), '-') from equipments e $2"
+          }
+          LIB
+          bash -n "$BASE/lib.sh"
+
+      - name: Confere a referência e monta as árvores
+        run: |
+          . "$BASE/lib.sh"
+          for c in "$SHA_BASE" "$SHA_NOVA" "$SHA_RECUPERACAO"; do
+            [ "$(git cat-file -t "$c" 2>/dev/null || true)" = "commit" ] || falha "commit $c ausente do clone"
+          done
+          # O commit de recuperação tem de estar no branch autorizado, e a
+          # base tem de ser ancestral dele e da nova.
+          git merge-base --is-ancestor "$SHA_RECUPERACAO" "origin/$BRANCH_RECUPERACAO" || falha "sha_recuperacao não está em $BRANCH_RECUPERACAO"
+          git merge-base --is-ancestor "$SHA_BASE" "$SHA_RECUPERACAO" || falha "a recuperação não descende da base"
+          git merge-base --is-ancestor "$SHA_BASE" "$SHA_NOVA" || falha "a nova não descende da base"
+          git merge-base --is-ancestor "$SHA_NOVA" origin/main || falha "sha_nova não está na main"
+
+          arq=$(git ls-tree --name-only "$SHA_NOVA" backend/alembic/versions/ | grep "/${REV_ECE}_")
+          [ "$(echo "$arq" | wc -l)" = "1" ] || falha "revision $REV_ECE: esperava um arquivo"
+          esperado=$(printf 'A\t%s\nM\tbackend/tests/test_cadeia_apos_colisao_postgres.py\nM\tbackend/tests/test_migracao_concorrente_postgres.py\nM\tbackend/tests/test_migrations_limite_postgres.py' "$arq")
+          obtido=$(git diff --no-renames --name-status "$SHA_BASE" "$SHA_RECUPERACAO")
+          echo "$obtido" > "$EVID/recuperacao-arquivos.txt"
+          [ "$obtido" = "$esperado" ] || { echo "$obtido" | head -n 40; falha "a recuperação não é a base mais a revision e os três testes"; }
+          ok "recuperação = base + revision $REV_ECE + 3 testes; nada mais"
+
+          h_rec=$(git cat-file blob "$SHA_RECUPERACAO:$arq" | sha256sum | cut -d' ' -f1)
+          h_nova=$(git cat-file blob "$SHA_NOVA:$arq" | sha256sum | cut -d' ' -f1)
+          echo "$arq  homologado=$HASH_REV_ECE  recuperacao=$h_rec  nova=$h_nova" >> "$EVID/recuperacao-arquivos.txt"
+          [ "$h_rec" = "$HASH_REV_ECE" ] && [ "$h_nova" = "$HASH_REV_ECE" ] || falha "SHA-256 da revision diverge do homologado"
+          ok "revision $REV_ECE: mesmo SHA-256 na recuperação, na nova e no homologado"
+          grep -Eq "^down_revision.*\"$REV_BASE\"" <<< "$(git cat-file blob "$SHA_RECUPERACAO:$arq")" || falha "$REV_ECE não desce de $REV_BASE"
+          ok "cadeia $REV_BASE → $REV_ECE"
+
+          git worktree add --detach "$BASE/arvores/base" "$SHA_BASE" > /dev/null
+          git worktree add --detach "$BASE/arvores/nova" "$SHA_NOVA" > /dev/null
+          git worktree add --detach "$BASE/arvores/recuperacao" "$SHA_RECUPERACAO" > /dev/null
+          confere "commit na árvore de recuperação" "$(git -C "$BASE/arvores/recuperacao" rev-parse HEAD)" "$SHA_RECUPERACAO"
+          [ -z "$(git -C "$BASE/arvores/recuperacao" status --porcelain --untracked-files=all)" ] || falha "a árvore de recuperação não é um checkout limpo"
+          {
+            echo "sha_base=$SHA_BASE"; echo "sha_nova=$SHA_NOVA"; echo "sha_recuperacao=$SHA_RECUPERACAO"
+            echo "workflow_ref=$GITHUB_WORKFLOW_REF"; echo "workflow_sha=$GITHUB_SHA"
+          } > "$EVID/commits.txt"
+
+      - name: Constrói as três imagens (sem publicar)
+        run: |
+          . "$BASE/lib.sh"
+          # O build usa a rede do runner (imagem Python, Debian, PyPI). Banco,
+          # Redis e rede do ensaio ainda não existem, e nada do job entra na
+          # imagem além da árvore `backend/` do commit.
+          [ -z "$(docker ps -aq --filter "name=$P-")" ] || falha "já há contêiner do ensaio antes do build"
+          for nome in base recuperacao nova; do
+            docker build -t "$P-img-$nome" "$BASE/arvores/$nome/backend" > "$EVID/build-$nome.log" 2>&1 \
+              || { tail -n 40 "$EVID/build-$nome.log"; falha "build da imagem $nome falhou"; }
+            ok "imagem $nome construída"
+            echo "$nome $(docker image inspect -f '{{.Id}}' "$P-img-$nome")" >> "$EVID/imagens.txt"
+          done
+          cabeca() {
+            docker run --rm --network none -e APP_ENV=testing \
+              -e DATABASE_URL=postgresql+asyncpg://ninguem@127.0.0.1/nenhum \
+              "$P-img-$1" alembic heads 2>/dev/null
+          }
+          confere "head da base" "$(cabeca base)" "$REV_BASE (head)"
+          confere "head da nova" "$(cabeca nova)" "$REV_ECE (head)"
+          confere "head da recuperação" "$(cabeca recuperacao)" "$REV_ECE (head)"
+          docker run --rm --network none "$P-img-recuperacao" pip freeze > "$EVID/pip-freeze-recuperacao.txt" 2>/dev/null || true
+          docker run --rm --network none "$P-img-recuperacao" python --version >> "$EVID/imagens.txt" 2>&1 || true
+
+      - name: Rede isolada, PostgreSQL 17 (pgvector) e Redis
+        run: |
+          . "$BASE/lib.sh"
+          docker pull -q "$IMAGEM_BANCO" > /dev/null
+          docker pull -q "$IMAGEM_REDIS" > /dev/null
+          # `--internal`: os contêineres se enxergam e não saem para lugar nenhum.
+          docker network create --internal "$REDE" > /dev/null
+          confere "rede do ensaio é interna" "$(docker network inspect -f '{{.Internal}}' "$REDE")" "true"
+          POSTGRES_PASSWORD="$PG_SENHA" docker run -d --name "$PG" --network "$REDE" \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD -e POSTGRES_DB=postgres \
+            "$IMAGEM_BANCO" > /dev/null
+          docker run -d --name "$P-redis" --network "$REDE" "$IMAGEM_REDIS" > /dev/null
+          for i in $(seq 1 60); do
+            docker exec "$PG" pg_isready -h 127.0.0.1 -U postgres -d postgres > /dev/null 2>&1 && break
+            [ "$i" = "60" ] && { docker logs "$PG" | tail -n 30; falha "Postgres não ficou pronto"; }
+            sleep 2
+          done
+          for i in $(seq 1 30); do
+            [ "$(docker exec "$P-redis" redis-cli ping 2>/dev/null)" = "PONG" ] && break
+            [ "$i" = "30" ] && falha "Redis não respondeu"
+            sleep 1
+          done
+          ok "Redis responde"
+
+          servidor=$(sql postgres 'SHOW server_version')
+          pgvector=$(sql postgres "SELECT default_version FROM pg_available_extensions WHERE name = 'vector'")
+          [ -n "$servidor" ] && [ -n "$pgvector" ] || falha "versões do banco vazias"
+          [[ "$servidor" == 17.* ]] || falha "o servidor não é PostgreSQL 17 ($servidor)"
+          {
+            echo "servidor: $servidor"
+            echo "pgvector disponível: $pgvector"
+            echo "imagem do banco: $IMAGEM_BANCO"
+            echo "digest do banco: $(docker image inspect -f '{{index .RepoDigests 0}}' "$IMAGEM_BANCO")"
+            echo "imagem do redis: $IMAGEM_REDIS"
+            echo "digest do redis: $(docker image inspect -f '{{index .RepoDigests 0}}' "$IMAGEM_REDIS")"
+            echo "redis: $(docker exec "$P-redis" redis-server --version)"
+            echo "runner: $(lsb_release -ds 2>/dev/null || true); docker $(docker version -f '{{.Server.Version}}')"
+          } | tee "$EVID/ambiente.txt"
+          ok "PostgreSQL $servidor, pgvector $pgvector"
+
+      # ── Cenário A: banco em n0i1 ─────────────────────────────
+      - name: "Cenário A — banco em n0i1; a recuperação aplica a o1j2 e atende"
+        run: |
+          . "$BASE/lib.sh"
+          cria_banco cen_a
+          sobe base "$P-img-base" cen_a; aguarda base A1-base
+          confere "A: revision deixada pela base" "$(sql cen_a 'select version_num from alembic_version')" "$REV_BASE"
+          sem_saida base
+          rotas base A-base cen_a
+          APARELHO_ANTIGO=$APARELHO; CHAMADO_ANTIGO=$CHAMADO
+          antes=$(impressao cen_a)
+          para base A1-base; sem_conexoes cen_a
+
+          sobe recuperacao "$P-img-recuperacao" cen_a; aguarda recuperacao A2-recuperacao
+          guarda_log recuperacao A2-recuperacao
+          confere "A: revision depois do boot da recuperação" "$(sql cen_a 'select version_num from alembic_version')" "$REV_ECE"
+          grep -q "Running upgrade $REV_BASE -> $REV_ECE" "$EVID/A2-recuperacao.log" || falha "A: o log não mostra a aplicação da $REV_ECE"
+          grep -Fq "Migrations complete." "$EVID/A2-recuperacao.log" || falha "A: migrations não concluíram"
+          grep -Fq "Seeds complete." "$EVID/A2-recuperacao.log" || falha "A: seeds não concluíram"
+          ok "A: o start.sh aplicou $REV_BASE → $REV_ECE e rodou os seeds"
+          sem_saida recuperacao
+          confere "A: nada sumiu nem apareceu no boot" "$(impressao cen_a)" "$antes"
+          confere "A: nenhum aparelho recebeu empresa ou marca" "$(sql cen_a 'select count(*) from equipments where company_id is not null or sem_empresa_por_decisao')" "0"
+          rotas recuperacao A-rec cen_a
+          api recuperacao GET "/api/v1/equipments/$APARELHO_ANTIGO" "$TOKEN"; espera_status 200 "A: aparelho anterior à migration continua legível"
+          api recuperacao GET "/api/v1/tickets/$CHAMADO_ANTIGO" "$TOKEN"; espera_status 200 "A: chamado anterior à migration continua legível"
+          confere "A: chamado anterior mantém o equipamento" "$(sql cen_a "select count(*) from ticket_equipments where ticket_id = '$CHAMADO_ANTIGO'")" "1"
+          confere "A: Redis disponível para a aplicação" "$(docker exec "$P-redis" redis-cli ping)" "PONG"
+          para recuperacao A3-recuperacao-final; sem_conexoes cen_a
+
+      # ── Cenário B: banco já em o1j2 ──────────────────────────
+      - name: "Cenário B — banco já em o1j2; a recuperação sobe sem migrar e atende"
+        run: |
+          . "$BASE/lib.sh"
+          cria_banco cen_b
+          sobe nova "$P-img-nova" cen_b; aguarda nova B1-nova
+          confere "B: revision deixada pela nova" "$(sql cen_b 'select version_num from alembic_version')" "$REV_ECE"
+          sem_saida nova
+          rotas nova B-nova cen_b
+          APARELHO_NOVO=$APARELHO; BETA_NOVA=$BETA; GRUPO_NOVO=$GRUPO; CHAMADO_NOVO=$CHAMADO
+          # Um aparelho classificado, como o código novo deixaria. Por SQL, para
+          # o ensaio não depender do contrato de edição da imagem nova.
+          sql cen_b "update equipments set company_id = '$BETA_NOVA' where id = '$APARELHO_NOVO'" > /dev/null
+          antes=$(impressao cen_b); classif_antes=$(aparelhos cen_b "where id = '$APARELHO_NOVO'")
+          para nova B1-nova; sem_conexoes cen_b
+
+          sobe recuperacao "$P-img-recuperacao" cen_b; aguarda recuperacao B2-recuperacao
+          guarda_log recuperacao B2-recuperacao
+          confere "B: revision continua a mesma" "$(sql cen_b 'select version_num from alembic_version')" "$REV_ECE"
+          if grep -q "Running upgrade" "$EVID/B2-recuperacao.log"; then falha "B: a recuperação aplicou migration num banco que já estava no head"; fi
+          grep -Fq "Migrations complete." "$EVID/B2-recuperacao.log" || falha "B: o passo de migrations não concluiu"
+          grep -Fq "Seeds complete." "$EVID/B2-recuperacao.log" || falha "B: seeds não concluíram"
+          ok "B: nenhuma migration aplicada; start.sh e seeds concluíram"
+          sem_saida recuperacao
+          confere "B: nada sumiu nem apareceu no boot" "$(impressao cen_b)" "$antes"
+          rotas recuperacao B-rec cen_b
+          api recuperacao GET "/api/v1/equipments/$APARELHO_NOVO" "$TOKEN"; espera_status 200 "B: aparelho classificado continua legível"
+          api recuperacao GET "/api/v1/tickets/$CHAMADO_NOVO" "$TOKEN"; espera_status 200 "B: chamado aberto pela nova continua legível"
+          confere "B: chamado da nova mantém o equipamento" "$(sql cen_b "select count(*) from ticket_equipments where ticket_id = '$CHAMADO_NOVO'")" "1"
+          api recuperacao PATCH "/api/v1/equipments/$APARELHO_NOVO" "$TOKEN" '{"location": "Sala B"}'; espera_status 200 "B: editar aparelho classificado"
+          confere "B: classificação do aparelho preservada" "$(aparelhos cen_b "where id = '$APARELHO_NOVO'")" "$classif_antes"
+          api recuperacao DELETE "/api/v1/groups/$GRUPO/companies/$BETA" "$TOKEN"; espera_status 204 "B: empresa sem aparelho continua excluível"
+          # Empresa com aparelho classificado: a FK segura; o código antigo não explica, mas não perde nada.
+          api recuperacao DELETE "/api/v1/groups/$GRUPO_NOVO/companies/$BETA_NOVA" "$TOKEN"; espera_status 409 "B: excluir empresa com aparelho classificado é recusado"
+          confere "B: a empresa recusada continua existindo" "$(sql cen_b "select count(*) from companies where id = '$BETA_NOVA'")" "1"
+          confere "B: o aparelho continua com a empresa" "$(sql cen_b "select company_id from equipments where id = '$APARELHO_NOVO'")" "$BETA_NOVA"
+          confere "B: Redis disponível para a aplicação" "$(docker exec "$P-redis" redis-cli ping)" "PONG"
+          para recuperacao B3-recuperacao-final; sem_conexoes cen_b
+
+      # ── Evidências ───────────────────────────────────────────
+      - name: Coleta e confere as evidências
+        id: coleta
+        if: always()
+        run: |
+          set -uo pipefail
+          if [ ! -d "${EVID:-}" ]; then
+            echo "::error::pasta de evidências ausente (o preparo não concluiu): nada foi conferido e nada é publicado"
+            exit 1
+          fi
+          for c in $(docker ps -a --filter "name=$P-" --format '{{.Names}}'); do
+            docker logs "$c" > "$EVID/final-${c#"$P"-}.log" 2>&1 || true
+          done
+          AVISO="$(dirname "$EVID")/aviso"
+          retem() {
+            echo "::error::$1 — evidências retidas; no máximo o aviso é publicado"
+            if mkdir -p "$AVISO" && printf 'Evidencias do ensaio retidas: %s.\nOs logs desta execucao nao foram publicados.\n' "$1" > "$AVISO/EVIDENCIAS-RETIDAS.txt"; then
+              echo "publicar=aviso" >> "$GITHUB_OUTPUT"
+            fi
+            find "$EVID" -mindepth 1 -delete || true
+            exit 1
+          }
+          for nome in PG_SENHA ADMIN_SENHA; do
+            segredo="${!nome:-}"
+            [ -n "$segredo" ] || retem "senha do ensaio ausente do ambiente, conferência impossível"
+            rc=0
+            grep -rlF -f <(printf '%s\n' "$segredo") -- "$EVID" > /dev/null || rc=$?
+            case "$rc" in
+              1) ;;
+              0) retem "credencial do ensaio encontrada nas evidências" ;;
+              *) retem "a busca por credenciais falhou (código $rc)" ;;
+            esac
+          done
+          # A URL do banco não pode aparecer com senha em log nenhum.
+          rc=0
+          grep -rlE 'postgresql(\+asyncpg)?://[^:/@ ]+:[^@ ]+@' -- "$EVID" > /dev/null || rc=$?
+          case "$rc" in
+            1) ;;
+            0) retem "URL de banco com credencial encontrada nas evidências" ;;
+            *) retem "a busca por URL de banco falhou (código $rc)" ;;
+          esac
+          (cd "$EVID" && sha256sum -- * > SHA256SUMS.txt)
+          ls -la "$EVID"
+          echo "evidências conferidas: nenhuma credencial do ensaio nos arquivos"
+          echo "publicar=sim" >> "$GITHUB_OUTPUT"
+
+      - name: Publica as evidências (só se conferidas)
+        if: always() && steps.coleta.outputs.publicar == 'sim'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ensaio-recuperacao-ece01-${{ github.run_id }}
+          path: ${{ runner.temp }}/ensaio/evidencias
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Publica o aviso de evidências retidas
+        if: always() && steps.coleta.outputs.publicar == 'aviso'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ensaio-recuperacao-ece01-retido-${{ github.run_id }}
+          path: ${{ runner.temp }}/ensaio/aviso
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Limpeza (só o que este job criou)
+        if: always()
+        run: |
+          set -uo pipefail
+          docker ps -aq --filter "name=$P-" | xargs -r docker rm -f -v > /dev/null 2>&1 || true
+          docker network rm "$P-rede" > /dev/null 2>&1 || true
+          for nome in base recuperacao nova; do
+            docker rmi -f "$P-img-$nome" > /dev/null 2>&1 || true
+          done
+          rm -rf "${RUNNER_TEMP:?}/ensaio/chaves"
+          echo "restaram: $(docker ps -aq --filter "name=$P-" | wc -l) contêiner(es) do ensaio"
