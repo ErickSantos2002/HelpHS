@@ -26,6 +26,7 @@ from app.core.logging import setup_logging
 from app.core.rate_limit import limiter
 from app.core.redis import close_redis, get_redis
 from app.middleware.correlacao import CorrelacaoMiddleware
+from app.middleware.erro_interno import ErroInternoMiddleware
 from app.routers import (
     attachments,
     audit,
@@ -192,6 +193,11 @@ app = FastAPI(
     openapi_url=settings.openapi_url_efetiva(),
     lifespan=lifespan,
 )
+
+# Registrado ANTES do CORS de proposito: fica por dentro dele, e o 500 de uma
+# excecao nao tratada sai com os cabecalhos do CORS e o id de correlacao. Sem
+# isto, o navegador escondia o 500 e o front dizia "falar com o servidor" (#2741).
+app.add_middleware(ErroInternoMiddleware)
 
 app.add_middleware(
     CORSMiddleware,

@@ -29,8 +29,13 @@ from tests.test_dashboard_postgres import _sobe_postgres
 from tests.test_migrations_postgres import _BACKEND, _alembic
 
 _BANCO = "ece01_migracao_testes"
+# Desde a reconciliação com o TICKET-CLOSE-01 o head é a revision de merge
+# `u9m8e7r6g5e4`, que junta esta com a `t1c2l3o4s5e6`. Os testes daqui sobem até
+# ESTA revision, e não até o head, para descer e subir só por ela; a convergência
+# no merge é provada em `test_reconciliacao_sla_ece01_postgres`.
 _ESTA = "o1j2k3l4m5n6"
 _ANTERIOR = "n0i1j2k3l4m5"
+_MERGE = "u9m8e7r6g5e4"
 
 
 @pytest.fixture(scope="module")
@@ -124,10 +129,10 @@ async def _revision_do_banco(url: str) -> str:
     return versao
 
 
-def test_a_cadeia_tem_um_head_so_e_e_esta_revision():
+def test_a_cadeia_tem_um_head_so_e_ele_junta_esta_revision():
     """Dois heads não são teste vermelho: são o `start.sh` morrendo no boot."""
     resultado = subprocess.run(  # noqa: S603
-        [sys.executable, "-m", "alembic", "heads"],
+        [sys.executable, "-m", "alembic", "heads", "--verbose"],
         cwd=_BACKEND,
         capture_output=True,
         text=True,
@@ -135,8 +140,10 @@ def test_a_cadeia_tem_um_head_so_e_e_esta_revision():
     )
 
     assert resultado.returncode == 0, resultado.stderr
-    heads = [linha for linha in resultado.stdout.splitlines() if "(head)" in linha]
-    assert heads == [f"{_ESTA} (head)"], resultado.stdout
+    linhas = resultado.stdout.splitlines()
+    heads = [linha for linha in linhas if linha.startswith("Rev:")]
+    assert heads == [f"Rev: {_MERGE} (head) (mergepoint)"], resultado.stdout
+    assert f"Merges: {_ESTA}, t1c2l3o4s5e6" in linhas, resultado.stdout
 
 
 @pytest.mark.asyncio
@@ -148,7 +155,7 @@ async def test_sobe_por_cima_dos_equipamentos_sem_tocar_em_nenhum(banco):
     assert "company_id" not in colunas
     assert "sem_empresa_por_decisao" not in colunas
 
-    resultado = _alembic(banco, "head")
+    resultado = _alembic(banco, _ESTA)
 
     assert resultado.returncode == 0, f"{resultado.stdout}\n{resultado.stderr}"
     assert await _revision_do_banco(banco) == _ESTA
@@ -162,7 +169,7 @@ async def test_sobe_por_cima_dos_equipamentos_sem_tocar_em_nenhum(banco):
 
 @pytest.mark.asyncio
 async def test_a_chave_nasce_restrict_e_o_indice_existe(banco):
-    assert _alembic(banco, "head").returncode == 0
+    assert _alembic(banco, _ESTA).returncode == 0
     ids = await _planta(banco)
 
     [(regra,)] = await _sql(
@@ -201,7 +208,7 @@ async def test_a_chave_nasce_restrict_e_o_indice_existe(banco):
 
 @pytest.mark.asyncio
 async def test_desce_e_sobe_de_novo_quando_nenhum_aparelho_tem_empresa(banco):
-    assert _alembic(banco, "head").returncode == 0
+    assert _alembic(banco, _ESTA).returncode == 0
     await _planta(banco)
 
     descida = _alembic(banco, _ANTERIOR, comando="downgrade")
@@ -221,7 +228,7 @@ async def test_desce_e_sobe_de_novo_quando_nenhum_aparelho_tem_empresa(banco):
     )
     assert sobras == []
 
-    subida = _alembic(banco, "head")
+    subida = _alembic(banco, _ESTA)
     assert subida.returncode == 0, f"{subida.stdout}\n{subida.stderr}"
     colunas = await _colunas_de_equipments(banco)
     assert colunas["company_id"] == "YES"
@@ -230,7 +237,7 @@ async def test_desce_e_sobe_de_novo_quando_nenhum_aparelho_tem_empresa(banco):
 
 @pytest.mark.asyncio
 async def test_a_descida_aborta_enquanto_houver_aparelho_com_empresa(banco):
-    assert _alembic(banco, "head").returncode == 0
+    assert _alembic(banco, _ESTA).returncode == 0
     ids = await _planta(banco)
     await _sql(
         banco,
@@ -254,7 +261,7 @@ async def test_a_marca_nasce_falsa_em_todo_aparelho_que_ja_existia(banco):
     assert _alembic(banco, _ANTERIOR).returncode == 0
     await _planta(banco)
 
-    subida = _alembic(banco, "head")
+    subida = _alembic(banco, _ESTA)
 
     assert subida.returncode == 0, f"{subida.stdout}\n{subida.stderr}"
     assert await _sql(
@@ -276,7 +283,7 @@ async def test_a_marca_nasce_falsa_em_todo_aparelho_que_ja_existia(banco):
 
 @pytest.mark.asyncio
 async def test_a_marca_so_existe_sem_empresa(banco):
-    assert _alembic(banco, "head").returncode == 0
+    assert _alembic(banco, _ESTA).returncode == 0
     ids = await _planta(banco)
 
     # Marca sem empresa: é o estado que ela descreve.
@@ -307,7 +314,7 @@ async def test_a_marca_so_existe_sem_empresa(banco):
 
 @pytest.mark.asyncio
 async def test_a_descida_aborta_enquanto_houver_aparelho_sem_empresa_por_decisao(banco):
-    assert _alembic(banco, "head").returncode == 0
+    assert _alembic(banco, _ESTA).returncode == 0
     ids = await _planta(banco)
     await _sql(
         banco, "UPDATE equipments SET sem_empresa_por_decisao = true WHERE id = :id", id=ids["um"]
