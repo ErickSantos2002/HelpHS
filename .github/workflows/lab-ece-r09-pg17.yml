@@ -1,0 +1,1119 @@
+name: Laboratório ECE-01 R09 — candidata e recuperação em PostgreSQL 17
+
+# Laboratório da CENTRAL-ECE-R09 (D6/D7). Vive SÓ no branch `lab/ece-r09-pg17`
+# (a candidata ECE + um commit com este arquivo). Não é para integrar em main,
+# develop, na candidata nem na recuperação. Uma rodada, disparada pelo push.
+#
+# Quatro objetos, nunca confundidos:
+#   - o commit do LABORATÓRIO (github.sha): a candidata + este workflow;
+#   - a OPS-FIX exata (base operacional), a CANDIDATA ECE e a RECUPERAÇÃO:
+#     cada uma sai de um checkout do SHA fixo, com commit e tree conferidos,
+#     e nenhuma delas contém este arquivo.
+#
+# Um banco só, do começo ao fim:
+#   A      OPS-FIX exata leva o banco novo a t1c2 e deixa dados de controle;
+#   B-off  a candidata aplica o1j2 e u9m8 e atende com a flag desligada;
+#   B-on   a mesma candidata, reiniciada com a flag ligada (só aqui);
+#   C      a recuperação sobe sobre o banco em u9m8, sem migrar;
+#   D      a candidata volta sobre o mesmo banco, sem migrar.
+#
+# Sem secrets, sem registry, sem produção. Banco e Redis descartáveis em rede
+# `--internal`, dados sintéticos, senhas sorteadas no próprio job.
+on:
+  push:
+    branches:
+      - lab/ece-r09-pg17
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab-ece-r09-pg17
+  cancel-in-progress: false
+
+env:
+  SHA_OPSFIX: "60e67ae63f373188ca8ca92e5a57d4496b9bc5b2"
+  TREE_OPSFIX: "39ddbf978ed6ace59e98710da8bd03d877edf2d1"
+  SHA_CAND: "bcd5f80cfd53f93a5fb753e9753ac60d137a5fb5"
+  TREE_CAND: "6fa0d9241e54d478c01611f859b9fe104ed4ee0b"
+  SHA_REC: "943ccfb6e207695bd69a9d95ebeed2af4055d4cf"
+  TREE_REC: "cc63483159c0a25d810be5178aa3435c606866eb"
+  SHA_MAIN: "e03c497319276feb7a737fba7e17611bc5821657"
+  ARQ_LAB: ".github/workflows/lab-ece-r09-pg17.yml"
+  # Mesmas imagens, pelo mesmo digest, dos laboratórios anteriores (PG 17.11).
+  IMAGEM_BANCO: "pgvector/pgvector:0.8.6-pg17@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f"
+  IMAGEM_REDIS: "redis:7.4.12@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738"
+  PG_ESPERADO: "17.11"
+  PGVECTOR_ESPERADO: "0.8.6"
+  REV_OPSFIX: "t1c2l3o4s5e6"
+  REV_ECE: "o1j2k3l4m5n6"
+  REV_HEAD: "u9m8e7r6g5e4"
+
+jobs:
+  laboratorio:
+    name: A → B → C → D num banco só (Docker, PostgreSQL 17)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    env:
+      P: lab-ece-r09-${{ github.run_id }}-${{ github.run_attempt }}
+
+    steps:
+      - name: Checkout do commit do laboratório
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          path: lab
+
+      - name: Checkout da OPS-FIX (SHA fixo)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.SHA_OPSFIX }}
+          persist-credentials: false
+          path: opsfix
+
+      - name: Checkout da candidata ECE (SHA fixo)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.SHA_CAND }}
+          fetch-depth: 2
+          persist-credentials: false
+          path: cand
+
+      - name: Checkout da recuperação (SHA fixo)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.SHA_REC }}
+          fetch-depth: 2
+          persist-credentials: false
+          path: rec
+
+      - name: Preparo (identidade, senhas e chaves efêmeras, funções, roteiro)
+        run: |
+          set -euo pipefail
+          BASE="$RUNNER_TEMP/lab"; mkdir -p "$BASE/evid" "$BASE/chaves" "$BASE/rot"
+          EVID="$BASE/evid"
+          lab_sha=$(git -C lab rev-parse HEAD); lab_tree=$(git -C lab rev-parse 'HEAD^{tree}')
+          lab_pai=$(git -C lab rev-parse 'HEAD^'); lab_arqs=$(git -C lab diff --name-status 'HEAD^' HEAD)
+          {
+            echo "laboratorio: commit $lab_sha tree $lab_tree pai $lab_pai"
+            echo "laboratorio: diferenca para o pai: $lab_arqs"
+            echo "opsfix:      commit $(git -C opsfix rev-parse HEAD) tree $(git -C opsfix rev-parse 'HEAD^{tree}')"
+            echo "candidata:   commit $(git -C cand rev-parse HEAD) tree $(git -C cand rev-parse 'HEAD^{tree}') pais $(git -C cand rev-parse 'HEAD^1') $(git -C cand rev-parse 'HEAD^2')"
+            echo "recuperacao: commit $(git -C rec rev-parse HEAD) tree $(git -C rec rev-parse 'HEAD^{tree}') pai $(git -C rec rev-parse 'HEAD^')"
+            echo "github.sha: $GITHUB_SHA  ref: $GITHUB_REF  run: $GITHUB_RUN_ID tentativa $GITHUB_RUN_ATTEMPT"
+          } | tee "$EVID/identidade.txt"
+          erro() { echo "::error::$*"; exit 1; }
+          [ "$lab_sha" = "$GITHUB_SHA" ] || erro "o checkout do laboratório não é o github.sha"
+          [ "$lab_pai" = "$SHA_CAND" ] || erro "o pai do commit do laboratório não é a candidata"
+          [ "$lab_arqs" = "$(printf 'A\t%s' "$ARQ_LAB")" ] || erro "o commit do laboratório muda mais que o próprio workflow"
+          [ "$(git -C opsfix rev-parse HEAD)" = "$SHA_OPSFIX" ] && [ "$(git -C opsfix rev-parse 'HEAD^{tree}')" = "$TREE_OPSFIX" ] || erro "OPS-FIX: commit ou tree diferente"
+          [ "$(git -C cand rev-parse HEAD)" = "$SHA_CAND" ] && [ "$(git -C cand rev-parse 'HEAD^{tree}')" = "$TREE_CAND" ] || erro "candidata: commit ou tree diferente"
+          [ "$(git -C rec rev-parse HEAD)" = "$SHA_REC" ] && [ "$(git -C rec rev-parse 'HEAD^{tree}')" = "$TREE_REC" ] || erro "recuperação: commit ou tree diferente"
+          for d in opsfix cand rec; do [ ! -e "$d/$ARQ_LAB" ] || erro "o workflow do laboratório está na tree de $d"; done
+          # Composição: a candidata junta a OPS-FIX com a main; a recuperação é a OPS-FIX mais um commit.
+          [ "$(git -C cand rev-parse 'HEAD^1')" = "$SHA_OPSFIX" ] && [ "$(git -C cand rev-parse 'HEAD^2')" = "$SHA_MAIN" ] || erro "candidata: pais diferentes de OPS-FIX e main"
+          [ "$(git -C rec rev-parse 'HEAD^')" = "$SHA_OPSFIX" ] || erro "recuperação: o pai não é a OPS-FIX"
+          git -C cand diff --name-status 'HEAD^2' HEAD > "$EVID/candidata-sobre-a-main.txt"
+          git -C rec diff --name-status 'HEAD^' HEAD > "$EVID/recuperacao-sobre-a-opsfix.txt"
+          cat "$EVID/candidata-sobre-a-main.txt" "$EVID/recuperacao-sobre-a-opsfix.txt"
+          # O que vai para a imagem (contexto backend/, sem tests/): comparado em disco.
+          imagem_igual() { diff -rq -x tests -x __pycache__ "$1/backend" "$2/backend" > "$EVID/$3" 2>&1 && echo iguais || echo diferentes; }
+          echo "backend (sem tests) recuperação × OPS-FIX: $(imagem_igual opsfix rec difere-rec-opsfix.txt)" | tee -a "$EVID/identidade.txt"
+          echo "backend (sem tests) candidata × recuperação: $(imagem_igual rec cand difere-cand-rec.txt)" | tee -a "$EVID/identidade.txt"
+          [ "$(sort "$EVID/difere-rec-opsfix.txt")" = "$(printf 'Only in rec/backend/alembic/versions: %s\n' o1j2k3l4m5n6_empresa_do_equipamento.py u9m8e7r6g5e4_merge_hotfix_sla_e_ece01.py | sort)" ] \
+            || erro "recuperação: o que entra na imagem difere da OPS-FIX em mais que as duas revisions"
+          cmp -s cand/backend/Dockerfile opsfix/backend/Dockerfile && cmp -s cand/backend/requirements.txt opsfix/backend/requirements.txt && cmp -s cand/backend/start.sh opsfix/backend/start.sh \
+            || erro "Dockerfile, requirements.txt ou start.sh da candidata diferem da OPS-FIX"
+          extra=$( { diff -rq opsfix/backend/alembic rec/backend/alembic || true; } | { grep -v '^Only in rec/backend/alembic/versions' || true; } )
+          [ -z "$extra" ] || erro "alembic da recuperação difere além das duas revisions: $extra"
+          diff -rq cand/backend/alembic rec/backend/alembic > /dev/null || erro "alembic da candidata e da recuperação diferem"
+          echo "ok: identidade e composição conferidas" | tee -a "$EVID/identidade.txt"
+
+          PG_SENHA=$(openssl rand -hex 24); ADMIN_SENHA=$(openssl rand -hex 24)
+          ANA_SENHA="Lab$(openssl rand -hex 12)9"; BRUNO_SENHA="Lab$(openssl rand -hex 12)9"
+          for s in "$PG_SENHA" "$ADMIN_SENHA" "$ANA_SENHA" "$BRUNO_SENHA"; do echo "::add-mask::$s"; done
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$BASE/chaves/private.pem" 2>/dev/null
+          openssl pkey -in "$BASE/chaves/private.pem" -pubout -out "$BASE/chaves/public.pem"
+          chmod 755 "$BASE/chaves"; chmod 644 "$BASE/chaves/"*.pem
+          chmod 777 "$BASE/rot"
+          {
+            echo "BASE=$BASE"; echo "EVID=$EVID"; echo "REDE=$P-rede"; echo "PG=$P-pg"
+            echo "PG_SENHA=$PG_SENHA"; echo "ADMIN_SENHA=$ADMIN_SENHA"
+            echo "ANA_SENHA=$ANA_SENHA"; echo "BRUNO_SENHA=$BRUNO_SENHA"
+          } >> "$GITHUB_ENV"
+
+          cat > "$BASE/lib.sh" <<'LIB'
+          set -euo pipefail
+          for _v in BASE EVID REDE PG PG_SENHA ADMIN_SENHA ANA_SENHA BRUNO_SENHA P; do
+            [ -n "${!_v:-}" ] || { echo "::error::lib.sh: $_v ausente"; exit 1; }
+          done
+          # Divergência não derruba o passo: é anotada e o passo "Resultado" reprova.
+          ok() { echo "ok: $*"; echo "ok: $*" >> "$EVID/verificacoes.txt"; }
+          diverge() { echo "::error::$*"; echo "DIVERGENTE: $*" >> "$EVID/verificacoes.txt"; }
+          falha() { echo "::error::$*"; echo "FALHA: $*" >> "$EVID/verificacoes.txt"; exit 1; }
+          confere() { if [ "$2" = "$3" ]; then ok "$1 = $3"; else diverge "$1: esperado '$3', veio '$2'"; fi; }
+          limpa() { sed -e "s/${PG_SENHA}/***/g" -e "s/${ADMIN_SENHA}/***/g" -e "s/${ANA_SENHA}/***/g" -e "s/${BRUNO_SENHA}/***/g"; }
+          sql() { docker exec "$PG" psql -U postgres -d lab -At -v ON_ERROR_STOP=1 -c "$1"; }
+          dentro() { docker run --rm --network none --user 0 --entrypoint sh "$P-img-$1" -c "$2"; }
+          # sobe <etapa> <imagem> [flag] — start.sh real da imagem, no banco único.
+          sobe() {
+            local nome=$1 img=$2 flag=${3:-}
+            local extra=()
+            [ -n "$flag" ] && extra=(-e "EQUIPAMENTO_POR_EMPRESA=$flag")
+            DATABASE_URL="postgresql+asyncpg://postgres:${PG_SENHA}@${PG}:5432/lab" SEED_ADMIN_PASSWORD="$ADMIN_SENHA" \
+            docker run -d --name "$P-$nome" --network "$REDE" \
+              -v "$BASE/chaves:/app/keys:ro" -v "$BASE/rot:/rot" \
+              -e APP_ENV=testing -e DATABASE_URL -e SEED_ADMIN_PASSWORD \
+              -e "REDIS_URL=redis://$P-redis:6379/0" \
+              -e LLM_ENABLED=false -e HELO_ENABLED=false -e SLA_WARNING_INTERVAL_SECONDS=0 \
+              "${extra[@]}" "$P-img-$img" > /dev/null
+          }
+          guarda_log() { docker logs "$P-$1" 2>&1 | limpa > "$EVID/boot-$1.log" || true; }
+          aguarda() {
+            local i estado
+            for i in $(seq 1 90); do
+              estado=$(docker inspect -f '{{.State.Status}}' "$P-$1" 2>/dev/null || echo ausente)
+              if [ "$estado" != "running" ]; then guarda_log "$1"; tail -n 40 "$EVID/boot-$1.log" || true; falha "$1 parou no boot ($estado)"; fi
+              docker exec "$P-$1" curl -fsS -m 5 -o /dev/null http://localhost:8000/health 2>/dev/null && { ok "$1: /health 200"; return 0; }
+              sleep 2
+            done
+            guarda_log "$1"; falha "$1 não respondeu ao /health em 180 s"
+          }
+          # boot <etapa> <migrations esperadas> — o start.sh terminou e aplicou exatamente isso.
+          boot() {
+            guarda_log "$1"
+            grep -E 'Running upgrade' "$EVID/boot-$1.log" > "$EVID/boot-$1-migrations.txt" || true
+            confere "$1: migrations aplicadas no boot" "$(wc -l < "$EVID/boot-$1-migrations.txt" | tr -d ' ')" "$2"
+            grep -q '^Migrations complete\.' "$EVID/boot-$1.log" && grep -q '^Seeds complete\.' "$EVID/boot-$1.log" \
+              && ok "$1: start.sh concluiu migrations e seeds" || diverge "$1: start.sh não registrou migrations/seeds concluídos"
+            confere "$1: alembic_version" "$(sql 'select string_agg(version_num, chr(44) order by version_num) from alembic_version')" "$3"
+            if docker exec "$P-$1" curl -sS -m 6 -o /dev/null https://pypi.org/simple/ 2>/dev/null; then diverge "$1: a API alcançou a internet"; else ok "$1: sem saída para a internet"; fi
+            confere "$1: portas publicadas" "$(docker port "$P-$1" | wc -l | tr -d ' ')" "0"
+          }
+          # roteiro <etapa> — o roteiro Python, dentro do contêiner da aplicação.
+          roteiro() {
+            local rc=0
+            docker exec -e ROTEIRO_DIR=/rot -e E2E_ECE01_ANA_PASSWORD="$ANA_SENHA" -e E2E_ECE01_BRUNO_PASSWORD="$BRUNO_SENHA" \
+              "$P-$1" python /rot/roteiro.py "${2:-$1}" 2>&1 | limpa | tee "$EVID/roteiro-${2:-$1}.log" || rc=$?
+            guarda_log "$1"
+            [ "$rc" = "0" ] || falha "$1: o roteiro ${2:-} parou (rc $rc)"
+            if [ -n "${2:-}" ]; then ok "$1: passo $2 terminou"; else ok "$1: roteiro concluído"; fi
+          }
+          para() {
+            local i n=1
+            guarda_log "$1"; docker rm -f "$P-$1" > /dev/null
+            for i in 1 2 3 4 5; do
+              n=$(sql "select count(*) from pg_stat_activity where datname = 'lab' and pid <> pg_backend_pid()")
+              [ "$n" = "0" ] && break
+              sleep 2
+            done
+            confere "$1: conexões abertas depois de parar" "$n" "0"
+          }
+          LIB
+
+          cat > "$BASE/rot/roteiro.py" <<'PY'
+          """Roteiro do laboratório CENTRAL-ECE-R09. Roda DENTRO do contêiner da aplicação.
+
+          Uso: python roteiro.py <etapa>      etapa: a | b_off | b_on | c | d
+
+          Só biblioteca padrão e o `asyncpg` que a imagem já tem. Fala com a API em
+          `ROTEIRO_API` (padrão http://localhost:8000) e com o banco de `DATABASE_URL`.
+          O estado entre as etapas (ids e impressões) fica em `ROTEIRO_DIR/estado.json`;
+          as verificações, em `ROTEIRO_DIR/verificacoes.txt`.
+
+          Dados só sintéticos. Senhas chegam pelo ambiente e nunca são escritas.
+          """
+
+          import asyncio
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.request
+
+          import asyncpg
+
+          # O roteiro fica fora da árvore da aplicação (/rot); `app` é importado do
+          # diretório de trabalho, que é o /app da imagem.
+          sys.path.insert(0, os.getcwd())
+
+          PASSO = sys.argv[1]
+          # `b_pre` é a primeira metade da etapa B (flag desligada): roda antes do seed da ECE.
+          ETAPA = "b_off" if PASSO == "b_pre" else PASSO
+          API = os.environ.get("ROTEIRO_API", "http://localhost:8000")
+          DIR = os.environ["ROTEIRO_DIR"]
+          ORIGEM = os.environ.get("ROTEIRO_ORIGEM", "http://localhost:5173")
+          DSN = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://")
+          ADMIN_EMAIL = "admin@healthsafety.com"
+          ADMIN_SENHA = os.environ["SEED_ADMIN_PASSWORD"]
+          # Sem Redis (ensaio local) o readiness responde 503; no laboratório vale 200.
+          SEM_REDIS = os.environ.get("ROTEIRO_SEM_REDIS") == "1"
+          INT32_MAX = 2_147_483_647
+          MSG_500 = "Erro interno no servidor. Tente novamente em instantes."
+          T1C2, U9M8 = "t1c2l3o4s5e6", "u9m8e7r6g5e4"
+
+
+          class Falha(Exception):
+              pass
+
+
+          def _grava(linha: str) -> None:
+              print(linha, flush=True)
+              with open(os.path.join(DIR, "verificacoes.txt"), "a", encoding="utf-8") as f:
+                  f.write(linha + "\n")
+
+
+          def ok(msg: str) -> None:
+              _grava(f"ok: {ETAPA}: {msg}")
+
+
+          def nota(msg: str) -> None:
+              _grava(f"nota: {ETAPA}: {msg}")
+
+
+          def diverge(msg: str) -> None:
+              _grava(f"DIVERGENTE: {ETAPA}: {msg}")
+
+
+          def falha(msg: str) -> None:
+              _grava(f"FALHA: {ETAPA}: {msg}")
+              raise Falha(msg)
+
+
+          def confere(rotulo: str, veio: object, esperado: object) -> bool:
+              if veio == esperado:
+                  ok(f"{rotulo} = {esperado}")
+                  return True
+              diverge(f"{rotulo}: esperado {esperado!r}, veio {veio!r}")
+              return False
+
+
+          def estado() -> dict:
+              caminho = os.path.join(DIR, "estado.json")
+              if not os.path.exists(caminho):
+                  return {}
+              with open(caminho, encoding="utf-8") as f:
+                  return json.load(f)
+
+
+          def salva(e: dict) -> None:
+              with open(os.path.join(DIR, "estado.json"), "w", encoding="utf-8") as f:
+                  json.dump(e, f, ensure_ascii=False, indent=1, sort_keys=True)
+
+
+          # ── banco ─────────────────────────────────────────────────────
+
+
+          def sql(consulta: str, *args: object) -> list:
+              async def _roda() -> list:
+                  conn = await asyncpg.connect(DSN)
+                  try:
+                      return await conn.fetch(consulta, *args)
+                  finally:
+                      await conn.close()
+
+              return asyncio.run(_roda())
+
+
+          def sql1(consulta: str, *args: object) -> object:
+              linhas = sql(consulta, *args)
+              return linhas[0][0] if linhas else None
+
+
+          def executa(consulta: str, *args: object) -> None:
+              async def _roda() -> None:
+                  conn = await asyncpg.connect(DSN)
+                  try:
+                      await conn.execute(consulta, *args)
+                  finally:
+                      await conn.close()
+
+              asyncio.run(_roda())
+
+
+          # Tabelas que mudam só por alguém entrar ou por o serviço subir: ficam fora
+          # da comparação "o boot não mexeu em nada".
+          _VOLATEIS = {
+              "alembic_version",
+              "audit_logs",
+              "refresh_tokens",
+              "notifications",
+              "login_attempts",
+              "email_outbox",
+              "email_outbox_logs",
+          }
+
+
+          def contagens() -> dict[str, int]:
+              tabelas = [
+                  r[0]
+                  for r in sql(
+                      "select table_name from information_schema.tables "
+                      "where table_schema = 'public' and table_type = 'BASE TABLE' order by 1"
+                  )
+              ]
+              return {
+                  t: sql1(f'select count(*) from "{t}"')  # noqa: S608 — nome vem do catálogo
+                  for t in tabelas
+                  if t not in _VOLATEIS
+              }
+
+
+          def tem_coluna(tabela: str, coluna: str) -> bool:
+              return bool(
+                  sql1(
+                      "select count(*) from information_schema.columns where table_schema = 'public' "
+                      "and table_name = $1 and column_name = $2",
+                      tabela,
+                      coluna,
+                  )
+              )
+
+
+          def tipo_do_sla() -> str:
+              return sql1(
+                  "select data_type from information_schema.columns where table_schema = 'public' "
+                  "and table_name = 'tickets' and column_name = 'sla_total_paused_ms'"
+              )
+
+
+          def impressao_legado() -> str:
+              """Equipamentos pelas colunas que existem desde antes da ECE."""
+              return sql1(
+                  "select coalesce(md5(string_agg(id::text || '|' || coalesce(owner_id::text, '-') || '|' "
+                  "|| product_id::text || '|' || name || '|' || coalesce(serial_number, '-') || '|' "
+                  "|| is_active::text, ',' order by id)), '-') from equipments"
+              )
+
+
+          def classificacao(ids: list[str] | None = None) -> str:
+              """Empresa e marca de cada equipamento (id:empresa:marca), todos ou só `ids`."""
+              filtro = "" if ids is None else "where id = any($1::uuid[])"
+              args = () if ids is None else (ids,)
+              return sql1(
+                  "select coalesce(md5(string_agg(id::text || ':' || coalesce(company_id::text, '-') || ':' "
+                  f"|| sem_empresa_por_decisao::text, ',' order by id)), '-') from equipments {filtro}",
+                  *args,
+              )
+
+
+          def impressao_sla() -> str:
+              return sql1(
+                  "select coalesce(md5(string_agg(id::text || ':' || sla_total_paused_ms, ',' order by id)), '-') "
+                  "from tickets"
+              )
+
+
+          def impressao_vinculos() -> str:
+              """Vínculo oficial de cada conta e empresa de cada grupo."""
+              u = sql1(
+                  "select coalesce(md5(string_agg(id::text || ':' || coalesce(company_id::text, '-'), ',' "
+                  "order by id)), '-') from users"
+              )
+              c = sql1(
+                  "select coalesce(md5(string_agg(id::text || ':' || group_id::text || ':' || name, ',' "
+                  "order by id)), '-') from companies"
+              )
+              return f"{u}/{c}"
+
+
+          def tabela_de_vinculo() -> str:
+              """A tabela que liga chamado a equipamento, achada pelo catálogo."""
+              linhas = sql(
+                  "select table_name from information_schema.columns where table_schema = 'public' "
+                  "and column_name in ('ticket_id', 'equipment_id') group by table_name having count(*) = 2"
+              )
+              if len(linhas) != 1:
+                  falha(f"tabela de vínculo chamado×equipamento: {[r[0] for r in linhas]}")
+              return linhas[0][0]
+
+
+          def equipamentos_do_chamado(chamado: str) -> list[str]:
+              t = tabela_de_vinculo()
+              return sorted(
+                  str(r[0])
+                  for r in sql(f'select equipment_id from "{t}" where ticket_id = $1::uuid', chamado)  # noqa: S608
+              )
+
+
+          def empresa_de(equipamento: str) -> tuple[str | None, bool]:
+              r = sql(
+                  "select company_id::text, sem_empresa_por_decisao from equipments where id = $1::uuid",
+                  equipamento,
+              )[0]
+              return r[0], r[1]
+
+
+          # ── API ───────────────────────────────────────────────────────
+
+
+          def api(metodo: str, caminho: str, token: str | None = None, corpo: object = None):
+              cab = {"Accept": "application/json", "Origin": ORIGEM}
+              dados = None
+              if token:
+                  cab["Authorization"] = f"Bearer {token}"
+              if corpo is not None:
+                  cab["Content-Type"] = "application/json"
+                  dados = json.dumps(corpo).encode()
+              req = urllib.request.Request(API + caminho, data=dados, method=metodo, headers=cab)
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as r:
+                      codigo, bruto, cabs = r.status, r.read(), r.headers
+              except urllib.error.HTTPError as e:
+                  codigo, bruto, cabs = e.code, e.read(), e.headers
+              texto = bruto.decode("utf-8", "replace")
+              try:
+                  j = json.loads(texto) if texto else None
+              except ValueError:
+                  j = None
+              return codigo, j, {k.lower(): v for k, v in cabs.items()}, texto
+
+
+          def espera(codigo_esperado: int, rotulo: str, resposta) -> object:
+              """Divergência de status em passo de que o resto depende derruba a etapa."""
+              codigo, j, _, texto = resposta
+              if codigo != codigo_esperado:
+                  detalhe = j.get("detail") if isinstance(j, dict) else texto[:160]
+                  falha(f"{rotulo}: HTTP {codigo} (esperado {codigo_esperado}) — {detalhe!r}")
+              ok(f"{rotulo}: HTTP {codigo}")
+              return j
+
+
+          def status(codigo_esperado: int, rotulo: str, resposta) -> None:
+              confere(f"{rotulo}: HTTP", resposta[0], codigo_esperado)
+
+
+          def entra(email: str, senha: str, quem: str) -> str:
+              codigo, j, _, _ = api("POST", "/api/v1/auth/login", corpo={"email": email, "password": senha})
+              if codigo != 200 or not isinstance(j, dict) or not j.get("access_token"):
+                  falha(f"login ({quem}): HTTP {codigo}")
+              ok(f"login pelo REST ({quem})")
+              return j["access_token"]
+
+
+          def ids_de(resposta) -> set[str]:
+              j = resposta[1]
+              return {i["id"] for i in j["items"]} if isinstance(j, dict) and "items" in j else set()
+
+
+          # ── blocos reutilizados ───────────────────────────────────────
+
+
+          def saude() -> None:
+              status(200, "/health", api("GET", "/health"))
+              r = api("GET", "/api/v1/health")
+              if SEM_REDIS:
+                  nota(f"/api/v1/health = {r[0]} (ensaio local sem Redis)")
+              else:
+                  status(200, "/api/v1/health (banco e Redis)", r)
+
+
+          def filtros(t_admin: str) -> None:
+              """INC-01 (#123) e #2740 (#138): valor inválido é 422, nunca 500."""
+              status(401, "sem sessão, priority inválida", api("GET", "/api/v1/tickets?priority=valor-invalido"))
+              r = api("GET", "/api/v1/tickets?priority=valor-invalido", t_admin)
+              status(422, "tickets: priority inválida", r)
+              confere("422 com CORS da origem", r[2].get("access-control-allow-origin"), ORIGEM)
+              status(200, "tickets: priority válida", api("GET", "/api/v1/tickets?priority=high", t_admin))
+              status(422, "tickets: category inválida", api("GET", "/api/v1/tickets?category=valor-invalido", t_admin))
+              status(200, "tickets: category válida", api("GET", "/api/v1/tickets?category=general", t_admin))
+              status(422, "kb: category inválida", api("GET", "/api/v1/kb/articles?category=valor-invalido", t_admin))
+              status(200, "kb: category válida", api("GET", "/api/v1/kb/articles?category=general", t_admin))
+
+
+          def lgpd(t_admin: str) -> None:
+              """#2751: conta criada pela equipe nasce SEM consentimento, mesmo pedindo `true`."""
+              email = f"r09.{ETAPA.replace('_', '')}.tecnico@exemplo.com"
+              antes = sql1("select count(*) from lgpd_consents")
+              senha = "Lab" + os.urandom(9).hex() + "9"
+              j = espera(
+                  201,
+                  "POST /users pela equipe, com lgpd_consent legado true",
+                  api(
+                      "POST",
+                      "/api/v1/users",
+                      t_admin,
+                      {"name": "Técnico Sintético R09", "email": email, "password": senha, "role": "technician", "lgpd_consent": True},
+                  ),
+              )
+              uid = j["id"]
+              confere("users.lgpd_consent da conta criada", sql1("select lgpd_consent from users where id = $1::uuid", uid), False)
+              confere("lgpd_consents da conta criada", sql1("select count(*) from lgpd_consents where user_id = $1::uuid", uid), 0)
+              confere("lgpd_consents totais inalterados pela criação", sql1("select count(*) from lgpd_consents"), antes)
+              t_tec = entra(email, senha, "titular")
+              status(200, "titular concede pelo PATCH /users/me/lgpd-consent", api("PATCH", "/api/v1/users/me/lgpd-consent", t_tec, {"lgpd_consent": True}))
+              confere("consentimento do titular registrado", sql1("select count(*) from lgpd_consents where user_id = $1::uuid", uid), 1)
+
+
+          def erro_5xx(t_admin: str) -> None:
+              """#2741: o 500 sai por dentro do CORS, com texto genérico.
+
+              O erro é provocado tirando a tabela `products` do nome por um instante; ela
+              volta ao nome no `finally`, e a etapa cai se não voltar."""
+              executa('alter table "products" rename to "products_r09_fora"')
+              try:
+                  r = api("GET", "/api/v1/products", t_admin)
+              finally:
+                  executa('alter table "products_r09_fora" rename to "products"')
+              codigo, j, cab, texto = r
+              confere("erro não tratado: HTTP", codigo, 500)
+              confere("500 com CORS da origem", cab.get("access-control-allow-origin"), ORIGEM)
+              confere("500 com X-Request-ID", bool(cab.get("x-request-id")), True)
+              confere("500 com texto genérico", j.get("detail") if isinstance(j, dict) else None, MSG_500)
+              confere("500 sem nome de tabela ou SQL no corpo", any(p in texto.lower() for p in ("products", "relation", "select", "sqlalchemy")), False)
+              status(200, "depois do 500, /products volta a responder", api("GET", "/api/v1/products", t_admin))
+
+
+          def chamado_pausado(t_admin: str, rotulo: str) -> str:
+              j = espera(201, f"abrir chamado {rotulo}", api("POST", "/api/v1/tickets", t_admin, {"title": f"Chamado sintetico {rotulo}", "description": "Chamado sintetico do laboratorio R09."}))
+              executa(
+                  "update tickets set status = 'awaiting_client', sla_paused_at = now() - interval '60 days', "
+                  "assignee_id = (select id from users where email = $2) where id = $1::uuid",
+                  j["id"],
+                  ADMIN_EMAIL,
+              )
+              return j["id"]
+
+
+          def sla(t_admin: str, e: dict) -> None:
+              """TICKET-CLOSE-01: pausa de 60 dias conclui e passa do int32; 5e9 intacto."""
+              confere("tipo de tickets.sla_total_paused_ms", tipo_do_sla(), "bigint")
+              pausado = chamado_pausado(t_admin, f"pausado 60 d ({ETAPA})")
+              r = api("POST", f"/api/v1/tickets/{pausado}/resolve", t_admin, {"resolution_note": "Solucao aplicada no laboratorio", "sla_breach_justification": "Aguardou o cliente"})
+              status(200, "concluir chamado pausado há 60 dias", r)
+              ac = sql1("select sla_total_paused_ms from tickets where id = $1::uuid", pausado)
+              confere("acumulado de pausa passa do INT32", ac is not None and ac > INT32_MAX, True)
+              e.setdefault("sla_concluidos", {})[pausado] = ac
+              for cid, valor in e.get("sla_concluidos", {}).items():
+                  confere(f"acumulado do chamado concluído antes ({cid[:8]})", sql1("select sla_total_paused_ms from tickets where id = $1::uuid", cid), valor)
+              if "sla_5e9" in e:
+                  confere("acumulado de 5e9 ms intacto", sql1("select sla_total_paused_ms from tickets where id = $1::uuid", e["sla_5e9"]), 5_000_000_000)
+                  status(200, "abrir chamado com acumulado de 5e9 ms", api("GET", f"/api/v1/tickets/{e['sla_5e9']}", t_admin))
+
+
+          def boot_nao_mexeu(e: dict, anterior: str) -> None:
+              """Antes de qualquer operação da etapa: o boot não criou, apagou nem mudou nada."""
+              agora, antes = contagens(), e[anterior]["contagens"]
+              if agora == antes:
+                  ok(f"contagens de {len(agora)} tabelas iguais às do fim da etapa {anterior}")
+              else:
+                  dif = {t: (antes.get(t), agora.get(t)) for t in set(agora) | set(antes) if agora.get(t) != antes.get(t)}
+                  diverge(f"contagens mudaram no boot (antes, agora): {dif}")
+              confere("pausas de SLA preservadas no boot", impressao_sla(), e[anterior]["sla"])
+              confere("vínculos de conta e empresas preservados no boot", impressao_vinculos(), e[anterior]["vinculos"])
+              if "classificacao" in e[anterior]:
+                  confere("empresa e marca de cada equipamento preservadas no boot", classificacao(), e[anterior]["classificacao"])
+
+
+          def fotografa(e: dict, com_ece: bool) -> None:
+              foto = {"contagens": contagens(), "sla": impressao_sla(), "vinculos": impressao_vinculos(), "legado": impressao_legado()}
+              if com_ece:
+                  foto["classificacao"] = classificacao()
+                  foto["ids_equipamentos"] = sorted(str(r[0]) for r in sql("select id from equipments"))
+              e[ETAPA] = foto
+              salva(e)
+              ok(f"estado final da etapa registrado ({sum(foto['contagens'].values())} linhas em {len(foto['contagens'])} tabelas)")
+
+
+          def cadeia(esperado: str) -> None:
+              confere("alembic_version", [r[0] for r in sql("select version_num from alembic_version")], [esperado])
+
+
+          def cliente_legado() -> tuple[str, str]:
+              """A conta de cliente que o `app.seeds_e2e` da própria imagem cria."""
+              from app.seeds_e2e import E2E_CLIENT
+
+              return E2E_CLIENT["email"], E2E_CLIENT["password"]
+
+
+          def cenario_ece() -> dict:
+              from app import seeds_e2e as s
+
+              return {
+                  "ana": (s.E2E_ECE01_ANA["email"], os.environ[s.E2E_ECE01_ANA["senha_env"]]),
+                  "bruno": (s.E2E_ECE01_BRUNO["email"], os.environ[s.E2E_ECE01_BRUNO["senha_env"]]),
+                  "nomes": {
+                      "da_ana": s.E2E_ECE01_APARELHO_DA_ANA,
+                      "do_bruno": s.E2E_ECE01_APARELHO_DO_BRUNO,
+                      "divergente": s.E2E_ECE01_APARELHO_DIVERGENTE,
+                      "a_classificar": s.E2E_ECE01_APARELHO_A_CLASSIFICAR,
+                  },
+                  "alfa": s.E2E_ECE01_EMPRESA_ALFA,
+                  "beta": s.E2E_ECE01_EMPRESA_BETA,
+                  "grupo": s.E2E_ECE01_GRUPO,
+                  "produto": s.E2E_ECE01_PRODUTO,
+              }
+
+
+          def meus(token: str) -> set[str]:
+              r = api("GET", "/api/v1/equipment/my?limit=100", token)
+              if r[0] != 200:
+                  falha(f"GET /equipment/my: HTTP {r[0]}")
+              return ids_de(r)
+
+
+          # ── etapas ────────────────────────────────────────────────────
+
+
+          def etapa_a() -> None:
+              """OPS-FIX exata, banco novo levado a t1c2 pelo start.sh."""
+              e: dict = {}
+              cadeia(T1C2)
+              confere("tipo de tickets.sla_total_paused_ms", tipo_do_sla(), "bigint")
+              confere("equipments.company_id (coluna da ECE) existe", tem_coluna("equipments", "company_id"), False)
+              saude()
+              t = entra(ADMIN_EMAIL, ADMIN_SENHA, "admin")
+              filtros(t)
+
+              grupo = espera(201, "criar grupo", api("POST", "/api/v1/groups", t, {"name": "R09 Grupo Legado"}))["id"]
+              alfa = espera(201, "criar empresa Legado A", api("POST", f"/api/v1/groups/{grupo}/companies", t, {"name": "R09 Legado A Ltda"}))["id"]
+              beta = espera(201, "criar empresa Legado B", api("POST", f"/api/v1/groups/{grupo}/companies", t, {"name": "R09 Legado B Ltda"}))["id"]
+              produto = espera(201, "criar produto", api("POST", "/api/v1/products", t, {"name": "R09 Produto Legado"}))["id"]
+              ap_equipe = espera(201, "cadastrar aparelho pela equipe", api("POST", f"/api/v1/products/{produto}/equipments", t, {"name": "R09 Aparelho da equipe", "serial_number": "R09-EQUIPE-A"}))["id"]
+              ch_equipe = espera(201, "abrir chamado com equipamento", api("POST", "/api/v1/tickets", t, {"title": "Chamado sintetico legado", "description": "Chamado sintetico do laboratorio R09.", "product_id": produto, "equipment_ids": [ap_equipe]}))["id"]
+              confere("chamado da equipe guarda o equipamento", equipamentos_do_chamado(ch_equipe), [ap_equipe])
+
+              email, senha = cliente_legado()
+              tc = entra(email, senha, "cliente legado")
+              ap_cliente = espera(201, "cliente cadastra aparelho próprio", api("POST", f"/api/v1/equipment/my?product_id={produto}", tc, {"name": "R09 Aparelho do cliente", "serial_number": "R09-CLIENTE-A"}))["id"]
+              confere("cliente lista o aparelho dele", ap_cliente in meus(tc), True)
+              ch_cliente = espera(201, "cliente abre chamado com o aparelho dele", api("POST", "/api/v1/tickets", tc, {"title": "Chamado sintetico do cliente", "description": "Chamado sintetico do laboratorio R09.", "product_id": produto, "equipment_ids": [ap_cliente]}))["id"]
+
+              e.update(grupo=grupo, legado_a=alfa, legado_b=beta, produto=produto, ap_equipe=ap_equipe, ch_equipe=ch_equipe, ap_cliente=ap_cliente, ch_cliente=ch_cliente)
+              lgpd(t)
+              erro_5xx(t)
+              sla(t, e)
+              j = espera(201, "abrir chamado de controle (5e9)", api("POST", "/api/v1/tickets", t, {"title": "Chamado sintetico 5e9", "description": "Chamado sintetico do laboratorio R09."}))
+              executa("update tickets set sla_total_paused_ms = 5000000000, status = 'in_progress' where id = $1::uuid", j["id"])
+              e["sla_5e9"] = j["id"]
+              fotografa(e, com_ece=False)
+
+
+          def etapa_b_pre() -> None:
+              """Candidata ECE recém-migrada, ANTES do seed da ECE: a migration não mexeu em dado nenhum."""
+              e = estado()
+              cadeia(U9M8)
+              confere("tipo de tickets.sla_total_paused_ms", tipo_do_sla(), "bigint")
+              for coluna in ("company_id", "sem_empresa_por_decisao"):
+                  confere(f"equipments.{coluna} existe", tem_coluna("equipments", coluna), True)
+              restricoes = {r[0] for r in sql("select conname from pg_constraint where conrelid = 'equipments'::regclass")}
+              for nome in ("fk_equipments_company_id_companies", "ck_equipments_sem_empresa_por_decisao"):
+                  confere(f"constraint {nome}", nome in restricoes, True)
+              confere("índice ix_equipments_company_id", bool(sql1("select count(*) from pg_indexes where indexname = 'ix_equipments_company_id'")), True)
+              confere("regra da FK ao excluir empresa", sql1("select confdeltype::text from pg_constraint where conname = 'fk_equipments_company_id_companies'"), "r")
+
+              # A migration não classifica nada: tudo o que existia continua igual e sem empresa.
+              a = e["a"]
+              confere("contagens iguais às do fim da etapa a", contagens(), a["contagens"])
+              confere("equipamentos anteriores intactos (colunas de antes da ECE)", impressao_legado(), a["legado"])
+              confere("pausas de SLA preservadas pela migration", impressao_sla(), a["sla"])
+              confere("vínculos de conta e empresas preservados", impressao_vinculos(), a["vinculos"])
+              confere("equipamentos com empresa depois da migration", sql1("select count(*) from equipments where company_id is not null"), 0)
+              confere("equipamentos marcados 'sem empresa por decisão' depois da migration", sql1("select count(*) from equipments where sem_empresa_por_decisao"), 0)
+              confere("flag no processo (EQUIPAMENTO_POR_EMPRESA)", os.environ.get("EQUIPAMENTO_POR_EMPRESA", "ausente"), "ausente")
+
+
+          def etapa_b_off() -> None:
+              """Candidata ECE sobre o mesmo banco, flag desligada, depois do `seeds_e2e --ece01`."""
+              e = estado()
+              cadeia(U9M8)
+              saude()
+              t = entra(ADMIN_EMAIL, ADMIN_SENHA, "admin")
+              # Operações legadas, com o que a OPS-FIX deixou.
+              for caminho in ("/api/v1/equipments", "/api/v1/products", "/api/v1/groups", "/api/v1/tickets", "/api/v1/companies"):
+                  status(200, f"listar {caminho.rsplit('/', 1)[1]}", api("GET", caminho, t))
+              status(200, "abrir aparelho anterior à ECE", api("GET", f"/api/v1/equipments/{e['ap_equipe']}", t))
+              status(200, "editar aparelho anterior à ECE", api("PATCH", f"/api/v1/equipments/{e['ap_equipe']}", t, {"location": "Sala B-off"}))
+              confere("editar sem mandar empresa não classifica", empresa_de(e["ap_equipe"]), (None, False))
+              status(200, "abrir chamado anterior à ECE", api("GET", f"/api/v1/tickets/{e['ch_equipe']}", t))
+              status(200, "editar chamado anterior à ECE", api("PATCH", f"/api/v1/tickets/{e['ch_equipe']}", t, {"title": "Chamado sintetico legado (editado)"}))
+              confere("chamado editado mantém o equipamento", equipamentos_do_chamado(e["ch_equipe"]), [e["ap_equipe"]])
+              email, senha = cliente_legado()
+              tc = entra(email, senha, "cliente legado")
+              confere("cliente legado lista só o aparelho dele", meus(tc), {e["ap_cliente"]})
+              filtros(t)
+              lgpd(t)
+              erro_5xx(t)
+              sla(t, e)
+
+              # Cenário da ECE: criado pelo `seeds_e2e --ece01` da própria candidata.
+              c = cenario_ece()
+              por_nome = {r[0]: str(r[1]) for r in sql("select name, id from equipments where name = any($1::text[])", list(c["nomes"].values()))}
+              ece = {chave: por_nome[nome] for chave, nome in c["nomes"].items()}
+              ece["alfa"] = str(sql1("select id from companies where name = $1", c["alfa"]))
+              ece["beta"] = str(sql1("select id from companies where name = $1", c["beta"]))
+              ece["grupo"] = str(sql1("select id from groups where name = $1", c["grupo"]))
+              ece["produto"] = str(sql1("select id from products where name = $1", c["produto"]))
+              confere("empresa do aparelho da Ana", empresa_de(ece["da_ana"])[0], ece["alfa"])
+              confere("empresa do aparelho divergente", empresa_de(ece["divergente"])[0], ece["beta"])
+              confere("aparelho a classificar", empresa_de(ece["a_classificar"]), (None, False))
+
+              ta = entra(*c["ana"], "Ana (Alfa)")
+              tb = entra(*c["bruno"], "Bruno (Alfa)")
+              # Gravação que NÃO depende da flag: o aparelho do cliente nasce na empresa dele.
+              ap = espera(201, "Ana cadastra aparelho com a flag desligada", api("POST", f"/api/v1/equipment/my?product_id={ece['produto']}", ta, {"name": "R09 Aparelho novo da Ana", "serial_number": "R09-ANA-OFF"}))["id"]
+              confere("com a flag DESLIGADA, o aparelho da Ana é gravado na empresa dela", empresa_de(ap), (ece["alfa"], False))
+              ece["ana_off"] = ap
+              ap = espera(201, "cliente sem vínculo cadastra aparelho", api("POST", f"/api/v1/equipment/my?product_id={e['produto']}", tc, {"name": "R09 Aparelho do cliente sem vinculo", "serial_number": "R09-CLIENTE-B"}))["id"]
+              confere("aparelho de cliente sem vínculo nasce sem empresa", empresa_de(ap), (None, False))
+              ece["cliente_off"] = ap
+              ap = espera(201, "equipe cadastra aparelho com empresa", api("POST", f"/api/v1/products/{ece['produto']}/equipments", t, {"name": "R09 Aparelho da equipe na Beta", "serial_number": "R09-EQUIPE-BETA", "company_id": ece["beta"]}))["id"]
+              confere("aparelho da equipe gravado na empresa informada", empresa_de(ap), (ece["beta"], False))
+              ece["equipe_beta"] = ap
+              ap = espera(201, "equipe cadastra aparelho 'sem empresa por decisão'", api("POST", f"/api/v1/products/{ece['produto']}/equipments", t, {"name": "R09 Aparelho sem empresa por decisao", "serial_number": "R09-EQUIPE-NULO", "company_id": None}))["id"]
+              confere("marca 'sem empresa por decisão' gravada", empresa_de(ap), (None, True))
+              ece["por_decisao"] = ap
+              status(200, "equipe classifica o aparelho anterior à ECE", api("PATCH", f"/api/v1/equipments/{e['ap_equipe']}", t, {"company_id": e["legado_a"]}))
+              confere("aparelho anterior à ECE classificado", empresa_de(e["ap_equipe"]), (e["legado_a"], False))
+
+              # Isolamento com a flag desligada: cada cliente só enxerga o que é dele.
+              confere("flag desligada: Ana lista só os dela", meus(ta), {ece["da_ana"], ece["divergente"], ece["ana_off"]})
+              confere("flag desligada: Bruno lista só o dele", meus(tb), {ece["do_bruno"]})
+              r = api("POST", "/api/v1/tickets", tb, {"title": "Chamado sintetico indevido", "description": "Bruno tenta usar o aparelho da Ana.", "product_id": ece["produto"], "equipment_ids": [ece["da_ana"]]})
+              confere("flag desligada: Bruno não abre chamado com o aparelho da Ana", r[0] in (403, 404, 422), True)
+              nota(f"flag desligada: tentativa do Bruno com aparelho da Ana -> HTTP {r[0]}")
+              e["ece"] = ece
+              fotografa(e, com_ece=True)
+
+
+          def etapa_b_on() -> None:
+              """A mesma candidata, reiniciada com a flag ligada — só no laboratório."""
+              e = estado()
+              ece, c = e["ece"], cenario_ece()
+              cadeia(U9M8)
+              boot_nao_mexeu(e, "b_off")
+              confere("flag no processo (EQUIPAMENTO_POR_EMPRESA)", os.environ.get("EQUIPAMENTO_POR_EMPRESA"), "true")
+              saude()
+              t = entra(ADMIN_EMAIL, ADMIN_SENHA, "admin")
+              ta = entra(*c["ana"], "Ana (Alfa)")
+              tb = entra(*c["bruno"], "Bruno (Alfa)")
+              email, senha = cliente_legado()
+              tc = entra(email, senha, "cliente legado")
+
+              alfa_ativos = {ece["da_ana"], ece["do_bruno"], ece["ana_off"]}
+              confere("flag ligada: Ana lista os dela e os ativos da Alfa", meus(ta), alfa_ativos | {ece["divergente"]})
+              confere("flag ligada: Bruno lista os ativos da Alfa, sem o divergente (Beta)", meus(tb), alfa_ativos)
+              confere("flag ligada: cliente sem vínculo continua vendo só os dele", meus(tc), {e["ap_cliente"], ece["cliente_off"]})
+              r = api("POST", "/api/v1/tickets", tb, {"title": "Chamado sintetico indevido", "description": "Bruno tenta usar aparelho de outra empresa.", "product_id": ece["produto"], "equipment_ids": [ece["divergente"]]})
+              confere("flag ligada: Bruno não usa aparelho de outra empresa", r[0] in (403, 404, 422), True)
+              r = api("POST", "/api/v1/tickets", tc, {"title": "Chamado sintetico indevido", "description": "Cliente sem vinculo tenta usar aparelho da Alfa.", "product_id": ece["produto"], "equipment_ids": [ece["da_ana"]]})
+              confere("flag ligada: cliente sem vínculo não usa aparelho da Alfa", r[0] in (403, 404, 422), True)
+              ch = espera(201, "flag ligada: Bruno abre chamado com o aparelho da colega", api("POST", "/api/v1/tickets", tb, {"title": "Chamado sintetico compartilhado", "description": "Bruno usa o aparelho da Ana, da mesma empresa.", "product_id": ece["produto"], "equipment_ids": [ece["da_ana"]]}))["id"]
+              confere("chamado do Bruno guarda o aparelho da Ana", equipamentos_do_chamado(ch), [ece["da_ana"]])
+              ece["ch_compartilhado"] = ch
+              r = api("GET", f"/api/v1/tickets/{ch}", ta)
+              confere("o chamado NÃO é compartilhado: Ana não abre o chamado do Bruno", r[0] in (403, 404), True)
+              status(200, "equipe abre o chamado compartilhado", api("GET", f"/api/v1/tickets/{ch}", t))
+              fotografa(e, com_ece=True)
+
+
+          def etapa_c() -> None:
+              """Recuperação (OPS-FIX + o1j2 + u9m8, sem código da ECE) sobre o mesmo banco."""
+              e = estado()
+              ece, c = e["ece"], cenario_ece_sem_modulo(e)
+              cadeia(U9M8)
+              boot_nao_mexeu(e, "b_on")
+              saude()
+              t = entra(ADMIN_EMAIL, ADMIN_SENHA, "admin")
+              for caminho in ("/api/v1/equipments", "/api/v1/products", "/api/v1/groups", "/api/v1/tickets", "/api/v1/companies"):
+                  status(200, f"listar {caminho.rsplit('/', 1)[1]}", api("GET", caminho, t))
+              filtros(t)
+              lgpd(t)
+              erro_5xx(t)
+              sla(t, e)
+
+              # O que a ECE gravou continua legível e íntegro.
+              for chave in ("da_ana", "do_bruno", "divergente", "a_classificar", "ana_off", "equipe_beta", "por_decisao"):
+                  status(200, f"abrir aparelho da ECE ({chave})", api("GET", f"/api/v1/equipments/{ece[chave]}", t))
+              status(200, "abrir o chamado compartilhado", api("GET", f"/api/v1/tickets/{ece['ch_compartilhado']}", t))
+              confere("chamado compartilhado mantém o aparelho", equipamentos_do_chamado(ece["ch_compartilhado"]), [ece["da_ana"]])
+              status(200, "editar o chamado compartilhado", api("PATCH", f"/api/v1/tickets/{ece['ch_compartilhado']}", t, {"title": "Chamado sintetico compartilhado (editado na recuperacao)"}))
+              confere("chamado compartilhado editado mantém o aparelho", equipamentos_do_chamado(ece["ch_compartilhado"]), [ece["da_ana"]])
+
+              ta = entra(*c["ana"], "Ana (Alfa)")
+              tb = entra(*c["bruno"], "Bruno (Alfa)")
+              confere("recuperação: Ana lista só os dela", meus(ta), {ece["da_ana"], ece["divergente"], ece["ana_off"]})
+              confere("recuperação: Bruno lista só o dele", meus(tb), {ece["do_bruno"]})
+              r = api("GET", f"/api/v1/tickets/{ece['ch_compartilhado']}", tb)
+              nota(f"recuperação: Bruno abre o próprio chamado compartilhado -> HTTP {r[0]}")
+              status(200, "recuperação: Bruno abre o próprio chamado compartilhado", r)
+
+              # Efeito das restrições criadas pela ECE sobre o código que não as conhece.
+              antes = classificacao(e["b_on"]["ids_equipamentos"])
+              status(409, "excluir empresa com aparelho classificado (Alfa) é recusado", api("DELETE", f"/api/v1/groups/{ece['grupo']}/companies/{ece['alfa']}", t))
+              status(409, "excluir empresa com aparelho classificado (Beta) é recusado", api("DELETE", f"/api/v1/groups/{ece['grupo']}/companies/{ece['beta']}", t))
+              status(409, "excluir empresa legada com aparelho classificado é recusado", api("DELETE", f"/api/v1/groups/{e['grupo']}/companies/{e['legado_a']}", t))
+              confere("empresas recusadas continuam existindo", sql1("select count(*) from companies where id = any($1::uuid[])", [ece["alfa"], ece["beta"], e["legado_a"]]), 3)
+              status(204, "excluir empresa sem aparelho continua possível", api("DELETE", f"/api/v1/groups/{e['grupo']}/companies/{e['legado_b']}", t))
+              confere("nenhuma empresa ou marca de equipamento mudou com as recusas", classificacao(e["b_on"]["ids_equipamentos"]), antes)
+
+              # Operações feitas DURANTE a recuperação: o código não conhece a empresa do equipamento.
+              status(200, "editar aparelho classificado", api("PATCH", f"/api/v1/equipments/{ece['da_ana']}", t, {"location": "Sala C"}))
+              confere("editar na recuperação não desclassifica", empresa_de(ece["da_ana"]), (ece["alfa"], False))
+              ap = espera(201, "Ana cadastra aparelho durante a recuperação", api("POST", f"/api/v1/equipment/my?product_id={ece['produto']}", ta, {"name": "R09 Aparelho da Ana na recuperacao", "serial_number": "R09-ANA-REC"}))["id"]
+              confere("aparelho criado na recuperação nasce SEM empresa (a classificar)", empresa_de(ap), (None, False))
+              ece["ana_rec"] = ap
+              ap = espera(201, "equipe cadastra aparelho durante a recuperação", api("POST", f"/api/v1/products/{ece['produto']}/equipments", t, {"name": "R09 Aparelho da equipe na recuperacao", "serial_number": "R09-EQUIPE-REC"}))["id"]
+              confere("aparelho da equipe criado na recuperação nasce sem empresa", empresa_de(ap), (None, False))
+              ece["equipe_rec"] = ap
+              ch = espera(201, "Ana abre chamado com aparelho próprio na recuperação", api("POST", "/api/v1/tickets", ta, {"title": "Chamado sintetico da recuperacao", "description": "Aberto durante a recuperacao.", "product_id": ece["produto"], "equipment_ids": [ece["ana_rec"]]}))["id"]
+              ece["ch_rec"] = ch
+              confere("o que a ECE classificou segue igual depois das operações da recuperação", classificacao(e["b_on"]["ids_equipamentos"]), e["b_on"]["classificacao"])
+              e["ece"] = ece
+              fotografa(e, com_ece=True)
+
+
+          def cenario_ece_sem_modulo(e: dict) -> dict:
+              """Na recuperação o `seeds_e2e` não tem o cenário da ECE: os e-mails vêm do banco."""
+              donos = {r[0]: r[1] for r in sql("select e.id::text, u.email from equipments e join users u on u.id = e.owner_id where e.id = any($1::uuid[])", [e["ece"]["da_ana"], e["ece"]["do_bruno"]])}
+              return {
+                  "ana": (donos[e["ece"]["da_ana"]], os.environ["E2E_ECE01_ANA_PASSWORD"]),
+                  "bruno": (donos[e["ece"]["do_bruno"]], os.environ["E2E_ECE01_BRUNO_PASSWORD"]),
+              }
+
+
+          def etapa_d() -> None:
+              """De volta à candidata ECE (flag desligada) sobre o mesmo banco."""
+              e = estado()
+              ece, c = e["ece"], cenario_ece()
+              cadeia(U9M8)
+              boot_nao_mexeu(e, "c")
+              confere("o que a ECE classificou antes da recuperação segue igual", classificacao(e["b_on"]["ids_equipamentos"]), e["b_on"]["classificacao"])
+              saude()
+              t = entra(ADMIN_EMAIL, ADMIN_SENHA, "admin")
+              for caminho in ("/api/v1/equipments", "/api/v1/products", "/api/v1/groups", "/api/v1/tickets", "/api/v1/companies"):
+                  status(200, f"listar {caminho.rsplit('/', 1)[1]}", api("GET", caminho, t))
+              filtros(t)
+              sla(t, e)
+              status(200, "abrir o chamado compartilhado", api("GET", f"/api/v1/tickets/{ece['ch_compartilhado']}", t))
+              confere("chamado compartilhado mantém o aparelho", equipamentos_do_chamado(ece["ch_compartilhado"]), [ece["da_ana"]])
+              status(200, "abrir o chamado aberto na recuperação", api("GET", f"/api/v1/tickets/{ece['ch_rec']}", t))
+              confere("chamado da recuperação mantém o aparelho", equipamentos_do_chamado(ece["ch_rec"]), [ece["ana_rec"]])
+
+              ta = entra(*c["ana"], "Ana (Alfa)")
+              tb = entra(*c["bruno"], "Bruno (Alfa)")
+              confere("Ana lista também o aparelho criado na recuperação", meus(ta), {ece["da_ana"], ece["divergente"], ece["ana_off"], ece["ana_rec"]})
+              confere("Bruno lista só o dele (flag desligada)", meus(tb), {ece["do_bruno"]})
+              r = api("GET", f"/api/v1/equipments/{ece['ana_rec']}", t)
+              status(200, "equipe abre o aparelho criado na recuperação", r)
+              confere("a candidata mostra esse aparelho como 'a classificar'", (r[1] or {}).get("equipment_company_id"), None)
+              pendentes = sql1("select count(*) from equipments e join users u on u.id = e.owner_id where u.company_id is not null and e.company_id is null and not e.sem_empresa_por_decisao")
+              nota(f"aparelhos de cliente vinculado que ficaram sem empresa (criados na recuperação): {pendentes}")
+              confere("aparelhos de cliente vinculado sem empresa = só o criado na recuperação", pendentes, 1)
+              status(200, "equipe classifica o aparelho criado na recuperação", api("PATCH", f"/api/v1/equipments/{ece['ana_rec']}", t, {"company_id": ece["alfa"]}))
+              confere("aparelho da recuperação classificado na Alfa", empresa_de(ece["ana_rec"]), (ece["alfa"], False))
+              status(409, "excluir empresa com aparelho continua recusado na candidata", api("DELETE", f"/api/v1/groups/{ece['grupo']}/companies/{ece['alfa']}", t))
+              fotografa(e, com_ece=True)
+
+
+          ETAPAS = {"a": etapa_a, "b_pre": etapa_b_pre, "b_off": etapa_b_off, "b_on": etapa_b_on, "c": etapa_c, "d": etapa_d}
+
+          if __name__ == "__main__":
+              try:
+                  ETAPAS[PASSO]()
+              except Falha:
+                  sys.exit(1)
+              except Exception as exc:  # noqa: BLE001 — o motivo vai para o registro, sem dados
+                  _grava(f"FALHA: {ETAPA}: exceção {type(exc).__name__}: {str(exc)[:300]}")
+                  sys.exit(1)
+          PY
+          chmod 644 "$BASE/rot/roteiro.py"
+          sha256sum "$BASE/rot/roteiro.py" | tee -a "$EVID/identidade.txt"
+          python3 -m py_compile "$BASE/rot/roteiro.py"
+
+      - name: Build das três imagens (contexto backend/, o Dockerfile real; sem publicar)
+        run: |
+          . "$BASE/lib.sh"
+          docker pull -q python:3.13-slim > /dev/null
+          {
+            echo "runner: $(lsb_release -ds 2>/dev/null || true); docker $(docker version -f '{{.Server.Version}}')"
+            echo "base python:3.13-slim = $(docker image inspect -f '{{index .RepoDigests 0}}' python:3.13-slim)"
+          } | tee "$EVID/build.txt"
+          # A OPS-FIX sem cache; as outras duas reaproveitam a camada de dependências,
+          # que é a mesma (requirements.txt e Dockerfile idênticos, conferidos no preparo).
+          docker build --progress=plain --no-cache -t "$P-img-opsfix" -f opsfix/backend/Dockerfile opsfix/backend > "$EVID/build-opsfix.log" 2>&1 \
+            || { tail -n 60 "$EVID/build-opsfix.log"; falha "build da OPS-FIX falhou"; }
+          for d in cand rec; do
+            docker build --progress=plain -t "$P-img-$d" -f "$d/backend/Dockerfile" "$d/backend" > "$EVID/build-$d.log" 2>&1 \
+              || { tail -n 60 "$EVID/build-$d.log"; falha "build de $d falhou"; }
+          done
+          for d in opsfix cand rec; do
+            echo "imagem $d: $(docker image inspect -f '{{.Id}}' "$P-img-$d")" | tee -a "$EVID/build.txt"
+            ok "imagem $d construída"
+          done
+
+      - name: Inspeção das imagens (escopo efetivo do backend)
+        run: |
+          . "$BASE/lib.sh"
+          dentro opsfix 'python --version; pip --version' 2>&1 | tee "$EVID/imagem-python.txt"
+          for d in opsfix cand rec; do
+            dentro "$d" 'pip list --format=freeze 2>/dev/null' > "$EVID/imagem-$d-pip-freeze.txt"
+            dentro "$d" 'cd /app && find . -mindepth 1 \( -type f -o -type l \) | sed "s#^\./##" | LC_ALL=C sort' > "$EVID/imagem-$d-app-arquivos.txt"
+            ( cd "$d/backend" && git -c core.quotepath=off ls-files | LC_ALL=C sort ) > "$EVID/$d-backend-versionados.txt"
+            LC_ALL=C comm -13 "$EVID/$d-backend-versionados.txt" "$EVID/imagem-$d-app-arquivos.txt" > "$EVID/imagem-$d-app-fora-do-git.txt"
+            echo "arquivos em /app ($d): $(wc -l < "$EVID/imagem-$d-app-arquivos.txt")" | tee -a "$EVID/imagem-resumo.txt"
+            confere "$d: arquivos em /app fora do git" "$(wc -l < "$EVID/imagem-$d-app-fora-do-git.txt" | tr -d ' ')" "0"
+            for proibido in '^tests/' '^keys/' '^\.env' '^uploads/.' '^[^/]*\.md$' '^docker-compose' '(^|/)node_modules/' '(^|/)package(-lock)?\.json$' '^frontend/' '^\.github/'; do
+              confere "$d: em /app, nada casa com $proibido" "$(grep -cE "$proibido" "$EVID/imagem-$d-app-arquivos.txt" || true)" "0"
+            done
+            for sub in alembic app scripts; do
+              confere "$d: /app/$sub igual ao contexto" "$(grep -c "^$sub/" "$EVID/imagem-$d-app-arquivos.txt" || true)" "$(cd "$d/backend" && git ls-files "$sub" | wc -l | tr -d ' ')"
+            done
+            dentro "$d" 'for b in node nodejs npm npx yarn pnpm; do command -v $b || true; done' > "$EVID/imagem-$d-node-binarios.txt"
+            confere "$d: binários node/npm/yarn/pnpm" "$(wc -l < "$EVID/imagem-$d-node-binarios.txt" | tr -d ' ')" "0"
+          done
+          # As três imagens têm exatamente as mesmas dependências Python.
+          cmp -s "$EVID/imagem-opsfix-pip-freeze.txt" "$EVID/imagem-cand-pip-freeze.txt" && cmp -s "$EVID/imagem-opsfix-pip-freeze.txt" "$EVID/imagem-rec-pip-freeze.txt" \
+            && ok "pip freeze idêntico nas três imagens" || diverge "pip freeze difere entre as imagens"
+          confere "imagem sem requirements-dev (pytest/ruff/black/mypy)" "$(grep -ciE '^(pytest|ruff|black|mypy)==' "$EVID/imagem-cand-pip-freeze.txt" || true)" "0"
+          cabeca() { docker run --rm --network none -e APP_ENV=testing -e DATABASE_URL=postgresql+asyncpg://x:y@127.0.0.1/z --entrypoint alembic "$P-img-$1" heads 2>/dev/null | tr -d '\r' | awk '{print $1}' | paste -sd' '; }
+          confere "alembic heads na imagem da OPS-FIX" "$(cabeca opsfix)" "$REV_OPSFIX"
+          confere "alembic heads na imagem da candidata" "$(cabeca cand)" "$REV_HEAD"
+          confere "alembic heads na imagem da recuperação" "$(cabeca rec)" "$REV_HEAD"
+          # Código funcional da ECE: presente na candidata, ausente na recuperação e na OPS-FIX.
+          confere "candidata: serviço de escopo da ECE" "$(grep -c '^app/services/escopo_de_equipamento.py$' "$EVID/imagem-cand-app-arquivos.txt" || true)" "1"
+          confere "recuperação: serviço de escopo da ECE" "$(grep -c '^app/services/escopo_de_equipamento.py$' "$EVID/imagem-rec-app-arquivos.txt" || true)" "0"
+          confere "recuperação: flag da ECE no código" "$(dentro rec 'grep -rl equipamento_por_empresa /app/app | wc -l' | tr -d ' ')" "0"
+          # A recuperação difere da OPS-FIX, na imagem, só pelas duas revisions.
+          confere "recuperação × OPS-FIX na imagem" "$(LC_ALL=C comm -3 "$EVID/imagem-opsfix-app-arquivos.txt" "$EVID/imagem-rec-app-arquivos.txt" | tr -d '\t' | paste -sd' ')" "alembic/versions/o1j2k3l4m5n6_empresa_do_equipamento.py alembic/versions/u9m8e7r6g5e4_merge_hotfix_sla_e_ece01.py"
+          for f in app/utils/categoria.py app/utils/prioridade.py app/middleware/erro_interno.py app/services/consentimento.py alembic/versions/t1c2l3o4s5e6_sla_total_paused_ms_bigint.py; do
+            for d in opsfix cand rec; do
+              confere "$d: $f na imagem" "$(grep -c "^$f\$" "$EVID/imagem-$d-app-arquivos.txt" || true)" "1"
+            done
+            a=$(dentro opsfix "sha256sum /app/$f | cut -d' ' -f1"); b=$(dentro cand "sha256sum /app/$f | cut -d' ' -f1"); c=$(dentro rec "sha256sum /app/$f | cut -d' ' -f1")
+            [ "$a" = "$b" ] && [ "$a" = "$c" ] && ok "$f idêntico nas três imagens" || diverge "$f difere entre as imagens"
+          done
+
+      - name: Banco PG17 e Redis descartáveis (rede interna)
+        run: |
+          . "$BASE/lib.sh"
+          docker pull -q "$IMAGEM_BANCO" > /dev/null; docker pull -q "$IMAGEM_REDIS" > /dev/null
+          docker network create --internal "$REDE" > /dev/null
+          confere "rede interna" "$(docker network inspect -f '{{.Internal}}' "$REDE")" "true"
+          POSTGRES_PASSWORD="$PG_SENHA" docker run -d --name "$PG" --network "$REDE" -e POSTGRES_PASSWORD "$IMAGEM_BANCO" > /dev/null
+          docker run -d --name "$P-redis" --network "$REDE" "$IMAGEM_REDIS" > /dev/null
+          for i in $(seq 1 60); do docker exec "$PG" pg_isready -h 127.0.0.1 -U postgres > /dev/null 2>&1 && break; sleep 2; done
+          for i in $(seq 1 30); do [ "$(docker exec "$P-redis" redis-cli ping 2>/dev/null)" = "PONG" ] && break; sleep 1; done
+          srv=$(docker exec "$PG" psql -U postgres -d postgres -Atc 'SHOW server_version')
+          {
+            echo "servidor: $srv"
+            echo "imagem do banco: $IMAGEM_BANCO"
+            echo "digest local do banco: $(docker image inspect -f '{{index .RepoDigests 0}}' "$IMAGEM_BANCO")"
+            echo "imagem do redis: $IMAGEM_REDIS"
+            echo "digest local do redis: $(docker image inspect -f '{{index .RepoDigests 0}}' "$IMAGEM_REDIS")"
+            echo "redis: $(docker exec "$P-redis" redis-server --version)"
+          } | tee "$EVID/ambiente.txt"
+          [[ "$srv" == "$PG_ESPERADO"* ]] && ok "PostgreSQL $srv" || diverge "servidor $srv, esperado $PG_ESPERADO"
+          docker exec "$PG" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE lab' > /dev/null
+          # A migration a7v8 só VERIFICA a extensão (não cria); em produção ela já existe.
+          sql 'CREATE EXTENSION vector' > /dev/null
+          confere "pgvector instalado no banco" "$(sql "SELECT extversion FROM pg_extension WHERE extname='vector'")" "$PGVECTOR_ESPERADO"
+
+      - name: Etapa A — OPS-FIX exata leva o banco a t1c2
+        run: |
+          . "$BASE/lib.sh"
+          sobe a opsfix; aguarda a
+          guarda_log a
+          grep -E 'Running upgrade' "$EVID/boot-a.log" > "$EVID/boot-a-migrations.txt" || true
+          confere "a: última migration do 1º boot" "$(tail -n 1 "$EVID/boot-a-migrations.txt" | grep -oE -- '-> [a-z0-9]+' | cut -c4-)" "$REV_OPSFIX"
+          boot a "$(wc -l < "$EVID/boot-a-migrations.txt" | tr -d ' ')" "$REV_OPSFIX"
+          docker exec "$P-a" python -m app.seeds_e2e 2>&1 | limpa > "$EVID/seeds-e2e-a.log" || falha "a: seeds_e2e da OPS-FIX falhou"
+          roteiro a
+          para a
+
+      - name: Etapa B (flag desligada) — a candidata aplica o1j2 e u9m8 e atende
+        run: |
+          . "$BASE/lib.sh"
+          sobe b_off cand; aguarda b_off
+          boot b_off 2 "$REV_HEAD"
+          grep -q -- "-> $REV_ECE" "$EVID/boot-b_off-migrations.txt" && grep -q -- "-> $REV_HEAD" "$EVID/boot-b_off-migrations.txt" \
+            && ok "b_off: o start.sh aplicou $REV_ECE e o merge $REV_HEAD" || diverge "b_off: migrations inesperadas: $(cat "$EVID/boot-b_off-migrations.txt")"
+          confere "b_off: head único no banco" "$(sql 'select count(*) from alembic_version')" "1"
+          roteiro b_off b_pre
+          docker exec -e E2E_ECE01_ANA_PASSWORD="$ANA_SENHA" -e E2E_ECE01_BRUNO_PASSWORD="$BRUNO_SENHA" "$P-b_off" python -m app.seeds_e2e --ece01 2>&1 | limpa > "$EVID/seeds-e2e-b_off.log" \
+            || falha "b_off: seeds_e2e --ece01 da candidata falhou"
+          roteiro b_off
+          para b_off
+
+      - name: Etapa B (flag ligada, só no laboratório) — operações da ECE e isolamento
+        run: |
+          . "$BASE/lib.sh"
+          sobe b_on cand true; aguarda b_on
+          boot b_on 0 "$REV_HEAD"
+          roteiro b_on
+          para b_on
+
+      - name: Etapa C — a recuperação sobe sobre o banco em u9m8, sem migrar
+        run: |
+          . "$BASE/lib.sh"
+          sobe c rec; aguarda c
+          boot c 0 "$REV_HEAD"
+          roteiro c
+          para c
+
+      - name: Etapa D — de volta à candidata sobre o mesmo banco
+        run: |
+          . "$BASE/lib.sh"
+          sobe d cand; aguarda d
+          boot d 0 "$REV_HEAD"
+          roteiro d
+          para d
+          docker logs "$PG" 2>&1 | limpa > "$EVID/final-pg.log" || true
+          docker logs "$P-redis" 2>&1 | limpa > "$EVID/final-redis.log" || true
+
+      - name: Resultado
+        id: resultado
+        if: always()
+        run: |
+          BASE="$RUNNER_TEMP/lab"; EVID="$BASE/evid"
+          [ -f "$EVID/verificacoes.txt" ] || { echo "::error::sem verificações"; exit 1; }
+          cp "$BASE/rot/verificacoes.txt" "$EVID/verificacoes-roteiro.txt" 2>/dev/null || true
+          cp "$BASE/rot/estado.json" "$EVID/estado.json" 2>/dev/null || true
+          cp "$BASE/rot/roteiro.py" "$EVID/roteiro.py" 2>/dev/null || true
+          cat "$EVID/verificacoes.txt" "$EVID/verificacoes-roteiro.txt" 2>/dev/null > "$EVID/todas-as-verificacoes.txt" || true
+          {
+            echo "ok: $(grep -c '^ok:' "$EVID/todas-as-verificacoes.txt")  notas: $(grep -c '^nota:' "$EVID/todas-as-verificacoes.txt")  divergentes: $(grep -c '^DIVERGENTE' "$EVID/todas-as-verificacoes.txt")  falhas: $(grep -c '^FALHA' "$EVID/todas-as-verificacoes.txt")"
+            for etapa in a b_off b_on c d; do
+              echo "etapa $etapa: ok $(grep -cE "^ok: $etapa: " "$EVID/todas-as-verificacoes.txt")  divergentes $(grep -cE "^DIVERGENTE: $etapa: " "$EVID/todas-as-verificacoes.txt")  falhas $(grep -cE "^FALHA: $etapa: " "$EVID/todas-as-verificacoes.txt")  concluída $(grep -cE "^ok: $etapa: roteiro concluído" "$EVID/todas-as-verificacoes.txt")"
+            done
+          } | tee "$EVID/resultado.txt" >> "$GITHUB_STEP_SUMMARY"
+          cat "$EVID/resultado.txt"
+          grep -E '^(DIVERGENTE|FALHA|nota)' "$EVID/todas-as-verificacoes.txt" || true
+          if grep -qE '^(DIVERGENTE|FALHA)' "$EVID/todas-as-verificacoes.txt"; then exit 1; fi
+          [ "$(grep -cE '^ok: (a|b_off|b_on|c|d): roteiro concluído' "$EVID/todas-as-verificacoes.txt")" = "5" ] || { echo "::error::nem todas as etapas concluíram"; exit 1; }
+
+      - name: Confere as evidências antes de publicar
+        id: evidencias
+        if: always()
+        run: |
+          BASE="$RUNNER_TEMP/lab"; EVID="$BASE/evid"
+          [ -d "$EVID" ] || exit 1
+          vazou=0
+          for nome in PG_SENHA ADMIN_SENHA ANA_SENHA BRUNO_SENHA; do
+            valor="${!nome:-}"
+            [ -n "$valor" ] || continue
+            if grep -rqF -- "$valor" "$EVID"; then echo "::error::$nome aparece nas evidências"; vazou=1; fi
+          done
+          if grep -rqE 'postgresql(\+asyncpg)?://[^ ]*:[^*@ ]+@|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}|BEGIN [A-Z ]*PRIVATE KEY' "$EVID" --exclude=roteiro.py; then
+            echo "::error::URL de banco com senha, token ou chave privada nas evidências"; vazou=1
+          fi
+          [ "$vazou" = "0" ] || exit 1
+          ( cd "$EVID" && find . -type f ! -name SHA256SUMS.txt | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS.txt )
+          echo "evidências conferidas: $(wc -l < "$EVID/SHA256SUMS.txt") arquivos"
+
+      - name: Publica as evidências (só se conferidas)
+        if: always() && steps.evidencias.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lab-ece-r09-pg17-${{ github.run_id }}
+          path: ${{ runner.temp }}/lab/evid
+          retention-days: 30
+
+      - name: Limpeza (só o que este job criou)
+        if: always()
+        run: |
+          docker ps -aq --filter "name=$P-" | xargs -r docker rm -f -v > /dev/null 2>&1 || true
+          docker network rm "$P-rede" > /dev/null 2>&1 || true
+          for d in opsfix cand rec; do docker rmi -f "$P-img-$d" > /dev/null 2>&1 || true; done
