@@ -54,7 +54,11 @@ _PROTOCOLO = "0a17fd87823c"  # contador durável de protocolo (07/10/2026)
 _FOTO_TERCEIROS = "l8g9h0i1j2k3"  # foto para outras pessoas: autorização (Fase 3B, 21/10/2026)
 _IDEMPOTENCIA_CHAT = "m9h0i1j2k3l4"  # idempotência do envio no chat (D4, F1-B-04a, 03/11/2026)
 _SEQUENCIA_CHAT = "n0i1j2k3l4m5"  # sequência do chat por chamado (F1-B-04c, 04/11/2026)
-_HEAD = "o1j2k3l4m5n6"  # empresa do equipamento (ECE-01, 17/11/2026)
+_ECE = "o1j2k3l4m5n6"  # empresa do equipamento (ECE-01, 17/11/2026)
+_SLA_BIGINT = "t1c2l3o4s5e6"  # pausa de SLA em BIGINT (TICKET-CLOSE-01, 07/12/2026)
+# Merge vazio das duas acima: a `t1c2` nasceu sobre a `n0i1` porque é ali que a API
+# de produção está, e a `o1j2` também. O merge é o ÚNICO ponto da cadeia com dois pais.
+_HEAD = "u9m8e7r6g5e4"
 
 
 async def _versao(conn) -> str:
@@ -190,7 +194,7 @@ def test_nenhum_revision_id_se_repete():
     assert not repetidos, f"revision id repetido: {repetidos}"
 
 
-def test_a_cadeia_e_linear_e_tem_um_head_so():
+def test_a_cadeia_tem_um_head_so_e_um_merge_so():
     import re
     from pathlib import Path
 
@@ -203,12 +207,14 @@ def test_a_cadeia_e_linear_e_tem_um_head_so():
         if not rev:
             continue
         bruto = down.group(1).strip() if down else "None"
-        casado = re.match(r"[\"']([^\"']+)", bruto)
-        pai[rev.group(1)] = casado.group(1) if casado else None
+        # Tupla de pais: vazia na raiz, um na cadeia, dois no merge.
+        pai[rev.group(1)] = tuple(re.findall(r"[\"']([^\"']+)[\"']", bruto))
 
-    filhos = {p for p in pai.values() if p}
+    filhos = {p for pais in pai.values() for p in pais}
     heads = [r for r in pai if r not in filhos]
     assert heads == [_HEAD], f"heads: {heads}"
+    merges = [r for r, pais in pai.items() if len(pais) > 1]
+    assert merges == [_HEAD], f"merges: {merges}"
 
     # E a ordem que importa: LGPD antes do ramal, ramal antes do dispatching, o
     # aviso de SLA depois dele, a outbox de e-mail (Fase 3A) depois do aviso de
@@ -216,24 +222,30 @@ def test_a_cadeia_e_linear_e_tem_um_head_so():
     # depois dela, o desfecho da chamada depois dela, o contador de
     # protocolo depois dele, a autorização da foto (Fase 3B) depois dele, a
     # idempotência do chat (D4) depois dela, a sequência do chat por chamado
-    # (F1-B-04c) depois dela, e a empresa do equipamento (ECE-01) depois de tudo.
+    # (F1-B-04c) depois dela; sobre ela, lado a lado, a empresa do equipamento
+    # (ECE-01) e a pausa de SLA em BIGINT (TICKET-CLOSE-01), e o merge das duas
+    # depois de tudo.
     # Cada elo é uma afirmação separada de propósito:
     # "tem um head só" não diz NADA sobre a ordem, e foi a ordem que a colisão
     # embaralhou.
-    assert pai[_HEAD] == _SEQUENCIA_CHAT
-    assert pai[_SEQUENCIA_CHAT] == _IDEMPOTENCIA_CHAT
-    assert pai[_IDEMPOTENCIA_CHAT] == _FOTO_TERCEIROS
-    assert pai[_FOTO_TERCEIROS] == _PROTOCOLO
-    assert pai[_PROTOCOLO] == _DESFECHO
-    assert pai[_DESFECHO] == _OUTBOX_CONTA
-    assert pai[_OUTBOX_CONTA] == _EMAIL_OUTBOX
-    assert pai[_EMAIL_OUTBOX] == _SLA_ALERT_EVENTS
-    assert pai[_SLA_ALERT_EVENTS] == _DISPATCHING
-    assert pai[_DISPATCHING] == _RAMAL
-    assert pai[_RAMAL] == _PRODUCAO
+    assert pai[_HEAD] == (_ECE, _SLA_BIGINT)
+    assert pai[_ECE] == (_SEQUENCIA_CHAT,)
+    assert pai[_SLA_BIGINT] == (_SEQUENCIA_CHAT,)
+    assert pai[_SEQUENCIA_CHAT] == (_IDEMPOTENCIA_CHAT,)
+    assert pai[_IDEMPOTENCIA_CHAT] == (_FOTO_TERCEIROS,)
+    assert pai[_FOTO_TERCEIROS] == (_PROTOCOLO,)
+    assert pai[_PROTOCOLO] == (_DESFECHO,)
+    assert pai[_DESFECHO] == (_OUTBOX_CONTA,)
+    assert pai[_OUTBOX_CONTA] == (_EMAIL_OUTBOX,)
+    assert pai[_EMAIL_OUTBOX] == (_SLA_ALERT_EVENTS,)
+    assert pai[_SLA_ALERT_EVENTS] == (_DISPATCHING,)
+    assert pai[_DISPATCHING] == (_RAMAL,)
+    assert pai[_RAMAL] == (_PRODUCAO,)
 
-    atual, cadeia = heads[0], []
-    while atual:
-        cadeia.append(atual)
-        atual = pai[atual]
-    assert len(cadeia) == len(pai), "a cadeia não alcança todas as revisões"
+    alcancadas, pendentes = set(), [heads[0]]
+    while pendentes:
+        atual = pendentes.pop()
+        if atual not in alcancadas:
+            alcancadas.add(atual)
+            pendentes.extend(pai[atual])
+    assert alcancadas == set(pai), "a cadeia não alcança todas as revisões"
