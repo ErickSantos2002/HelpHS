@@ -47,7 +47,7 @@ servidor = _mig.servidor
 banco = _mig.banco
 
 _DEADLOCK = "40P01"
-# A revision do chat. Foi o head até o TICKET-CLOSE-01 pôr a `t1c2l3o4s5e6` em cima dela.
+# A revision do chat. Foi o head até a ECE-01 pôr a `o1j2k3l4m5n6` em cima dela.
 _SEQUENCIA_CHAT = "n0i1j2k3l4m5"
 
 
@@ -323,9 +323,10 @@ def test_o_marco_vem_depois_do_bloqueio_de_tickets_e_e_o_ultimo_comando():
     antes.
 
     "Último comando" é o último DA REVISION do chat, e por isso a comparação é
-    com a troca de versão para ela, não para o head: desde o TICKET-CLOSE-01 o
-    head é a `t1c2l3o4s5e6`, que roda depois, na mesma transação. Ela só troca
-    o tipo de `tickets.sla_total_paused_ms`; não escreve em `chat_messages`."""
+    com a troca de versão para ela, não para o head: desde a ECE-01 o head é a
+    `o1j2k3l4m5n6`, que roda depois, na mesma transação. O `ACCESS EXCLUSIVE`
+    em `chat_messages` continua de pé até o commit — o que a revision seguinte
+    acrescenta é tempo com ele seguro, não escrita em `chat_messages`."""
     comandos = _sql_offline()
     tickets = _indice(comandos, "ALTER TABLE tickets ADD COLUMN chat_seq")
     marco = _indice(comandos, "INSERT INTO chat_seq_corte")
