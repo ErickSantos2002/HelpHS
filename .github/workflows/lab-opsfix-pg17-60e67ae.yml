@@ -1,0 +1,535 @@
+name: Laboratório OPS-FIX — candidata 60e67ae em PostgreSQL 17
+
+# Laboratório da OPS-FIX-01 (CENTRAL-R10, D3–D5). Vive SÓ no branch
+# `lab/opsfix-pg17-60e67ae` (60e67ae + um commit com este arquivo). Não é para
+# integrar em main, develop ou na candidata. Uma rodada, disparada pelo push.
+#
+# Dois objetos, nunca confundidos:
+#   - o commit do LABORATÓRIO (github.sha): 60e67ae + este workflow; tree outra;
+#   - o código TESTADO: checkout do SHA fixo 60e67ae, conferido commit e tree
+#     39ddbf97, sem este arquivo.
+#
+# Sem secrets, sem registry, sem produção. Banco e Redis descartáveis, dados
+# sintéticos, senhas sorteadas no próprio job.
+on:
+  push:
+    branches:
+      - lab/opsfix-pg17-60e67ae
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab-opsfix-pg17-60e67ae
+  cancel-in-progress: false
+
+env:
+  SHA: "60e67ae63f373188ca8ca92e5a57d4496b9bc5b2"
+  TREE: "39ddbf978ed6ace59e98710da8bd03d877edf2d1"
+  HEAD_ALEMBIC: "t1c2l3o4s5e6"
+  ARQ_LAB: ".github/workflows/lab-opsfix-pg17-60e67ae.yml"
+  # Mesmas imagens, pelo mesmo digest, da homologação TICKET-CLOSE (PG 17.11).
+  IMAGEM_BANCO: "pgvector/pgvector:0.8.6-pg17@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f"
+  IMAGEM_REDIS: "redis:7.4.12@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738"
+  PG_ESPERADO: "17.11"
+  PGVECTOR_ESPERADO: "0.8.6"
+
+jobs:
+  identidade:
+    name: Identidade do laboratório e da candidata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout do commit do laboratório
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          path: lab
+
+      - name: Checkout da candidata (SHA fixo)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+          path: cand
+
+      - name: Confere os dois objetos
+        run: |
+          set -euo pipefail
+          mkdir -p evid
+          lab_sha=$(git -C lab rev-parse HEAD)
+          lab_tree=$(git -C lab rev-parse 'HEAD^{tree}')
+          lab_pai=$(git -C lab rev-parse 'HEAD^')
+          lab_arqs=$(git -C lab diff --name-status 'HEAD^' HEAD)
+          cand_sha=$(git -C cand rev-parse HEAD)
+          cand_tree=$(git -C cand rev-parse 'HEAD^{tree}')
+          {
+            echo "laboratorio: commit $lab_sha tree $lab_tree pai $lab_pai"
+            echo "laboratorio: diferenca para o pai: $lab_arqs"
+            echo "testado: commit $cand_sha tree $cand_tree"
+            echo "github.sha: $GITHUB_SHA  ref: $GITHUB_REF  run: $GITHUB_RUN_ID tentativa $GITHUB_RUN_ATTEMPT"
+          } | tee evid/identidade.txt
+          [ "$lab_sha" = "$GITHUB_SHA" ] || { echo "::error::o checkout do laboratório não é o github.sha"; exit 1; }
+          [ "$lab_pai" = "$SHA" ] || { echo "::error::o pai do commit do laboratório não é a candidata"; exit 1; }
+          [ "$lab_arqs" = "$(printf 'A\t%s' "$ARQ_LAB")" ] || { echo "::error::o commit do laboratório muda mais que o próprio workflow"; exit 1; }
+          [ "$cand_sha" = "$SHA" ] || { echo "::error::o checkout testado não é 60e67ae"; exit 1; }
+          [ "$cand_tree" = "$TREE" ] || { echo "::error::a tree testada não é 39ddbf97"; exit 1; }
+          [ ! -e "cand/$ARQ_LAB" ] || { echo "::error::o workflow do laboratório está na tree testada"; exit 1; }
+          [ "$lab_tree" != "$TREE" ] || { echo "::error::a tree do laboratório não pode ser igual à da candidata"; exit 1; }
+          echo "ok: laboratório e candidata distintos; tree testada = $TREE sem o workflow" | tee -a evid/identidade.txt
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: lab-opsfix-identidade-${{ github.run_id }}
+          path: evid
+          retention-days: 30
+
+  testes:
+    name: Recorte de 222 testes em PG17 (banco único)
+    needs: identidade
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.6-pg17@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: helphs_testes
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      PGPASSWORD: postgres
+
+    steps:
+      - name: Checkout da candidata (SHA fixo)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+
+      - name: Confere commit, tree e servidor
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/evid"
+          [ "$(git rev-parse HEAD)" = "$SHA" ]
+          [ "$(git rev-parse 'HEAD^{tree}')" = "$TREE" ]
+          [ ! -e "$ARQ_LAB" ]
+          srv=$(psql -h 127.0.0.1 -U postgres -d helphs_testes -Atc 'SHOW server_version')
+          vec=$(psql -h 127.0.0.1 -U postgres -d helphs_testes -Atc "SELECT default_version FROM pg_available_extensions WHERE name='vector'")
+          {
+            echo "testado: $(git rev-parse HEAD) tree $(git rev-parse 'HEAD^{tree}')"
+            echo "servidor: $srv"
+            echo "pgvector disponível: $vec"
+            echo "imagem: $IMAGEM_BANCO"
+          } | tee "$RUNNER_TEMP/evid/ambiente-testes.txt"
+          [[ "$srv" == "$PG_ESPERADO"* ]] || { echo "::error::servidor $srv, esperado $PG_ESPERADO"; exit 1; }
+          [ "$vec" = "$PGVECTOR_ESPERADO" ] || { echo "::error::pgvector $vec, esperado $PGVECTOR_ESPERADO"; exit 1; }
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+
+      - name: Dependências (as mesmas do CI)
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          pip install -r requirements-dev.txt
+          python --version | tee -a "$RUNNER_TEMP/evid/ambiente-testes.txt"
+          pip freeze > "$RUNNER_TEMP/evid/pip-freeze-testes.txt"
+
+      - name: Recorte focado (banco único, como no CI)
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+asyncpg://user:pass@localhost/db
+          APP_ENV: testing
+          TEST_POSTGRES_URL: postgresql://postgres:postgres@127.0.0.1:5432/helphs_testes
+        run: |
+          set -uo pipefail
+          # --no-cov: o piso de 80% do pyproject vale para a suíte inteira, não para um recorte.
+          pytest --tb=short -rfEsxX --no-cov -p no:cacheprovider \
+            tests/test_filtro_de_prioridade.py \
+            tests/test_filtro_de_categoria.py \
+            tests/test_tickets_postgres.py \
+            tests/test_erro_interno_com_cors.py \
+            tests/test_criacao_com_consentimento_postgres.py \
+            tests/test_lgpd_consentimento.py \
+            tests/test_lgpd_consents_postgres.py \
+            tests/test_reaceite_enforcement_postgres.py \
+            tests/test_sla_pausa_bigint_postgres.py \
+            tests/test_sla_pausa_bigint_migracao_postgres.py \
+            tests/test_migrations_postgres.py \
+            > "$RUNNER_TEMP/evid/pytest-pg17.log" 2>&1
+          rc=$?
+          echo "rc=$rc" >> "$RUNNER_TEMP/evid/pytest-pg17.log"
+          tail -n 40 "$RUNNER_TEMP/evid/pytest-pg17.log"
+          resumo=$(grep -E '^=+ .* in [0-9.]+s' "$RUNNER_TEMP/evid/pytest-pg17.log" | tail -n 1)
+          echo "resumo: $resumo" | tee "$RUNNER_TEMP/evid/pytest-resumo.txt"
+          # Aprovação só com 222 passed e nada além de warnings: sem failed,
+          # error, skipped, xfailed, xpassed ou rerun.
+          [ "$rc" = "0" ] || { echo "::error::pytest saiu com $rc"; exit 1; }
+          echo "$resumo" | grep -qE '(^|[ =])222 passed' || { echo "::error::esperado 222 passed"; exit 1; }
+          if echo "$resumo" | grep -qiE 'failed|error|skipped|xfailed|xpassed|rerun|deselected'; then
+            echo "::error::o resumo tem resultado além de passed"; exit 1
+          fi
+          echo "ok: 222 passed, 0 failed, 0 skipped, 0 xfail" | tee -a "$RUNNER_TEMP/evid/pytest-resumo.txt"
+
+      - name: Banco único limpo depois do recorte
+        if: always()
+        run: |
+          set -euo pipefail
+          psql -h 127.0.0.1 -U postgres -d helphs_testes -Atc \
+            "SELECT 'tabelas_publicas=' || count(*) FROM information_schema.tables WHERE table_schema='public'" \
+            | tee -a "$RUNNER_TEMP/evid/pytest-resumo.txt" || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: lab-opsfix-testes-pg17-${{ github.run_id }}
+          path: ${{ runner.temp }}/evid
+          retention-days: 30
+
+  imagem:
+    name: Imagem Linux da candidata — build, inspeção e boot em PG17
+    needs: identidade
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    env:
+      P: lab-opsfix-${{ github.run_id }}-${{ github.run_attempt }}
+      ORIGEM: "http://localhost:5173"
+
+    steps:
+      - name: Checkout da candidata (SHA fixo)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+          path: cand
+
+      - name: Preparo
+        run: |
+          set -euo pipefail
+          [ "$(git -C cand rev-parse HEAD)" = "$SHA" ]
+          [ "$(git -C cand rev-parse 'HEAD^{tree}')" = "$TREE" ]
+          [ ! -e "cand/$ARQ_LAB" ]
+          BASE="$RUNNER_TEMP/lab"; mkdir -p "$BASE/evid" "$BASE/chaves"
+          PG_SENHA=$(openssl rand -hex 24); ADMIN_SENHA=$(openssl rand -hex 24)
+          TEC_SENHA="Lab$(openssl rand -hex 12)9"
+          echo "::add-mask::$PG_SENHA"; echo "::add-mask::$ADMIN_SENHA"; echo "::add-mask::$TEC_SENHA"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$BASE/chaves/private.pem" 2>/dev/null
+          openssl pkey -in "$BASE/chaves/private.pem" -pubout -out "$BASE/chaves/public.pem"
+          chmod 755 "$BASE/chaves"; chmod 644 "$BASE/chaves/"*.pem
+          {
+            echo "BASE=$BASE"; echo "EVID=$BASE/evid"; echo "REDE=$P-rede"; echo "PG=$P-pg"
+            echo "PG_SENHA=$PG_SENHA"; echo "ADMIN_SENHA=$ADMIN_SENHA"; echo "TEC_SENHA=$TEC_SENHA"
+          } >> "$GITHUB_ENV"
+          cat > "$BASE/lib.sh" <<'LIB'
+          set -euo pipefail
+          for _v in BASE EVID REDE PG PG_SENHA ADMIN_SENHA TEC_SENHA P; do
+            [ -n "${!_v:-}" ] || { echo "::error::lib.sh: $_v ausente"; exit 1; }
+          done
+          # Divergência não derruba o passo: é anotada e o último passo reprova.
+          # Assim a evidência dos passos seguintes não se perde.
+          ok() { echo "ok: $*"; echo "ok: $*" >> "$EVID/verificacoes.txt"; }
+          diverge() { echo "::error::$*"; echo "DIVERGENTE: $*" >> "$EVID/verificacoes.txt"; }
+          falha() { echo "::error::$*"; echo "FALHA: $*" >> "$EVID/verificacoes.txt"; exit 1; }
+          confere() { if [ "$2" = "$3" ]; then ok "$1 = $3"; else diverge "$1: esperado '$3', veio '$2'"; fi; }
+          limpa() { sed -e "s/${PG_SENHA}/***/g" -e "s/${ADMIN_SENHA}/***/g" -e "s/${TEC_SENHA}/***/g"; }
+          sql() { docker exec "$PG" psql -U postgres -d "$1" -At -v ON_ERROR_STOP=1 -c "$2"; }
+          dentro() { docker run --rm --network none --user 0 --entrypoint sh "$P-img" -c "$1"; }
+          sobe() {
+            local nome=$1
+            DATABASE_URL="postgresql+asyncpg://postgres:${PG_SENHA}@${PG}:5432/lab" SEED_ADMIN_PASSWORD="$ADMIN_SENHA" \
+            docker run -d --name "$P-$nome" --network "$REDE" \
+              -v "$BASE/chaves:/app/keys:ro" \
+              -e APP_ENV=testing -e DATABASE_URL -e SEED_ADMIN_PASSWORD \
+              -e "REDIS_URL=redis://$P-redis:6379/0" \
+              -e LLM_ENABLED=false -e HELO_ENABLED=false -e SLA_WARNING_INTERVAL_SECONDS=0 \
+              "$P-img" > /dev/null
+          }
+          guarda_log() { docker logs "$P-$1" 2>&1 | limpa > "$EVID/$2.log" || true; }
+          aguarda() {
+            local i estado
+            for i in $(seq 1 90); do
+              estado=$(docker inspect -f '{{.State.Status}}' "$P-$1" 2>/dev/null || echo ausente)
+              if [ "$estado" != "running" ]; then guarda_log "$1" "$2"; tail -n 40 "$EVID/$2.log" || true; falha "$1 parou no boot ($estado)"; fi
+              docker exec "$P-$1" curl -fsS -m 5 -o /dev/null http://localhost:8000/health 2>/dev/null && { ok "$2: /health 200"; return 0; }
+              sleep 2
+            done
+            guarda_log "$1" "$2"; falha "$1 não respondeu ao /health em 180 s"
+          }
+          # api <contêiner> <método> <caminho> [token] [corpo] -> API_CODIGO, API_CORPO, API_CAB
+          api() {
+            local nome=$1 metodo=$2 caminho=$3 token=${4:-} corpo=${5:-} r
+            local args=(-sS -m 30 -D /tmp/cab -w '\n%{http_code}' -X "$metodo" -H 'Accept: application/json' -H "Origin: $ORIGEM")
+            [ -n "$token" ] && args+=(-H "Authorization: Bearer $token")
+            [ -n "$corpo" ] && args+=(-H 'Content-Type: application/json' --data "$corpo")
+            r=$(docker exec "$P-$nome" curl "${args[@]}" "http://localhost:8000$caminho") || falha "curl falhou em $metodo $caminho"
+            API_CODIGO=${r##*$'\n'}; API_CORPO=${r%$'\n'*}
+            API_CAB=$(docker exec "$P-$nome" cat /tmp/cab | tr -d '\r')
+          }
+          status() { confere "$2" "$API_CODIGO" "$1"; }
+          entra() {
+            api "$1" POST /api/v1/auth/login "" "$(jq -nc --arg e "$2" --arg p "$3" '{email: $e, password: $p}')"
+            [ "$API_CODIGO" = "200" ] || falha "login ($4): HTTP $API_CODIGO"
+            TOKEN=$(echo "$API_CORPO" | jq -r '.access_token'); echo "::add-mask::$TOKEN"
+            [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ] || falha "login ($4) sem access_token"
+            ok "login pelo REST ($4)"
+          }
+          LIB
+
+      - name: Build da imagem (contexto backend/, backend/Dockerfile — o do EasyPanel)
+        run: |
+          . "$BASE/lib.sh"
+          {
+            echo "contexto: backend/ da candidata $SHA (tree $TREE)"
+            echo "Dockerfile: backend/Dockerfile sha256 $(sha256sum cand/backend/Dockerfile | cut -d' ' -f1)"
+            echo ".dockerignore: sha256 $(sha256sum cand/backend/.dockerignore | cut -d' ' -f1)"
+            echo "runner: $(lsb_release -ds 2>/dev/null || true); docker $(docker version -f '{{.Server.Version}}')"
+          } | tee "$EVID/build.txt"
+          # A base do Dockerfile é uma tag (python:3.13-slim), resolvida na hora:
+          # registra para onde ela aponta neste build.
+          docker pull -q python:3.13-slim > /dev/null
+          echo "base python:3.13-slim = $(docker image inspect -f '{{index .RepoDigests 0}}' python:3.13-slim)" | tee -a "$EVID/build.txt"
+          docker build --progress=plain --no-cache -t "$P-img" -f cand/backend/Dockerfile cand/backend > "$EVID/build.log" 2>&1 \
+            || { tail -n 60 "$EVID/build.log"; falha "build falhou"; }
+          id=$(docker image inspect -f '{{.Id}}' "$P-img")
+          echo "imagem do laboratório: $id" | tee -a "$EVID/build.txt"
+          docker image inspect "$P-img" > "$EVID/imagem-inspect.json"
+          docker history --no-trunc "$P-img" > "$EVID/imagem-history.txt"
+          grep -E 'FROM docker.io/library/python' "$EVID/build.log" | sort -u | tee -a "$EVID/build.txt" || true
+          ok "imagem construída ($id)"
+
+      - name: Inspeção da imagem
+        run: |
+          . "$BASE/lib.sh"
+          dentro 'python --version; pip --version' 2>&1 | tee "$EVID/imagem-python.txt"
+          dentro 'cat /etc/os-release' > "$EVID/imagem-os.txt"
+          dentro 'pip list --format=freeze 2>/dev/null' > "$EVID/imagem-pip-freeze.txt"
+          dentro 'dpkg-query -W -f "\${Package} \${Version}\n"' > "$EVID/imagem-dpkg.txt"
+
+          # Arquivos copiados do contexto (o que o COPY . . trouxe, pela régua do próprio Docker).
+          dentro 'cd /app && find . -mindepth 1 \( -type f -o -type l \) | sed "s#^\./##" | LC_ALL=C sort' > "$EVID/imagem-app-arquivos.txt"
+          dentro 'cd /app && find . -mindepth 1 -type d | sed "s#^\./##" | LC_ALL=C sort' > "$EVID/imagem-app-diretorios.txt"
+          n=$(wc -l < "$EVID/imagem-app-arquivos.txt")
+          echo "arquivos em /app: $n" | tee "$EVID/imagem-resumo.txt"
+          ( cd cand/backend && git -c core.quotepath=off ls-files | LC_ALL=C sort ) > "$EVID/candidata-backend-versionados.txt"
+          LC_ALL=C comm -13 "$EVID/candidata-backend-versionados.txt" "$EVID/imagem-app-arquivos.txt" > "$EVID/imagem-app-fora-do-git.txt"
+          confere "arquivos em /app fora do git da candidata" "$(wc -l < "$EVID/imagem-app-fora-do-git.txt")" "0"
+          confere "arquivos em /app (contexto efetivo; R09 por leitura: 193)" "$n" "193"
+          for proibido in '^tests/' '^keys/' '^\.env' '^uploads/.' '^[^/]*\.md$' '^docker-compose' '(^|/)node_modules/' '(^|/)package(-lock)?\.json$' '^frontend/'; do
+            confere "em /app, nada casa com $proibido" "$(grep -cE "$proibido" "$EVID/imagem-app-arquivos.txt" || true)" "0"
+          done
+          for d in alembic app scripts; do
+            [ -d "cand/backend/$d" ] && confere "/app/$d igual ao contexto" \
+              "$(grep -c "^$d/" "$EVID/imagem-app-arquivos.txt" || true)" "$(cd cand/backend && git ls-files "$d" | wc -l)"
+          done
+
+          # Node, npm e node_modules em qualquer lugar da imagem.
+          dentro 'for b in node nodejs npm npx yarn pnpm; do command -v $b || true; done' > "$EVID/imagem-node-binarios.txt"
+          confere "binários node/npm/yarn/pnpm" "$(wc -l < "$EVID/imagem-node-binarios.txt")" "0"
+          dentro 'find / -xdev \( -name node_modules -o -name package.json -o -name package-lock.json -o -name yarn.lock -o -name pnpm-lock.yaml \) 2>/dev/null | LC_ALL=C sort' > "$EVID/imagem-node-artefatos.txt"
+          confere "node_modules/package.json/locks na imagem" "$(wc -l < "$EVID/imagem-node-artefatos.txt")" "0"
+
+          # Os cinco pacotes da auditoria do frontend, por nome de arquivo/diretório e por conteúdo.
+          dentro 'find / -xdev \( -iname "*dompurify*" -o -iname "*react-router*" -o -iname "*cross-spawn*" -o -iname "minimatch*" -o -path "*/node_modules/ws" \) 2>/dev/null | LC_ALL=C sort' > "$EVID/imagem-cinco-pacotes-nomes.txt"
+          confere "arquivos com nome dos 5 pacotes" "$(wc -l < "$EVID/imagem-cinco-pacotes-nomes.txt")" "0"
+
+          # Todo .js/.mjs/.cjs/.html da imagem, com a origem (distribuição Python ou pacote Debian).
+          cat > "$BASE/origem_js.py" <<'PY'
+          import importlib.metadata as md, os, subprocess, sys, re
+          exts = (".js", ".mjs", ".cjs", ".html", ".htm")
+          achados = []
+          for raiz, dirs, arqs in os.walk("/", topdown=True):
+              if raiz == "/":
+                  dirs[:] = [d for d in dirs if d not in ("proc", "sys", "dev")]
+              for a in arqs:
+                  if a.lower().endswith(exts):
+                      achados.append(os.path.join(raiz, a))
+          dono = {}
+          for dist in md.distributions():
+              base = dist.locate_file("")
+              for f in dist.files or []:
+                  dono[os.path.realpath(base / f)] = f"pip:{dist.metadata['Name']}=={dist.version}"
+          padrao = re.compile(rb"dompurify|react-router|cross-spawn|minimatch|require\(['\"]ws['\"]\)", re.I)
+          for p in sorted(achados):
+              o = dono.get(os.path.realpath(p))
+              if o is None:
+                  r = subprocess.run(["dpkg", "-S", p], capture_output=True, text=True)
+                  o = "deb:" + r.stdout.split(":")[0] if r.returncode == 0 else "SEM-DONO"
+              try:
+                  m = padrao.search(open(p, "rb").read())
+              except OSError:
+                  m = None
+              print(f"{o}\t{'MENCIONA:' + m.group(0).decode() if m else '-'}\t{p}")
+          PY
+          docker run --rm --network none --user 0 -v "$BASE/origem_js.py:/tmp/origem_js.py:ro" --entrypoint python "$P-img" /tmp/origem_js.py \
+            > "$EVID/imagem-js-html-origem.txt"
+          echo "js/html na imagem: $(wc -l < "$EVID/imagem-js-html-origem.txt")" | tee -a "$EVID/imagem-resumo.txt"
+          cut -f1 "$EVID/imagem-js-html-origem.txt" | sort | uniq -c | tee -a "$EVID/imagem-resumo.txt"
+          confere "js/html sem dono identificado" "$(grep -c '^SEM-DONO' "$EVID/imagem-js-html-origem.txt" || true)" "0"
+          confere "js/html dentro de /app" "$(grep -cP '\t/app/' "$EVID/imagem-js-html-origem.txt" || true)" "0"
+          grep -P '\tMENCIONA:' "$EVID/imagem-js-html-origem.txt" > "$EVID/imagem-js-mencoes.txt" || true
+          echo "js/html que mencionam algum dos 5 nomes: $(wc -l < "$EVID/imagem-js-mencoes.txt") (origem acima; menção não é inclusão do pacote)" | tee -a "$EVID/imagem-resumo.txt"
+
+          # Dependências instaladas contra o requirements.txt (pins ==).
+          cat > "$BASE/pins.py" <<'PY'
+          import importlib.metadata as md, re
+          ruins = 0
+          for linha in open("/app/requirements.txt", encoding="utf-8"):
+              linha = linha.split("#")[0].strip()
+              m = re.match(r"^([A-Za-z0-9_.-]+)(\[[^\]]*\])?==([^\s;]+)", linha)
+              if not m:
+                  continue
+              nome, versao = m.group(1), m.group(3)
+              try:
+                  inst = md.version(nome)
+              except md.PackageNotFoundError:
+                  inst = "AUSENTE"
+              estado = "ok" if inst == versao else "DIFERENTE"
+              ruins += estado != "ok"
+              print(f"{estado}\t{nome}\tpin={versao}\tinstalado={inst}")
+          print(f"divergentes={ruins}")
+          PY
+          docker run --rm --network none -v "$BASE/pins.py:/tmp/pins.py:ro" --entrypoint python "$P-img" /tmp/pins.py > "$EVID/imagem-pins.txt"
+          confere "pins do requirements.txt instalados exatamente" "$(tail -n 1 "$EVID/imagem-pins.txt")" "divergentes=0"
+          for pkg in starlette aiosmtplib ecdsa python-dotenv python-jose; do
+            grep -i "^$pkg==" "$EVID/imagem-pip-freeze.txt" || echo "$pkg ausente"
+          done | tee "$EVID/imagem-pacotes-da-baseline.txt"
+          confere "imagem sem requirements-dev (pytest)" "$(grep -ciE '^(pytest|ruff|black|mypy)==' "$EVID/imagem-pip-freeze.txt" || true)" "0"
+
+          # Alembic dentro da imagem: head único t1c2, sem a cadeia do ECE.
+          confere "alembic heads na imagem" "$(docker run --rm --network none -e APP_ENV=testing -e DATABASE_URL=postgresql+asyncpg://x:y@127.0.0.1/z --entrypoint alembic "$P-img" heads 2>/dev/null | tr -d '\r' | awk '{print $1}' | paste -sd' ')" "$HEAD_ALEMBIC"
+          confere "revisions do ECE (o1j2/u9m8) na imagem" "$(grep -cE '^alembic/versions/(o1j2|u9m8)' "$EVID/imagem-app-arquivos.txt" || true)" "0"
+
+      - name: Banco PG17 e Redis descartáveis (rede interna)
+        run: |
+          . "$BASE/lib.sh"
+          docker pull -q "$IMAGEM_BANCO" > /dev/null; docker pull -q "$IMAGEM_REDIS" > /dev/null
+          docker network create --internal "$REDE" > /dev/null
+          confere "rede interna" "$(docker network inspect -f '{{.Internal}}' "$REDE")" "true"
+          POSTGRES_PASSWORD="$PG_SENHA" docker run -d --name "$PG" --network "$REDE" -e POSTGRES_PASSWORD "$IMAGEM_BANCO" > /dev/null
+          docker run -d --name "$P-redis" --network "$REDE" "$IMAGEM_REDIS" > /dev/null
+          for i in $(seq 1 60); do docker exec "$PG" pg_isready -h 127.0.0.1 -U postgres > /dev/null 2>&1 && break; sleep 2; done
+          for i in $(seq 1 30); do [ "$(docker exec "$P-redis" redis-cli ping 2>/dev/null)" = "PONG" ] && break; sleep 1; done
+          srv=$(sql postgres 'SHOW server_version')
+          {
+            echo "servidor: $srv"
+            echo "imagem do banco: $IMAGEM_BANCO"
+            echo "digest local do banco: $(docker image inspect -f '{{index .RepoDigests 0}}' "$IMAGEM_BANCO")"
+            echo "imagem do redis: $IMAGEM_REDIS"
+          } | tee "$EVID/ambiente-boot.txt"
+          [[ "$srv" == "$PG_ESPERADO"* ]] && ok "PostgreSQL $srv" || diverge "servidor $srv, esperado $PG_ESPERADO"
+          sql postgres 'CREATE DATABASE lab' > /dev/null
+          # A migration a7v8 só VERIFICA a extensão (não cria); em produção ela já existe.
+          sql lab 'CREATE EXTENSION vector' > /dev/null
+          confere "pgvector instalado no banco" "$(sql lab "SELECT extversion FROM pg_extension WHERE extname='vector'")" "$PGVECTOR_ESPERADO"
+
+      - name: Primeiro boot (start.sh real) e verificações HTTP
+        run: |
+          . "$BASE/lib.sh"
+          sobe api1; aguarda api1 boot-1
+          guarda_log api1 boot-1
+          grep -E 'Running upgrade' "$EVID/boot-1.log" > "$EVID/boot-1-migrations.txt" || true
+          echo "migrations aplicadas no 1º boot: $(wc -l < "$EVID/boot-1-migrations.txt")"
+          confere "última migration do 1º boot termina em t1c2" "$(tail -n 1 "$EVID/boot-1-migrations.txt" | grep -oE -- '-> [a-z0-9]+' | cut -c4-)" "$HEAD_ALEMBIC"
+          confere "alembic_version após o 1º boot" "$(sql lab 'SELECT version_num FROM alembic_version')" "$HEAD_ALEMBIC"
+          confere "linhas em alembic_version" "$(sql lab 'SELECT count(*) FROM alembic_version')" "1"
+          confere "sla_total_paused_ms" "$(sql lab "SELECT data_type FROM information_schema.columns WHERE table_schema='public' AND table_name='tickets' AND column_name='sla_total_paused_ms'")" "bigint"
+          confere "tabela do ECE (empresa do equipamento) ausente" "$(sql lab "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='equipments' AND column_name='company_id'")" "0"
+
+          api api1 GET /health; status 200 "/health"
+          api api1 GET /api/v1/health; status 200 "/api/v1/health"; echo "$API_CORPO" > "$EVID/api-v1-health.json"
+
+          # Sem sessão: 401 mesmo com filtro inválido.
+          api api1 GET '/api/v1/tickets?priority=valor-invalido'; status 401 "sem sessão, priority inválida"
+          api api1 GET '/api/v1/tickets'; status 401 "sem sessão, sem filtro"
+
+          entra api1 admin@healthsafety.com "$ADMIN_SENHA" admin; T_ADMIN=$TOKEN
+          api api1 GET '/api/v1/tickets?priority=valor-invalido' "$T_ADMIN"; status 422 "priority inválida"
+          echo "$API_CORPO" > "$EVID/resposta-priority-invalida.json"
+          echo "$API_CAB" | grep -qi '^access-control-allow-origin: http://localhost:5173' && ok "422 com CORS da origem" || diverge "422 sem CORS da origem"
+          echo "$API_CAB" | grep -qi '^x-request-id:' && ok "422 com X-Request-ID" || diverge "422 sem X-Request-ID"
+          api api1 GET '/api/v1/tickets?priority=high' "$T_ADMIN"; status 200 "priority válida"
+          api api1 GET '/api/v1/tickets' "$T_ADMIN"; status 200 "priority ausente"
+          api api1 GET '/api/v1/tickets?priority=' "$T_ADMIN"; status 200 "priority vazia"
+          api api1 GET '/api/v1/tickets?category=valor-invalido' "$T_ADMIN"; status 422 "tickets: category inválida"
+          api api1 GET '/api/v1/tickets?category=general' "$T_ADMIN"; status 200 "tickets: category válida"
+          api api1 GET '/api/v1/tickets?category=' "$T_ADMIN"; echo "tickets: category vazia -> $API_CODIGO" >> "$EVID/verificacoes.txt"
+          api api1 GET '/api/v1/kb/articles?category=valor-invalido' "$T_ADMIN"; status 422 "kb: category inválida"
+          api api1 GET '/api/v1/kb/articles?category=general' "$T_ADMIN"; status 200 "kb: category válida"
+          api api1 GET '/api/v1/kb/articles' "$T_ADMIN"; status 200 "kb: category ausente"
+          echo "$API_CAB" | grep -qi '^access-control-allow-origin: http://localhost:5173' && ok "200 com CORS da origem" || diverge "200 sem CORS da origem"
+
+          # #2751 etapa A no laboratório: equipe cria conta; nada de consentimento automático.
+          EMAIL_TEC="lab2751.tecnico@exemplo.com"
+          api api1 POST /api/v1/users "$T_ADMIN" '{"name":"Lab"}'; status 422 "POST /users sem campos obrigatórios"
+          antes=$(sql lab 'SELECT count(*) FROM lgpd_consents')
+          corpo=$(jq -nc --arg e "$EMAIL_TEC" --arg p "$TEC_SENHA" '{name:"Técnico Sintético Lab", email:$e, password:$p, role:"technician", lgpd_consent:true}')
+          api api1 POST /api/v1/users "$T_ADMIN" "$corpo"; status 201 "POST /users pela equipe, com lgpd_consent legado true"
+          echo "$API_CORPO" | jq -c '{role, lgpd_consent, lgpd_consent_at}' | tee "$EVID/resposta-criacao.json"
+          uid=$(echo "$API_CORPO" | jq -r '.id')
+          confere "users.lgpd_consent da conta criada" "$(sql lab "SELECT lgpd_consent FROM users WHERE id='$uid'")" "f"
+          confere "users.lgpd_consent_at da conta criada" "$(sql lab "SELECT coalesce(lgpd_consent_at::text,'null') FROM users WHERE id='$uid'")" "null"
+          confere "lgpd_consents da conta criada" "$(sql lab "SELECT count(*) FROM lgpd_consents WHERE user_id='$uid'")" "0"
+          confere "lgpd_consents totais inalterados pela criação" "$(sql lab 'SELECT count(*) FROM lgpd_consents')" "$antes"
+          # O titular manifesta pelo próprio perfil.
+          entra api1 "$EMAIL_TEC" "$TEC_SENHA" titular; T_TEC=$TOKEN
+          api api1 PATCH /api/v1/users/me/lgpd-consent "$T_TEC" '{"lgpd_consent":true}'; status 200 "titular concede pelo PATCH /users/me/lgpd-consent"
+          confere "consentimento do titular registrado" "$(sql lab "SELECT count(*) || ':' || string_agg(origem, ',') FROM lgpd_consents WHERE user_id='$uid'")" "1:alteracao_propria"
+          confere "users.lgpd_consent após o titular" "$(sql lab "SELECT lgpd_consent FROM users WHERE id='$uid'")" "t"
+          # Isolamento: técnico não cria administrador.
+          api api1 POST /api/v1/users "$T_TEC" "$(jq -nc '{name:"Admin Indevido", email:"lab2751.admin@exemplo.com", password:"Lab12345678", role:"admin"}')"
+          [ "$API_CODIGO" = "403" ] && ok "técnico não cria admin (403)" || diverge "técnico criando admin: HTTP $API_CODIGO"
+
+          sql lab "SELECT (SELECT count(*) FROM users) || ' ' || (SELECT count(*) FROM tickets) || ' ' || (SELECT count(*) FROM lgpd_consents)" > "$BASE/contagens-antes-boot2.txt"
+          guarda_log api1 boot-1
+          docker rm -f "$P-api1" > /dev/null
+
+      - name: Segundo boot (mesmo banco) — sem migration
+        run: |
+          . "$BASE/lib.sh"
+          sobe api2; aguarda api2 boot-2
+          guarda_log api2 boot-2
+          confere "migrations aplicadas no 2º boot" "$(grep -c 'Running upgrade' "$EVID/boot-2.log" || true)" "0"
+          confere "alembic_version após o 2º boot" "$(sql lab 'SELECT version_num FROM alembic_version')" "$HEAD_ALEMBIC"
+          confere "sla_total_paused_ms após o 2º boot" "$(sql lab "SELECT data_type FROM information_schema.columns WHERE table_schema='public' AND table_name='tickets' AND column_name='sla_total_paused_ms'")" "bigint"
+          confere "contagens (usuários chamados consentimentos) iguais no 2º boot" \
+            "$(sql lab "SELECT (SELECT count(*) FROM users) || ' ' || (SELECT count(*) FROM tickets) || ' ' || (SELECT count(*) FROM lgpd_consents)")" "$(cat "$BASE/contagens-antes-boot2.txt")"
+          api api2 GET /health; status 200 "/health no 2º boot"
+          api api2 GET '/api/v1/tickets?priority=valor-invalido'; status 401 "sem sessão no 2º boot"
+          if docker exec "$P-api2" curl -sS -m 6 -o /dev/null https://pypi.org/simple/ 2>/dev/null; then diverge "API alcançou a internet"; else ok "API sem saída para a internet"; fi
+          guarda_log api2 boot-2
+
+      - name: Resultado
+        if: always()
+        run: |
+          EVID="$RUNNER_TEMP/lab/evid"
+          [ -f "$EVID/verificacoes.txt" ] || { echo "::error::sem verificações"; exit 1; }
+          echo "ok: $(grep -c '^ok:' "$EVID/verificacoes.txt")  divergentes: $(grep -c '^DIVERGENTE' "$EVID/verificacoes.txt")  falhas: $(grep -c '^FALHA' "$EVID/verificacoes.txt")" | tee "$EVID/resultado.txt"
+          grep -E '^(DIVERGENTE|FALHA)' "$EVID/verificacoes.txt" && exit 1
+          exit 0
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: lab-opsfix-imagem-${{ github.run_id }}
+          path: ${{ runner.temp }}/lab/evid
+          retention-days: 30
+
+      - name: Limpeza
+        if: always()
+        run: |
+          docker ps -aq --filter "name=$P-" | xargs -r docker rm -f -v > /dev/null 2>&1 || true
+          docker network rm "$P-rede" > /dev/null 2>&1 || true
+          docker rmi -f "$P-img" > /dev/null 2>&1 || true
