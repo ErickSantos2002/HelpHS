@@ -90,7 +90,6 @@ describe("createUser", () => {
       email: "joao@test.com",
       password: "Senha@123",
       role: "client",
-      lgpd_consent: true,
     });
 
     expect(mockPost).toHaveBeenCalledWith(
