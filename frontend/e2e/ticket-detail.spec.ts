@@ -1,37 +1,19 @@
 import { test, expect } from "@playwright/test";
-import { login } from "./helpers";
+import { abrirChamado, login } from "./helpers";
 
 test.describe("Ticket Detail — Interações", () => {
   test.beforeEach(async ({ page }) => {
     await login(page, "admin");
   });
 
-  // Helper: creates a ticket and returns to its detail page URL
+  // Cria o chamado pelo formulário de verdade e para no detalhe dele. O passo
+  // a passo mora em `helpers.ts`, junto do de `tickets.spec.ts`.
   async function createAndOpenTicket(page: Parameters<typeof login>[0]) {
-    await page.goto("/tickets/new");
-    await expect(
-      page.getByRole("heading", { name: /abrir chamado/i }),
-    ).toBeVisible({ timeout: 10_000 });
-
-    const title = `Detail E2E ${Date.now()}`;
-    await page.getByPlaceholder("Descreva o problema brevemente").fill(title);
-    await page
-      .getByPlaceholder(/descreva o problema com detalhes/i)
-      .fill("Descrição para teste de detalhe do chamado.");
-    // Como em `tickets.spec.ts`: a prioridade NÃO se escolhe em /tickets/new
-    // desde 22/09/2026 — o chamado nasce sem ela e quem a define é a triagem.
-    // A Categoria continua sendo ficha de rádio (`RadioCards`), e o clique vai
-    // no rótulo visível, dentro do grupo nomeado pelo `fieldset`/`legend`.
-    await page
-      .getByRole("group", { name: "Categoria" })
-      .getByText("Software", { exact: true })
-      .click();
-
-    await page.getByRole("button", { name: /revisar e enviar/i }).click();
-    await page.getByRole("button", { name: /confirmar e enviar/i }).click();
-
-    await expect(page).toHaveURL(/\/tickets\/[^/]+$/, { timeout: 10_000 });
-    return title;
+    return abrirChamado(
+      page,
+      "Detail E2E",
+      "Descrição para teste de detalhe do chamado.",
+    );
   }
 
   test("exibe seções principais do detalhe (protocolo, descrição, chat)", async ({
@@ -40,12 +22,19 @@ test.describe("Ticket Detail — Interações", () => {
     await createAndOpenTicket(page);
 
     await expect(page.getByText(/HS-/).first()).toBeVisible({ timeout: 5_000 });
-    await expect(
-      page.getByRole("heading", { name: "Descrição" }),
-    ).toBeVisible();
+    // O detalhe abre na aba Conversa, que é onde fica o chat.
     await expect(page.getByPlaceholder(/escreva uma mensagem/i)).toBeVisible({
       timeout: 5_000,
     });
+    // A descrição fica na aba Detalhes — o título da seção é "Descrição
+    // completa", e ela não existe no DOM enquanto outra aba está aberta.
+    await page.getByRole("button", { name: "Detalhes", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "Descrição completa" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Descrição para teste de detalhe do chamado."),
+    ).toBeVisible();
   });
 
   test("abre modal de alteração de status e confirma novo status", async ({
@@ -106,14 +95,14 @@ test.describe("Ticket Detail — Interações", () => {
     await expect(chatInput).toHaveValue("Mensagem de teste E2E");
   });
 
-  test("botão editar ticket navega para /tickets/:id/edit", async ({
-    page,
-  }) => {
-    await createAndOpenTicket(page);
+  // "Editar ticket" é LINK desde que navegação deixou de ser `onClick` (regra
+  // do `DECISOES.md`: navegação é link, ação é botão). O nome do caso dizia
+  // "botão" e passou a dizer o que a tela tem.
+  test("link editar ticket navega para /tickets/:id/edit", async ({ page }) => {
+    const { url } = await createAndOpenTicket(page);
 
-    await page.getByRole("button", { name: "Editar ticket" }).click();
-    await expect(page).toHaveURL(/\/tickets\/[^/]+\/edit$/, {
-      timeout: 5_000,
-    });
+    await page.getByRole("link", { name: "Editar ticket" }).click();
+    // A edição é a DESTE chamado, e não de um `/tickets/<qualquer>/edit`.
+    await expect(page).toHaveURL(`${url}/edit`, { timeout: 5_000 });
   });
 });
