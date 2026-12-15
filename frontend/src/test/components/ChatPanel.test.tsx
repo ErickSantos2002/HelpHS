@@ -1030,3 +1030,307 @@ describe("ChatPanel — fechamento 4428 (aceite da Política pendente)", () => {
     expect(aviso).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * ── O lado da bolha é do GRUPO de quem escreveu (TaskHS #2746) ─────────
+ *
+ * O defeito: o lado era "é minha?", e o administrador via a fala do técnico do
+ * lado do cliente. A regra em si está em `test/lib/ladoNaConversa.test.ts`;
+ * aqui o que se prende é que o painel a USA — no histórico e no frame do
+ * socket — e que o colega à direita continua identificado.
+ *
+ * Os casos esperam com `findBy`, e não com `getBy` logo depois de um `act`
+ * vazio: os casos mais antigos deste arquivo dependem do mock do histórico
+ * resolver na mesma microtarefa, e caem se ele atrasar (achado da F1-B-04b).
+ */
+describe("ChatPanel — o lado da bolha pelo grupo (#2746)", () => {
+  preparaOPainel();
+
+  async function ladoDe(texto: string): Promise<string | null | undefined> {
+    const el = await screen.findByText(texto);
+    return el.closest("[data-lado]")?.getAttribute("data-lado");
+  }
+
+  it("administrador: toda a equipe e a Helô à direita, o cliente à esquerda", async () => {
+    await montar({
+      papel: "admin",
+      historico: [
+        mensagem({
+          sender_id: "eu",
+          sender_name: "Eu Mesmo",
+          sender_role: "admin",
+          content: "fala minha",
+        }),
+        mensagem({
+          sender_id: "ana",
+          sender_name: "Ana Souza",
+          sender_role: "admin",
+          content: "fala do admin",
+        }),
+        mensagem({ sender_id: "bruno", sender_role: "technician", content: "fala do técnico" }),
+        mensagem({
+          sender_id: "carla",
+          sender_name: "Carla Dias",
+          sender_role: "client",
+          content: "fala do cliente",
+        }),
+        mensagem({
+          sender_id: null,
+          sender_name: "",
+          sender_role: "",
+          is_ai: true,
+          content: "fala da Helô",
+        }),
+        mensagem({
+          sender_id: null,
+          sender_name: "",
+          sender_role: "",
+          is_system: true,
+          content: "Status alterado.",
+        }),
+      ],
+    });
+
+    expect(await ladoDe("fala minha")).toBe("direita");
+    expect(await ladoDe("fala do admin")).toBe("direita");
+    expect(await ladoDe("fala do técnico")).toBe("direita");
+    expect(await ladoDe("fala da Helô")).toBe("direita");
+    expect(await ladoDe("fala do cliente")).toBe("esquerda");
+    expect(await ladoDe("Status alterado.")).toBe("centro");
+  });
+
+  it("técnico: admin, outro técnico e a Helô à direita, o cliente à esquerda", async () => {
+    await montar({
+      papel: "technician",
+      historico: [
+        mensagem({ sender_id: "ana", sender_role: "admin", content: "fala do admin" }),
+        mensagem({
+          sender_id: "bruno",
+          sender_role: "technician",
+          content: "fala do outro técnico",
+        }),
+        mensagem({ sender_id: "carla", sender_role: "client", content: "fala do cliente" }),
+        mensagem({ sender_id: null, sender_role: "", is_ai: true, content: "fala da Helô" }),
+      ],
+    });
+
+    expect(await ladoDe("fala do admin")).toBe("direita");
+    expect(await ladoDe("fala do outro técnico")).toBe("direita");
+    expect(await ladoDe("fala da Helô")).toBe("direita");
+    expect(await ladoDe("fala do cliente")).toBe("esquerda");
+  });
+
+  it("cliente: a equipe e a Helô à esquerda, a própria fala à direita", async () => {
+    await montar({
+      papel: "client",
+      historico: [
+        mensagem({
+          sender_id: "eu",
+          sender_name: "Eu Mesmo",
+          sender_role: "client",
+          content: "fala minha",
+        }),
+        mensagem({ sender_id: "ana", sender_role: "admin", content: "fala do admin" }),
+        mensagem({ sender_id: "bruno", sender_role: "technician", content: "fala do técnico" }),
+        mensagem({ sender_id: null, sender_role: "", is_ai: true, content: "fala da Helô" }),
+        mensagem({
+          sender_id: null,
+          sender_role: "",
+          is_system: true,
+          content: "Status alterado.",
+        }),
+      ],
+    });
+
+    expect(await ladoDe("fala minha")).toBe("direita");
+    expect(await ladoDe("fala do admin")).toBe("esquerda");
+    expect(await ladoDe("fala do técnico")).toBe("esquerda");
+    expect(await ladoDe("fala da Helô")).toBe("esquerda");
+    expect(await ladoDe("Status alterado.")).toBe("centro");
+    // À esquerda, nada espelha: a equipe fica como sempre ficou para o cliente.
+    for (const texto of ["fala do admin", "fala da Helô"]) {
+      expect(screen.getByText(texto).closest("[data-lado]")).not.toHaveClass("flex-row-reverse");
+    }
+  });
+
+  it("cliente: a fala de outro cliente da conversa também fica à direita", async () => {
+    // Hoje só o autor do chamado o lê; a regra é por grupo e já cobre o dia em
+    // que outro cliente autorizado participar.
+    await montar({
+      papel: "client",
+      historico: [
+        mensagem({
+          sender_id: "outro-cliente",
+          sender_name: "Cliente Dois",
+          sender_role: "client",
+          content: "fala do outro cliente",
+        }),
+      ],
+    });
+
+    expect(await ladoDe("fala do outro cliente")).toBe("direita");
+    expect(screen.getByText("Cliente Dois")).toBeInTheDocument();
+  });
+
+  it("papel vazio ou desconhecido não vira equipe: esquerda", async () => {
+    await montar({
+      papel: "admin",
+      historico: [
+        mensagem({ sender_id: "x", sender_role: "", content: "sem papel" }),
+        mensagem({ sender_id: "y", sender_role: "supervisor", content: "papel novo" }),
+      ],
+    });
+
+    expect(await ladoDe("sem papel")).toBe("esquerda");
+    expect(await ladoDe("papel novo")).toBe("esquerda");
+  });
+
+  it("o colega à direita mantém nome, papel e foto — só espelhados", async () => {
+    await montar({
+      papel: "admin",
+      historico: [
+        mensagem({
+          sender_id: "bruno",
+          sender_name: "Bruno Lima",
+          sender_role: "technician",
+          sender_avatar_url: "https://cdn.x/b.png",
+          content: "fala do técnico",
+        }),
+      ],
+    });
+
+    expect(await ladoDe("fala do técnico")).toBe("direita");
+    // O `data-lado` diz o lado; a classe é o que de fato o desenha. Sem esta
+    // linha, perder o espelhamento passaria com o atributo certo.
+    expect(screen.getByText("fala do técnico").closest("[data-lado]")).toHaveClass(
+      "flex-row-reverse"
+    );
+    expect(screen.getByText("Bruno Lima")).toBeInTheDocument();
+    expect(screen.getByText("Técnico")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Bruno Lima" })).toHaveAttribute(
+      "src",
+      "https://cdn.x/b.png"
+    );
+  });
+
+  it("colega sem foto autorizada, ou anonimizado, fica à direita nas iniciais", async () => {
+    // A foto só vem quando o backend deixa; anonimizada, a conta perde nome e
+    // foto mas mantém o papel — e portanto o lado.
+    await montar({
+      papel: "technician",
+      historico: [
+        mensagem({
+          sender_id: "z",
+          sender_name: "Usuário Anonimizado 1a2b3c4d",
+          sender_role: "technician",
+          sender_avatar_url: null,
+          content: "fala antiga",
+        }),
+      ],
+    });
+
+    expect(await ladoDe("fala antiga")).toBe("direita");
+    expect(
+      screen.queryByRole("img", { name: "Usuário Anonimizado 1a2b3c4d" })
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Usuário Anonimizado 1a2b3c4d")).toBeInTheDocument();
+  });
+
+  it("a minha fala continua sem autor escrito; a do colega, com", async () => {
+    // Lado não é autoria: o colega divide o lado comigo, não a bolha.
+    await montar({
+      papel: "admin",
+      historico: [
+        mensagem({
+          sender_id: "eu",
+          sender_name: "Eu Mesmo",
+          sender_role: "admin",
+          content: "fala minha",
+        }),
+        mensagem({
+          sender_id: "ana",
+          sender_name: "Ana Souza",
+          sender_role: "admin",
+          content: "fala da Ana",
+        }),
+      ],
+    });
+
+    expect(await ladoDe("fala minha")).toBe("direita");
+    expect(await ladoDe("fala da Ana")).toBe("direita");
+    expect(screen.queryByText("Eu Mesmo")).not.toBeInTheDocument();
+    expect(screen.getByText("Ana Souza")).toBeInTheDocument();
+  });
+
+  it("a Helô à direita mantém o selo e o nome escrito", async () => {
+    await montar({
+      papel: "admin",
+      historico: [
+        mensagem({ sender_id: null, sender_role: "", is_ai: true, content: "fala da Helô" }),
+      ],
+    });
+
+    expect(await ladoDe("fala da Helô")).toBe("direita");
+    expect(screen.getByText("fala da Helô").closest("[data-lado]")).toHaveClass("flex-row-reverse");
+    expect(screen.getByText("Assistente IA")).toBeInTheDocument();
+    expect(screen.getByText("AI")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["admin", "direita"],
+    ["client", "esquerda"],
+  ])("Helô com o id do leitor (%s) continua sendo a Helô, à %s", async (papel, lado) => {
+    // Estado que o contrato não produz (a Helô grava `sender_id` nulo). Se
+    // vier, a identidade da IA vence a autoria: nada de virar a "minha" bolha.
+    await montar({
+      papel,
+      historico: [mensagem({ sender_id: "eu", sender_role: "", is_ai: true, content: "fala" })],
+    });
+
+    expect(await ladoDe("fala")).toBe(lado);
+    expect(screen.getByText("Assistente IA")).toBeInTheDocument();
+  });
+
+  it("a mensagem que chega pelo WebSocket já entra do lado do grupo", async () => {
+    const ws = await montar({ papel: "admin" });
+
+    await act(async () => {
+      for (const data of [
+        mensagem({ sender_id: "bruno", sender_role: "technician", content: "técnico ao vivo" }),
+        mensagem({ sender_id: "carla", sender_role: "client", content: "cliente ao vivo" }),
+        mensagem({ sender_id: null, sender_role: "", is_ai: true, content: "Helô ao vivo" }),
+      ]) {
+        ws.onmessage?.({ data: JSON.stringify({ type: "message", data }) });
+      }
+    });
+
+    expect(await ladoDe("técnico ao vivo")).toBe("direita");
+    expect(await ladoDe("cliente ao vivo")).toBe("esquerda");
+    expect(await ladoDe("Helô ao vivo")).toBe("direita");
+  });
+
+  it.each(["admin", "client"])("o anexo adicionado segue no centro para %s", async (papel) => {
+    vi.mocked(getChatMessages).mockResolvedValue({
+      items: [],
+    } as unknown as Awaited<ReturnType<typeof getChatMessages>>);
+    render(
+      <ChatPanel
+        ticketId="t-1"
+        currentUserId="eu"
+        currentUserRole={papel}
+        eventosDeAnexo={[
+          {
+            id: "h1",
+            created_at: "2026-09-08T12:05:00.000Z",
+            autor: "Bruno Lima",
+            papel: "technician",
+            anexo: null,
+          },
+        ]}
+      />
+    );
+
+    const ev = await screen.findByText(/Anexo adicionado por Bruno Lima/);
+    expect(ev.closest("[data-lado]")?.getAttribute("data-lado")).toBe("centro");
+  });
+});

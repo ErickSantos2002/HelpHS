@@ -10,6 +10,7 @@ import { getApiError } from "../../lib/apiError";
 import { cn } from "../../lib/utils";
 import { Avatar, Button, Icon, Input, Modal, Spinner } from "../ui";
 import { rotuloDePapel, varianteDePapel } from "../../lib/papel";
+import { ehDoLeitor, ladoDaMensagem, type LadoNaConversa } from "../../lib/ladoNaConversa";
 import { TOM_STATUS, type VarianteStatus } from "../../lib/status";
 import { dataHoraDoAnexo, type EventoDeAnexo } from "../../lib/anexoNaConversa";
 import type { Attachment } from "../../services/attachmentService";
@@ -120,11 +121,34 @@ function AnexoDaBiblioteca({ msg }: { msg: ChatMessage }) {
  *
  * ⚠️ A bolha de quem está escrevendo (`isOwn`) **não tem autor escrito**, e
  * nunca teve: ela se distingue por ficar à direita e pintar a tinta primária —
- * cor e posição, exatamente o que a 1.4.1 não aceita sozinho. O conserto ("Você"
- * no texto, ou em `sr-only`) muda o que a árvore de acessibilidade fala, e essa
- * decisão não é desta migração. Relatado, não consertado aqui.
+ * cor e posição, exatamente o que a 1.4.1 não aceita sozinho. Desde o #2746 a
+ * fala de um colega da equipe também fica à direita com a mesma tinta, e o que
+ * separa as duas é a minha não ter nome nem foto. A lacuna é a mesma. O
+ * conserto ("Você" no texto, ou em `sr-only`) muda o que a árvore de
+ * acessibilidade fala, e essa decisão não é desta migração. Relatado, não
+ * consertado aqui.
+ *
+ * ── Lado não é autoria (TaskHS #2746) ─────────────────────────────────
+ *
+ * O `lado` vem de `ladoDaMensagem`: pelo GRUPO de quem escreveu, e não pela
+ * pessoa. Por isso a fala de um colega da equipe também fica à direita na
+ * visão interna — mas continua sendo de OUTRA pessoa: mantém nome, papel e
+ * foto, só espelhados. `isOwn` segue decidindo só o que é da autoria: a bolha
+ * sem autor escrito. A Helô espelha do mesmo jeito e mantém a marca dela.
+ *
+ * `data-lado` não é estilo: é o lado dito em voz alta para o teste, que não
+ * deveria adivinhá-lo pelas classes.
  */
-function ChatBubble({ msg, isOwn }: { msg: ChatMessage; isOwn: boolean }) {
+function ChatBubble({
+  msg,
+  isOwn,
+  lado,
+}: {
+  msg: ChatMessage;
+  isOwn: boolean;
+  lado: LadoNaConversa;
+}) {
+  const aDireita = lado === "direita";
   const time = new Date(msg.created_at).toLocaleTimeString("pt-BR", {
     hour: "2-digit",
     minute: "2-digit",
@@ -132,7 +156,7 @@ function ChatBubble({ msg, isOwn }: { msg: ChatMessage; isOwn: boolean }) {
 
   if (msg.is_system) {
     return (
-      <div className="flex justify-center my-2">
+      <div className="flex justify-center my-2" data-lado="centro">
         {/* `conteudo-muted` e não `conteudo-faint`: faint sobre a superfície
             elevada é o par de 2,34:1, e este aviso é texto que se lê. */}
         <span className="text-xs text-conteudo-muted bg-surface-elevated px-3 py-1 rounded-full italic">
@@ -144,7 +168,7 @@ function ChatBubble({ msg, isOwn }: { msg: ChatMessage; isOwn: boolean }) {
 
   if (msg.is_ai) {
     return (
-      <div className="flex gap-2 mb-3">
+      <div className={cn("flex gap-2 mb-3", aDireita && "flex-row-reverse")} data-lado={lado}>
         {/* Não é `Avatar`: o primitivo deriva a cor do NOME de quem fala, e a
             IA não é uma pessoa entre outras — a marca dela é fixa, e "AI" não
             são iniciais de nome nenhum. */}
@@ -152,11 +176,20 @@ function ChatBubble({ msg, isOwn }: { msg: ChatMessage; isOwn: boolean }) {
           AI
         </div>
         <div className="max-w-[75%]">
-          <p className="text-xs text-on-tint-info mb-0.5">Assistente IA</p>
-          <div className="rounded-xl rounded-tl-none bg-tint-info border border-info/30 px-3 py-2 text-sm text-conteudo leading-relaxed break-words whitespace-pre-wrap">
+          <p className={cn("text-xs text-on-tint-info mb-0.5", aDireita && "text-right")}>
+            Assistente IA
+          </p>
+          <div
+            className={cn(
+              "rounded-xl bg-tint-info border border-info/30 px-3 py-2 text-sm text-conteudo leading-relaxed break-words whitespace-pre-wrap",
+              aDireita ? "rounded-tr-none" : "rounded-tl-none"
+            )}
+          >
             {msg.content}
           </div>
-          <p className="text-xs text-conteudo-muted mt-0.5">{time}</p>
+          <p className={cn("text-xs text-conteudo-muted mt-0.5", aDireita && "text-right")}>
+            {time}
+          </p>
         </div>
       </div>
     );
@@ -164,7 +197,7 @@ function ChatBubble({ msg, isOwn }: { msg: ChatMessage; isOwn: boolean }) {
 
   if (isOwn) {
     return (
-      <div className="flex flex-col items-end mb-3">
+      <div className="flex flex-col items-end mb-3" data-lado={lado}>
         <div className="max-w-[75%]">
           {/* `bg-tint-primary` e não `bg-primary/20`: a tinta já carrega os 15%
               no próprio token, e é o mesmo fundo que o `Badge` primário pinta.
@@ -183,7 +216,7 @@ function ChatBubble({ msg, isOwn }: { msg: ChatMessage; isOwn: boolean }) {
   }
 
   return (
-    <div className="flex gap-2 mb-3">
+    <div className={cn("flex gap-2 mb-3", aDireita && "flex-row-reverse")} data-lado={lado}>
       {/* A foto é a ATUAL da pessoa, e só vem quando o backend deixou: sem ela,
           ou se o link falhar, o próprio Avatar cai nas iniciais. */}
       <Avatar
@@ -192,7 +225,7 @@ function ChatBubble({ msg, isOwn }: { msg: ChatMessage; isOwn: boolean }) {
         size="sm"
       />
       <div className="max-w-[75%]">
-        <p className="text-xs mb-0.5">
+        <p className={cn("text-xs mb-0.5", aDireita && "text-right")}>
           <span className="text-conteudo font-medium">{msg.sender_name}</span>
           {msg.sender_role && (
             <span
@@ -205,11 +238,20 @@ function ChatBubble({ msg, isOwn }: { msg: ChatMessage; isOwn: boolean }) {
             </span>
           )}
         </p>
-        <div className="rounded-xl rounded-tl-none bg-surface-elevated border border-borda px-3 py-2 text-sm text-conteudo leading-relaxed break-words whitespace-pre-wrap">
+        {/* À direita, a fala do colega pinta a mesma tinta da minha: o lado e a
+            cor dizem "nossa equipe", e o nome acima diz QUEM da equipe. */}
+        <div
+          className={cn(
+            "rounded-xl px-3 py-2 text-sm text-conteudo leading-relaxed break-words whitespace-pre-wrap",
+            aDireita
+              ? "rounded-tr-none bg-tint-primary border border-primary/30"
+              : "rounded-tl-none bg-surface-elevated border border-borda"
+          )}
+        >
           {msg.content}
           <AnexoDaBiblioteca msg={msg} />
         </div>
-        <p className="text-xs text-conteudo-muted mt-0.5">{time}</p>
+        <p className={cn("text-xs text-conteudo-muted mt-0.5", aDireita && "text-right")}>{time}</p>
       </div>
     </div>
   );
@@ -240,7 +282,7 @@ function EventoAnexo({
     ? ` por ${evento.autor}${evento.papel ? ` (${rotuloDePapel(evento.papel)})` : ""}`
     : "";
   return (
-    <div className="flex justify-center my-2">
+    <div className="flex justify-center my-2" data-lado="centro">
       <p className="flex max-w-[90%] flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-full bg-surface-elevated px-3 py-1 text-center text-xs text-conteudo-muted">
         <Icon name="paperclip" size={12} strokeWidth={2} className="shrink-0" />
         <span>Anexo adicionado{quem}:</span>
@@ -351,6 +393,7 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const isStaff =
     currentUserRole === "admin" || currentUserRole === "technician";
+  const leitor = { id: currentUserId, papel: currentUserRole };
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [wsStatus, setWsStatus] = useState<WsStatus>("connecting");
@@ -761,7 +804,8 @@ export function ChatPanel({
             <ChatBubble
               key={item.msg.id}
               msg={item.msg}
-              isOwn={item.msg.sender_id === currentUserId}
+              isOwn={ehDoLeitor(item.msg, leitor)}
+              lado={ladoDaMensagem(item.msg, leitor)}
             />
           ) : (
             <EventoAnexo

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { TextoDoAceite } from "../../components/lgpd/TextoDoAceite";
 import { Alert, Button, Checkbox, Input } from "../../components/ui";
 import { getApiError } from "../../lib/apiError";
 import {
@@ -327,33 +328,7 @@ export default function RegisterPage() {
               checked={lgpd}
               onChange={setLgpd}
               className="gap-3"
-              label={
-                <span className="text-xs leading-relaxed text-conteudo-muted">
-                  Li e aceito os{" "}
-                  <Link
-                    to="/termos"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-conteudo-link hover:underline"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    termos de uso
-                  </Link>{" "}
-                  e a{" "}
-                  <Link
-                    to="/privacidade"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-conteudo-link hover:underline"
-                    /* Sem isto, clicar no link marcaria a caixa: ele vive dentro
-                       do <label>, e o clique borbulharia até o input. */
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    política de privacidade
-                  </Link>
-                  , incluindo o tratamento dos meus dados conforme a LGPD.
-                </span>
-              }
+              label={<TextoDoAceite />}
             />
 
             <Button
