@@ -126,7 +126,9 @@ fixa_bases() {
     "-|docker.io|pgvector/pgvector|0.8.6-pg17|$IMAGEM_BANCO" \
     "-|mcr.microsoft.com|playwright|v1.59.1-noble|$IMAGEM_PW"; do
     IFS='|' read -r tag reg repo rotulo fixada <<< "$par"
-    docker pull -q "$fixada" > /dev/null
+    # Pull limitado e repetido uma vez: um pull travado no registro não pode consumir o passo inteiro.
+    timeout 180 docker pull -q "$fixada" > /dev/null || timeout 180 docker pull -q "$fixada" > /dev/null \
+      || falha "pull de $fixada não concluiu em 2 tentativas de 180 s"
     if [ "$tag" != "-" ]; then
       docker tag "$(docker image inspect -f '{{.Id}}' "$fixada")" "$tag"
       confere "tag local $tag = imagem fixada" "$(docker image inspect -f '{{.Id}}' "$tag")" "$(docker image inspect -f '{{.Id}}' "$fixada")"
@@ -155,8 +157,9 @@ constroi_front() {
   manifesto_valido "$EVID/dist-$1.sha256" || falha "$1: dist vazio"
   docker run --rm -i --network none --entrypoint sh "$P-img-$1" -c 'cd /usr/share/nginx/html && sha256sum -c -s -' < "$EVID/dist-$1.sha256" \
     || falha "$1: o que o nginx serve difere do dist do builder"
-  # O bundle aponta para a API do laboratório e só para ela.
-  docker run --rm --network none --entrypoint sh "$P-img-$1" -c 'cat /usr/share/nginx/html/assets/*.js' | grep -qF "$2" \
+  # O bundle aponta para a API do laboratório e só para ela. Sem -q: o grep lê tudo, o cat não leva
+  # broken pipe e o pipefail só reprova quando a URL falta ou o docker run falha.
+  docker run --rm --network none --entrypoint sh "$P-img-$1" -c 'cat /usr/share/nginx/html/assets/*.js' | grep -F -- "$2" > /dev/null \
     || falha "$1: bundle sem a API do laboratório ($2)"
   echo "$1 id=$(docker image inspect -f '{{.Id}}' "$P-img-$1") api=$2" >> "$EVID/imagens.txt"
   ok "front $1: Dockerfile real, nginx real, bases fixadas, dist conferido"
