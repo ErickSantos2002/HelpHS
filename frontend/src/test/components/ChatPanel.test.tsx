@@ -45,6 +45,7 @@ import type { EventoDeAnexo } from "../../lib/anexoNaConversa";
 import { fusoDoNavegador } from "../../lib/agenda";
 import { dataHoraDaMensagem } from "../../lib/dataHoraDaConversa";
 import { listQuickReplies } from "../../services/quickReplyService";
+import { AA, contraste } from "../helpers/contraste";
 
 /**
  * O aviso do ESLint em ChatPanel pede `onStatusChange` nas deps do useCallback
@@ -1635,5 +1636,109 @@ describe("ChatPanel — data e hora completas e separadores de dia (#2747)", () 
     for (const sep of container.querySelectorAll("[data-separador-dia]")) {
       expect(sep.closest("[data-lado]")).toBeNull();
     }
+  });
+
+  // ── Temas claro e escuro (TaskHS #2747, item 417) ─────────────────────
+  //
+  // O tema só troca as variáveis de cor (`.dark` no <html>, `colors.css`);
+  // tamanho e posição saem das MESMAS classes nos dois. Sem navegador, o que se
+  // prova é: (1) toda data/hora e todo separador pintam com token semântico —
+  // nunca com paleta crua nem com variante `dark:`, que fariam o tema mudar
+  // outra coisa além da cor —, e (2) o par texto/fundo de cada um aprova em AA
+  // nos dois temas. A geometria em tela estreita, que por (1) não depende do
+  // tema, foi medida na homologação mobile (R23: 360 a 1366 px).
+  describe("temas claro e escuro (#2747, item 417)", () => {
+    // Classe → token do `colors.css`, como o `tailwind.config` mapeia. Classe
+    // de cor fora destas tabelas reprova: é token novo a medir, ou paleta crua.
+    const TEXTO: Record<string, string> = {
+      "text-conteudo-muted": "--text-muted",
+      "text-conteudo": "--text-body",
+    };
+    const FUNDO: Record<string, string> = {
+      "bg-surface": "--surface",
+      "bg-surface-elevated": "--surface-elevated",
+    };
+    // `text-` de tamanho e alinhamento não é cor.
+    const NAO_E_COR = /^text-(xs|sm|base|lg|\d?xl|\[\d+px\]|left|right|center|justify)$/;
+
+    function corMaisProxima(el: Element, eCor: (c: string) => boolean): string | null {
+      for (let e: Element | null = el; e; e = e.parentElement) {
+        const c = [...e.classList].find(eCor);
+        if (c) return c;
+      }
+      return null;
+    }
+
+    async function montarTudo() {
+      return montarNoFuso({
+        historico: [
+          mensagem({ id: "m1", sender_id: "eu", content: "minha", created_at: "2026-11-30T14:00:00Z" }),
+          mensagem({ id: "m2", content: "do colega", created_at: "2026-11-30T14:05:00Z" }),
+          mensagem({
+            id: "m3",
+            sender_id: "carla",
+            sender_role: "client",
+            content: "da cliente",
+            created_at: "2026-12-01T14:00:00Z",
+          }),
+          mensagem({
+            id: "m4",
+            sender_id: null,
+            sender_role: "",
+            is_ai: true,
+            content: "da Helô",
+            created_at: "2026-12-01T14:05:00Z",
+          }),
+          mensagem({
+            id: "m5",
+            sender_id: null,
+            sender_role: "",
+            is_system: true,
+            content: "Chamado atribuído",
+            created_at: "2026-12-01T14:10:00Z",
+          }),
+        ],
+        eventos: [eventoEm("2026-12-01T14:15:00Z")],
+      });
+    }
+
+    it("toda data/hora e todo separador pintam só com token semântico, sem variante dark:", async () => {
+      const { container } = await montarTudo();
+      await screen.findByText("Chamado atribuído");
+      const tempos = [...container.querySelectorAll("time")];
+      // 5 mensagens, 1 evento de anexo e 2 separadores de dia.
+      expect(tempos).toHaveLength(8);
+      for (const t of tempos) {
+        const texto = corMaisProxima(t, (c) => c.startsWith("text-") && !NAO_E_COR.test(c));
+        const fundo = corMaisProxima(t, (c) => c.startsWith("bg-"));
+        expect(Object.keys(TEXTO), `cor do texto de "${t.textContent}"`).toContain(texto);
+        expect(Object.keys(FUNDO), `fundo de "${t.textContent}"`).toContain(fundo);
+        for (let e: Element | null = t; e && e !== container; e = e.parentElement) {
+          expect([...e.classList].filter((c) => c.startsWith("dark:")), `"${t.textContent}"`).toEqual([]);
+        }
+      }
+    });
+
+    it("o par texto/fundo de cada data/hora e separador aprova em AA nos dois temas", async () => {
+      const { container } = await montarTudo();
+      await screen.findByText("Chamado atribuído");
+      const pares = new Set<string>();
+      for (const t of container.querySelectorAll("time")) {
+        const texto = corMaisProxima(t, (c) => c.startsWith("text-") && !NAO_E_COR.test(c))!;
+        const fundo = corMaisProxima(t, (c) => c.startsWith("bg-"))!;
+        pares.add(`${FUNDO[fundo]}|${TEXTO[texto]}`);
+      }
+      // A pílula do sistema e a do anexo assentam no elevado; o resto, no painel.
+      expect([...pares].sort()).toEqual(["--surface-elevated|--text-muted", "--surface|--text-muted"]);
+      for (const par of pares) {
+        const [fundo, texto] = par.split("|");
+        const claro = contraste(fundo, texto, "claro");
+        const escuro = contraste(fundo, texto, "escuro");
+        expect(claro, `${par}, tema claro`).toBeGreaterThanOrEqual(AA);
+        expect(escuro, `${par}, tema escuro`).toBeGreaterThanOrEqual(AA);
+        // Os dois temas foram lidos de fato: valores diferentes do mesmo par.
+        expect(claro).not.toBe(escuro);
+      }
+    });
   });
 });
