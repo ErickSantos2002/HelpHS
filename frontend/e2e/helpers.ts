@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page, type Response } from "@playwright/test";
 
 // O admin vem de `app.seeds` (os mesmos seeds do boot). O cliente vem de
 // `app.seeds_e2e`, que só o workflow de e2e roda — e que se recusa a rodar em
@@ -93,4 +93,72 @@ export async function logout(page: Page) {
   await page.getByRole("button", { name: /Menu do usuário/i }).click();
   await page.getByRole("button", { name: "Sair" }).click();
   await page.waitForURL("**/login");
+}
+
+/**
+ * A resposta do `POST` que cria o registro. Asseverar o `201` dela é o que
+ * prova que o backend gravou — o modal fechar ou a tela navegar sozinhos
+ * também aconteceriam com um erro tratado em silêncio. Chamar ANTES do clique
+ * que dispara o envio, e esperar a promessa depois.
+ */
+export function respostaDaCriacao(
+  page: Page,
+  caminho: string,
+): Promise<Response> {
+  return page.waitForResponse(
+    (resposta) =>
+      resposta.request().method() === "POST" &&
+      new URL(resposta.url()).pathname.endsWith(caminho),
+  );
+}
+
+/** Escapa um texto para entrar literal numa `RegExp`. */
+export function literal(texto: string): RegExp {
+  return new RegExp(texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+}
+
+/**
+ * `/tickets/<uuid>`. O padrão antigo (`/tickets/[^/]+$`) casava com o próprio
+ * `/tickets/new`, e a espera pela navegação passava antes do envio.
+ */
+export const URL_DO_CHAMADO = /\/tickets\/[0-9a-f-]{36}$/;
+
+/**
+ * Abre um chamado pelo formulário de verdade e para no detalhe dele.
+ *
+ * Os campos são achados pelo rótulo ("Título *", "Descrição *"), e não pelo
+ * texto de exemplo: o exemplo do Título mudou duas vezes desde que os specs
+ * foram escritos, e foi isso que derrubou seis testes de uma vez. A
+ * prioridade NÃO se escolhe aqui desde 22/09/2026 — quem classifica é a
+ * triagem. A Categoria é ficha de rádio (`RadioCards`): o rádio de verdade
+ * fica `sr-only`, e o clique vai no rótulo visível dentro do grupo.
+ */
+export async function abrirChamado(
+  page: Page,
+  prefixo: string,
+  descricao: string,
+): Promise<{ titulo: string; url: string }> {
+  await page.goto("/tickets/new");
+  await expect(
+    page.getByRole("heading", { name: /abrir chamado/i }),
+  ).toBeVisible({ timeout: 10_000 });
+
+  const titulo = `${prefixo} ${Date.now()}`;
+  await page.getByRole("textbox", { name: "Título *", exact: true }).fill(titulo);
+  await page
+    .getByRole("textbox", { name: "Descrição *", exact: true })
+    .fill(descricao);
+  await page
+    .getByRole("group", { name: "Categoria" })
+    .getByText("Software", { exact: true })
+    .click();
+
+  // O envio passa pela revisão antes de confirmar.
+  await page.getByRole("button", { name: /revisar e enviar/i }).click();
+  const criacao = respostaDaCriacao(page, "/tickets");
+  await page.getByRole("button", { name: /confirmar e enviar/i }).click();
+  expect((await criacao).status()).toBe(201);
+
+  await expect(page).toHaveURL(URL_DO_CHAMADO, { timeout: 10_000 });
+  return { titulo, url: page.url() };
 }
