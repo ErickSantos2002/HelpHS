@@ -186,9 +186,34 @@ prepara_playwright() {
     "$(docker run --rm --network none -v "$BASE/pw:/pw:ro" -w /pw "$IMAGEM_PW" sh -c \
       'node -p "require(\"@playwright/test/package.json\").version + \" \" + require(\"playwright-core/package.json\").version"')" \
     "$VERSAO_PW $VERSAO_PW"
-  docker run --rm --network none -v "$BASE/pw:/pw:ro" -w /pw "$IMAGEM_PW" \
-    ./node_modules/.bin/playwright test --config=chat/playwright.config.ts --list > "$EVID/playwright-lista.txt" 2>&1 \
+  # O spec lê o ambiente e o dados.json ao carregar, e nesta etapa ainda não há
+  # semente nem senha: a listagem recebe as variáveis da topologia de verdade
+  # (as checagens de T1/T2 do spec rodam sobre elas) e, no lugar do resto,
+  # valores sintéticos e um dados.json com a forma que o semear.py produz.
+  # Nada disso chega aos cenários: roda_cenarios passa o ambiente real.
+  mkdir -p "$BASE/pw-lista"
+  cat > "$BASE/pw-lista/dados.json" << 'JSON'
+{"rodada": "lista",
+ "usuarios": {"cli_a": {"id": "00000000-0000-4000-8000-000000000001", "email": "cli.a.lista@example.com", "papel": "client"},
+              "cli_b": {"id": "00000000-0000-4000-8000-000000000002", "email": "cli.b.lista@example.com", "papel": "client"},
+              "tec_a": {"id": "00000000-0000-4000-8000-000000000003", "email": "tec.a.lista@example.com", "papel": "technician"},
+              "tec_b": {"id": "00000000-0000-4000-8000-000000000004", "email": "tec.b.lista@example.com", "papel": "technician"},
+              "admin": {"id": "00000000-0000-4000-8000-000000000005", "papel": "admin"}},
+ "chamados": {"cli_a": "00000000-0000-4000-8000-00000000000a", "cli_b": "00000000-0000-4000-8000-00000000000b"},
+ "historico": [{"autor": "cli_a", "texto": "lista"}, {"autor": "tec_a", "texto": "lista"},
+               {"autor": "admin", "texto": "lista"}, {"autor": "tec_b", "texto": "lista"}]}
+JSON
+  jq -e '.chamados.cli_a and .chamados.cli_b and (.historico | length == 4)' "$BASE/pw-lista/dados.json" > /dev/null \
+    || falha "dados sintéticos da listagem fora do contrato da semente"
+  docker run --rm --network none -v "$BASE/pw:/pw:ro" -v "$BASE/pw-lista/dados.json:/dados/dados.json:ro" -w /pw \
+    -e TOPOLOGIA -e "OBJETO=$IN_OBJETO" -e FRONT_CLIENTE -e FRONT_EQUIPE -e API_CLIENTE -e API_EQUIPE \
+    -e SAIDA=/tmp -e SINAIS=/tmp -e DADOS=/dados/dados.json \
+    -e ADMIN_EMAIL=admin.lista@example.com -e ADMIN_SENHA=lista -e SENHA_CLI_A=lista -e SENHA_CLI_B=lista \
+    -e SENHA_TEC_A=lista -e SENHA_TEC_B=lista \
+    "$IMAGEM_PW" ./node_modules/.bin/playwright test --config=chat/playwright.config.ts --list > "$EVID/playwright-lista.txt" 2>&1 \
     || { cat "$EVID/playwright-lista.txt"; falha "o Playwright não listou os cenários"; }
+  # Os 12 cenários R1–R12 (R1b e R5/R6 contam como um cada) num arquivo só.
+  confere "cenários listados pelo Playwright" "$(grep -E '^Total: ' "$EVID/playwright-lista.txt")" "Total: 12 tests in 1 file"
 }
 
 # ── Rede isolada e serviços ──────────────────────────────────────────────
