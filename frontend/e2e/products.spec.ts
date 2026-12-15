@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { login } from "./helpers";
+import { login, respostaDaCriacao } from "./helpers";
 
 test.describe("Produtos e Equipamentos", () => {
   test.beforeEach(async ({ page }) => {
@@ -22,12 +22,14 @@ test.describe("Produtos e Equipamentos", () => {
     });
   });
 
+  // O botão da página se chama "Novo produto" (era "+ Produto"). O título do
+  // modal tem o mesmo texto, mas é `heading`, e não `button`.
   test("abre modal de criação de produto", async ({ page }) => {
     await expect(page.getByPlaceholder("Buscar produto…")).toBeVisible({
       timeout: 8_000,
     });
 
-    await page.getByRole("button", { name: "+ Produto" }).click();
+    await page.getByRole("button", { name: "Novo produto" }).click();
 
     await expect(
       page.getByRole("heading", { name: "Novo produto" }),
@@ -40,7 +42,7 @@ test.describe("Produtos e Equipamentos", () => {
       timeout: 8_000,
     });
 
-    await page.getByRole("button", { name: "+ Produto" }).click();
+    await page.getByRole("button", { name: "Novo produto" }).click();
     await expect(
       page.getByRole("heading", { name: "Novo produto" }),
     ).toBeVisible({ timeout: 5_000 });
@@ -49,7 +51,11 @@ test.describe("Produtos e Equipamentos", () => {
     await page.getByLabel("Nome *").fill(productName);
     await page.getByLabel("Versão").fill("1.0.0");
 
-    await page.getByRole("button", { name: "Criar" }).click();
+    // O botão do modal é "Criar produto"; o nome inteiro evita casar com
+    // qualquer outro "Criar" da página.
+    const criacao = respostaDaCriacao(page, "/products");
+    await page.getByRole("button", { name: "Criar produto" }).click();
+    expect((await criacao).status()).toBe(201);
 
     // Modal closes after creation
     await expect(
@@ -65,7 +71,7 @@ test.describe("Produtos e Equipamentos", () => {
       timeout: 8_000,
     });
 
-    await page.getByRole("button", { name: "+ Produto" }).click();
+    await page.getByRole("button", { name: "Novo produto" }).click();
     await expect(
       page.getByRole("heading", { name: "Novo produto" }),
     ).toBeVisible({ timeout: 5_000 });

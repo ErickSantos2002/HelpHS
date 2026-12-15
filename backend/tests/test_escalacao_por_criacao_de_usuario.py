@@ -59,6 +59,8 @@ class _Sessao:
     def __init__(self) -> None:
         self.consultas = 0
         self.add = MagicMock()
+        # O `create_user` grava o usuário antes do aceite (#2751).
+        self.flush = AsyncMock()
         self.commit = AsyncMock()
         self.refresh = AsyncMock()
 

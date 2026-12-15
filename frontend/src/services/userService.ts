@@ -81,7 +81,6 @@ export interface UserCreatePayload {
   role: "admin" | "technician" | "client";
   phone?: string;
   department?: string;
-  lgpd_consent: boolean;
 }
 
 export interface UserUpdatePayload {

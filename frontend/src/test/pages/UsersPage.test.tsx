@@ -404,6 +404,8 @@ describe("UsersPage", () => {
         expect.objectContaining({ role: "admin" }),
       ),
     );
+    // A equipe não afirma consentimento pelo titular (#2751, opção B).
+    expect(vi.mocked(userService.createUser).mock.calls[0][0]).not.toHaveProperty("lgpd_consent");
   });
 
 

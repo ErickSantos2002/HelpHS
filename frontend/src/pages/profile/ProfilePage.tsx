@@ -5,6 +5,7 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   Icon,
   Input,
   Modal,
@@ -19,11 +20,13 @@ import {
   getMe,
   removeAvatar,
   setExibicaoDaFoto,
+  updateLGPDConsent,
   updateMe,
   uploadAvatar,
   type ExibicaoDaFoto,
   type UserSummary,
 } from "../../services/userService";
+import { TextoDoAceite } from "../../components/lgpd/TextoDoAceite";
 import { avisaQueAExibicaoMudou } from "../../lib/exibicaoDaFoto";
 import {
   activateMfaApi,
@@ -871,6 +874,115 @@ function CompanySection({ profile, onSaved }: { profile: UserSummary; onSaved: (
 
 // ── ProfilePage ───────────────────────────────────────────────
 
+// ── Consentimento LGPD ────────────────────────────────────────
+
+/**
+ * A manifestação do próprio titular, pelo perfil (#2751, opção B).
+ *
+ * Conta criada pela equipe nasce sem consentimento, e com
+ * `LGPD_EXIGE_REACEITE` desligado nenhuma tela pedia o aceite depois: o
+ * titular ficava sem caminho. Aqui ele concede pelo mesmo
+ * `PATCH /users/me/lgpd-consent` da tela de re-aceite, que grava
+ * `alteracao_propria` com o IP e as revisões vigentes. Nenhuma regra de LGPD
+ * mora no front: ele só pede e mostra o que o servidor devolveu.
+ *
+ * Nada vem marcado. O diálogo abre com a caixa vazia, e Confirmar só vale
+ * depois dela. O texto é o do cadastro (`TextoDoAceite`), porque o aceite
+ * gravado é o mesmo: Política e Termos vigentes.
+ *
+ * Revogar não tem botão aqui. O canal que a Política indica para os direitos
+ * do titular (seção 16) é o Encarregado, e a tela diz isso. Com o re-aceite
+ * ligado, revogar bloqueia a conta na hora (Decisão 2), então um botão para
+ * isso é decisão à parte.
+ */
+function ConsentimentoLgpd({
+  profile,
+  onConcedido,
+}: {
+  profile: UserSummary;
+  onConcedido: (u: UserSummary) => void;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [marcado, setMarcado] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  // Só depois da resposta: é o servidor que confirma.
+  const [registrado, setRegistrado] = useState(false);
+
+  function abrir() {
+    setMarcado(false);
+    setErro(null);
+    setAberto(true);
+  }
+
+  function fechar() {
+    if (!enviando) setAberto(false);
+  }
+
+  async function confirmar() {
+    if (!marcado || enviando) return;
+    setEnviando(true);
+    setErro(null);
+    try {
+      const atualizado = await updateLGPDConsent(true);
+      onConcedido(atualizado);
+      setRegistrado(atualizado.lgpd_consent);
+      setAberto(false);
+    } catch (e) {
+      setErro(getApiError(e, "Não foi possível registrar o seu consentimento. Tente novamente."));
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <div className="mt-5 space-y-3 border-t border-borda pt-5">
+      {registrado && profile.lgpd_consent && (
+        <Alert variant="success">Consentimento registrado.</Alert>
+      )}
+      {profile.lgpd_consent ? (
+        <p className="text-xs text-conteudo-muted">
+          Para revogar o consentimento, fale com o nosso Encarregado de dados pelos canais indicados
+          na política de privacidade.
+        </p>
+      ) : (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-conteudo-muted">
+            Você ainda não deu o seu consentimento aos termos de uso e à política de privacidade.
+          </p>
+          <Button variant="secondary" size="sm" onClick={abrir}>
+            Dar consentimento
+          </Button>
+        </div>
+      )}
+
+      <Modal open={aberto} onClose={fechar} size="sm" title="Consentimento LGPD">
+        <div className="space-y-4">
+          {erro && <Alert variant="danger">{erro}</Alert>}
+          <p className="text-sm text-conteudo-muted">
+            Leia os termos de uso e a política de privacidade antes de marcar.
+          </p>
+          <Checkbox
+            checked={marcado}
+            onChange={setMarcado}
+            disabled={enviando}
+            className="gap-3"
+            label={<TextoDoAceite />}
+          />
+        </div>
+        <ModalFooter>
+          <Button variant="secondary" onClick={fechar} disabled={enviando}>
+            Cancelar
+          </Button>
+          <Button variant="primary" onClick={confirmar} loading={enviando} disabled={!marcado}>
+            Confirmar
+          </Button>
+        </ModalFooter>
+      </Modal>
+    </div>
+  );
+}
+
 export default function ProfilePage() {
   const { user: authUser, updateAvatarUrl } = useAuth();
   const [profile, setProfile] = useState<UserSummary | null>(null);
@@ -1118,6 +1230,7 @@ export default function ProfilePage() {
             value={String(authUser?.id ?? profile.id ?? "").slice(0, 8) + "…"}
           />
         </div>
+        <ConsentimentoLgpd profile={profile} onConcedido={setProfile} />
       </SectionCard>
     </div>
   );

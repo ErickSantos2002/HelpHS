@@ -13,11 +13,24 @@ test.describe("Autenticação", () => {
     // `exact` pelo mesmo motivo do helpers.ts: o olho de revelar senha também
     // casa com "Senha" na busca por rótulo.
     await page.getByLabel("Senha", { exact: true }).fill("senhaerrada123");
+    const tentativa = page.waitForResponse(
+      (resposta) =>
+        resposta.request().method() === "POST" &&
+        new URL(resposta.url()).pathname.endsWith("/auth/login"),
+    );
     await page.getByRole("button", { name: "Entrar" }).click();
+    // O backend recusou — e não foi a tela que deixou de enviar.
+    expect((await tentativa).status()).toBe(401);
     // Should stay on login page (not redirect on failure)
     await expect(page).toHaveURL(/\/login/, { timeout: 8_000 });
-    // Error message or stayed on login page confirms wrong credentials
-    await expect(page.getByRole("heading", { name: "Entrar" })).toBeVisible();
+    // A recusa aparece para quem digitou. O título da tela é "Bem-vindo de
+    // volta" (não existe mais um título "Entrar"; "Entrar" é o botão).
+    await expect(page.getByRole("alert")).toContainText(
+      "E-mail ou senha incorretos.",
+    );
+    await expect(
+      page.getByRole("heading", { name: "Bem-vindo de volta" }),
+    ).toBeVisible();
   });
 
   test("login admin com sucesso e exibe dashboard", async ({ page }) => {

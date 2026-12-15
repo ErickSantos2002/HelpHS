@@ -1,0 +1,396 @@
+name: Ensaio da reconciliação hotfix do SLA × ECE-01 (PostgreSQL 17)
+
+# Ensaio, não integração. Monta FORA do repositório a árvore que a main teria
+# depois de receber o hotfix do SLA, e prova a cadeia Alembic resultante:
+#
+#   árvore "reconciliada" = main (sha_main) + arquivo t1c2l3o4s5e6 do hotfix
+#                           (byte a byte) + merge vazia u9m8e7r6g5e4
+#                           (o1j2 + t1c2) + a linha BigInteger do modelo.
+#   árvore "sem-modelo"   = a mesma, SEM a linha do modelo (controle: mostra por
+#                           que a reconciliação não pode levar só a migration).
+#
+#   R-A  banco em n0i1 (produção hoje)        → upgrade head → u9m8
+#   R-B  banco em t1c2 (produção pós-hotfix)  → upgrade head → u9m8
+#   R-C  banco em o1j2 (só ECE-01)             → upgrade head → u9m8
+#        Nos três: dados sintéticos semeados antes e conferidos depois (inclui
+#        INT32_MAX e, em R-B, 5e9); só as revisions que faltam rodam (nenhuma
+#        reaplicação); head final único.
+#   R-D  heads únicos; `downgrade -1` no merge é recusado ("Ambiguous walk");
+#        downgrade nomeado funciona e o upgrade volta ao merge.
+#   R-E  start.sh real da reconciliada no banco R-B: sobe e conclui chamado
+#        pausado há 60 d; a "sem-modelo" sobe mas a conclusão volta a falhar.
+#
+# Nada é escrito no repositório. Mesmas regras de rede e evidência do
+# ensaio-hotfix-sla-pg17.yml. Só roda à mão.
+on:
+  workflow_dispatch:
+    inputs:
+      sha_main:
+        description: "Commit da main a reconciliar (40 hex). Tem de estar na main, ter a o1j2 e não ter a t1c2."
+        required: true
+        default: "4394fb0dd700bdec5cd27d965fd7d61c4fddae95"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ensaio-reconciliacao-sla-ece01
+  cancel-in-progress: false
+
+jobs:
+  ensaio:
+    name: Reconciliação (Docker, PostgreSQL 17)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    env:
+      SHA_MAIN: ${{ inputs.sha_main }}
+      SHA_BASE: "94e2037287d13d9a6cb3d8e8f37c46399b8f9813"
+      # Hotfix publicado em 07/12/2026 (CENTRAL-R03): fixo, conferido por tree.
+      SHA_HOTFIX: "1dff26c6e5d4c8f4bf8930e83086a41abb1d18fb"
+      TREE_HOTFIX: "43067031096fe44b0a5c9da22cb876e7ec2980c4"
+      IMAGEM_BANCO: "pgvector/pgvector:0.8.6-pg17@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f"
+      IMAGEM_REDIS: "redis:7.4.12@sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27a8004716b738"
+      BRANCH_HOTFIX: hotfix/sla-total-paused-bigint
+      REV_BASE: n0i1j2k3l4m5
+      REV_ECE: o1j2k3l4m5n6
+      REV_HOTFIX: t1c2l3o4s5e6
+      REV_MERGE: u9m8e7r6g5e4
+      ARQ_REV: backend/alembic/versions/t1c2l3o4s5e6_sla_total_paused_ms_bigint.py
+      ARQ_MERGE: backend/alembic/versions/u9m8e7r6g5e4_merge_hotfix_sla_e_ece01.py
+      HASH_REV: 6059857aebd07209256cca8b7188d65d45207b8f3b276eb49b0c7648562909f8
+      P: ensaio-rec-${{ github.run_id }}-${{ github.run_attempt }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Preparo (entradas, senhas e chaves efêmeras, funções)
+        run: |
+          set -euo pipefail
+          [[ "$SHA_MAIN" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha_main precisa ter 40 hex"; exit 1; }
+          for v in SHA_BASE SHA_HOTFIX TREE_HOTFIX; do
+            [[ "${!v}" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::$v não é um SHA completo"; exit 1; }
+          done
+          [[ "$IMAGEM_BANCO" =~ ^pgvector/pgvector:[0-9.]+-pg17@sha256:[0-9a-f]{64}$ ]] \
+            || { echo "::error::IMAGEM_BANCO precisa ser pgvector/pgvector:<versão>-pg17@sha256:<digest>"; exit 1; }
+          BASE="$RUNNER_TEMP/ensaio"
+          mkdir -p "$BASE/evidencias" "$BASE/chaves" "$BASE/arvores"
+          PG_SENHA=$(openssl rand -hex 24); ADMIN_SENHA=$(openssl rand -hex 24)
+          echo "::add-mask::$PG_SENHA"; echo "::add-mask::$ADMIN_SENHA"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$BASE/chaves/private.pem" 2>/dev/null
+          openssl pkey -in "$BASE/chaves/private.pem" -pubout -out "$BASE/chaves/public.pem"
+          chmod 755 "$BASE/chaves"; chmod 644 "$BASE/chaves/private.pem" "$BASE/chaves/public.pem"
+          {
+            echo "BASE=$BASE"; echo "EVID=$BASE/evidencias"; echo "REDE=$P-rede"; echo "PG=$P-pg"
+            echo "PG_SENHA=$PG_SENHA"; echo "ADMIN_SENHA=$ADMIN_SENHA"
+          } >> "$GITHUB_ENV"
+
+          cat > "$BASE/lib.sh" <<'LIB'
+          set -euo pipefail
+          # O GITHUB_ENV só vale a partir do PRÓXIMO passo: este arquivo nunca é
+          # carregado no passo que o grava. Se algo faltar, para aqui com nome.
+          for _v in BASE EVID REDE PG PG_SENHA ADMIN_SENHA P GITHUB_STEP_SUMMARY; do
+            [ -n "${!_v:-}" ] || { echo "::error::lib.sh: $_v ausente (o preparo não exportou ou este passo roda antes dele)"; exit 1; }
+          done
+          [ -d "$EVID" ] && [ -w "$EVID" ] || { echo "::error::lib.sh: pasta de evidências ausente ou sem escrita"; exit 1; }
+          unset _v
+          ADMIN_EMAIL="admin@healthsafety.com"
+          INT32_MAX=2147483647
+          falha() { echo "::error::$*"; exit 1; }
+          ok() { echo "ok: $*"; echo "ok: $*" >> "$EVID/verificacoes.txt"; echo "- ✅ $*" >> "$GITHUB_STEP_SUMMARY"; }
+          confere() { [ "$2" = "$3" ] || falha "$1: esperado '$3', veio '$2'"; ok "$1 = $3"; }
+          limpa() { sed -e "s/${PG_SENHA}/***/g" -e "s/${ADMIN_SENHA}/***/g"; }
+          sql() { docker exec "$PG" psql -U postgres -d "$1" -At -v ON_ERROR_STOP=1 -c "$2"; }
+          cria_banco() { sql postgres "CREATE DATABASE \"$1\"" > /dev/null; sql "$1" "CREATE EXTENSION IF NOT EXISTS vector" > /dev/null; }
+          url() { echo "postgresql+asyncpg://postgres:${PG_SENHA}@${PG}:5432/$1"; }
+          # alembic_em <imagem> <banco> <log> <args...> — devolve ALEMBIC_RC.
+          alembic_em() {
+            local img=$1 banco=$2 log=$3; shift 3
+            local rc=0
+            DATABASE_URL="$(url "$banco")" docker run --rm --network "$REDE" -e APP_ENV=testing -e DATABASE_URL \
+              -e ALEMBIC_ALVO_REMOTO_LIBERADO=1 "$img" alembic "$@" > "$EVID/$log.bruto" 2>&1 || rc=$?
+            limpa < "$EVID/$log.bruto" > "$EVID/$log.log"; rm -f "$EVID/$log.bruto"
+            ALEMBIC_RC=$rc
+          }
+          versoes() { sql "$1" "select string_agg(version_num, ',' order by version_num) from alembic_version"; }
+          tipo() { sql "$1" "select data_type from information_schema.columns where table_name = 'tickets' and column_name = 'sla_total_paused_ms'"; }
+          tem_ece() { sql "$1" "select count(*) from information_schema.columns where table_name = 'equipments' and column_name = 'company_id'"; }
+          # Impressão dos dados sintéticos (chamados + usuários), para comparar antes/depois.
+          dados() { sql "$1" "select coalesce(md5(string_agg(id::text || ':' || protocol || ':' || sla_total_paused_ms, ',' order by id)), '-') || '/' || (select count(*) from users) from tickets"; }
+          semeia() {  # <banco> — só colunas obrigatórias: vale em n0i1, t1c2 e o1j2
+            sql "$1" "INSERT INTO users (id, name, email, password, role, status, lgpd_consent, phone)
+                      VALUES ('00000000-0000-4000-8000-000000000001', 'Pessoa sintetica', 'pessoa@ensaio.invalid', 'x', 'client', 'active', true, '+5500000000000')" > /dev/null
+            sql "$1" "INSERT INTO tickets (id, protocol, title, description, status, category, creator_id,
+                                           sla_response_breach, sla_resolve_breach, sla_total_paused_ms)
+                      SELECT ('00000000-0000-4000-8000-0000000001' || lpad(g::text, 2, '0'))::uuid,
+                             'SYN-REC-' || g, 'Chamado sintetico ' || g, 'sintetico', 'awaiting_client', 'general',
+                             '00000000-0000-4000-8000-000000000001', false, false,
+                             CASE g WHEN 1 THEN 0 WHEN 2 THEN $INT32_MAX ELSE 86400000 * g END
+                      FROM generate_series(1, 5) AS g" > /dev/null
+          }
+          sobe() {
+            local nome=$1 imagem=$2 banco=$3; shift 3
+            DATABASE_URL="$(url "$banco")" SEED_ADMIN_PASSWORD="$ADMIN_SENHA" \
+            docker run -d --name "$P-$nome" --network "$REDE" -v "$BASE/chaves:/app/keys:ro" \
+              -e APP_ENV=testing -e DATABASE_URL -e SEED_ADMIN_PASSWORD -e "REDIS_URL=redis://$P-redis:6379/0" \
+              -e LLM_ENABLED=false -e HELO_ENABLED=false -e SLA_WARNING_INTERVAL_SECONDS=0 "$@" "$imagem" > /dev/null
+          }
+          guarda_log() { docker logs "$P-$1" 2>&1 | limpa > "$EVID/$2.log" || true; }
+          aguarda() {
+            local i estado
+            for i in $(seq 1 90); do
+              estado=$(docker inspect -f '{{.State.Status}}' "$P-$1" 2>/dev/null || echo ausente)
+              [ "$estado" = "running" ] || { guarda_log "$1" "$2"; tail -n 40 "$EVID/$2.log" || true; falha "contêiner $1 parou no boot ($estado)"; }
+              docker exec "$P-$1" curl -fsS -m 5 -o /dev/null http://localhost:8000/health 2>/dev/null && { ok "$2: /health 200"; return 0; }
+              sleep 2
+            done
+            guarda_log "$1" "$2"; falha "$1 não respondeu ao /health em 180 s"
+          }
+          para() { guarda_log "$1" "$2"; docker rm -f -v "$P-$1" > /dev/null; }
+          api() {
+            local nome=$1 metodo=$2 caminho=$3 token=${4:-} corpo=${5:-} r
+            local args=(-sS -m 30 -w '\n%{http_code}' -X "$metodo" -H 'Accept: application/json')
+            [ -n "$token" ] && args+=(-H "Authorization: Bearer $token")
+            [ -n "$corpo" ] && args+=(-H 'Content-Type: application/json' --data "$corpo")
+            r=$(docker exec "$P-$nome" curl "${args[@]}" "http://localhost:8000$caminho") || falha "curl falhou em $metodo $caminho"
+            API_CODIGO=${r##*$'\n'}; API_CORPO=${r%$'\n'*}
+          }
+          espera_status() { [ "$API_CODIGO" = "$1" ] && { ok "$2: HTTP $1"; return 0; }; falha "$2: HTTP $API_CODIGO (esperado $1)"; }
+          entra() {
+            api "$1" POST /api/v1/auth/login "" "$(jq -nc --arg e "$ADMIN_EMAIL" --arg p "$ADMIN_SENHA" '{email: $e, password: $p}')"
+            [ "$API_CODIGO" = "200" ] || falha "login em $1: HTTP $API_CODIGO"
+            TOKEN=$(echo "$API_CORPO" | jq -r '.access_token'); echo "::add-mask::$TOKEN"
+          }
+          conclui_pausa_longa() {  # <nome> <banco> <esperado>
+            api "$1" POST /api/v1/tickets "$TOKEN" '{"title": "Chamado sintetico", "description": "Ensaio da reconciliacao."}'
+            espera_status 201 "$1: abrir chamado"
+            local id; id=$(echo "$API_CORPO" | jq -r '.id')
+            sql "$2" "update tickets set status = 'awaiting_client', sla_paused_at = now() - interval '60 days',
+                      assignee_id = (select id from users where email = '$ADMIN_EMAIL') where id = '$id'" > /dev/null
+            api "$1" POST "/api/v1/tickets/$id/resolve" "$TOKEN" '{"resolution_note": "Solucao aplicada no ensaio", "sla_breach_justification": "Aguardou o cliente"}'
+            espera_status "$3" "$1: concluir chamado pausado há 60 d"
+          }
+          LIB
+          bash -n "$BASE/lib.sh"
+
+      - name: Monta as árvores (fora do repositório)
+        run: |
+          . "$BASE/lib.sh"
+          for c in "$SHA_MAIN" "$SHA_HOTFIX"; do
+            [ "$(git cat-file -t "$c" 2>/dev/null || true)" = "commit" ] || falha "commit $c ausente do clone"
+          done
+          git merge-base --is-ancestor "$SHA_MAIN" origin/main || falha "sha_main não está na main"
+          git merge-base --is-ancestor "$SHA_HOTFIX" "origin/$BRANCH_HOTFIX" || falha "SHA_HOTFIX não está em $BRANCH_HOTFIX"
+          confere "pai(s) do hotfix" "$(git rev-list --parents -n 1 "$SHA_HOTFIX" | cut -d' ' -f2-)" "$SHA_BASE"
+          confere "tree do hotfix" "$(git rev-parse "$SHA_HOTFIX^{tree}")" "$TREE_HOTFIX"
+          confere "SHA-256 da revision $REV_HOTFIX" "$(git cat-file blob "$SHA_HOTFIX:$ARQ_REV" | sha256sum | cut -d' ' -f1)" "$HASH_REV"
+          [ -z "$(git ls-tree --name-only "$SHA_MAIN" "$ARQ_REV")" ] || falha "a main já tem a $REV_HOTFIX: este ensaio é para antes da reconciliação"
+          git ls-tree --name-only "$SHA_MAIN" backend/alembic/versions/ | grep -q "/${REV_ECE}_" || falha "a main não tem a $REV_ECE"
+
+          for nome in reconciliada sem-modelo; do
+            git worktree add --detach "$BASE/arvores/$nome" "$SHA_MAIN" > /dev/null
+            a="$BASE/arvores/$nome"
+            git cat-file blob "$SHA_HOTFIX:$ARQ_REV" > "$a/$ARQ_REV"
+            cat > "$a/$ARQ_MERGE" <<'MERGE'
+          """junta o hotfix do SLA (t1c2) com a ECE-01 (o1j2)
+
+          Revision ID: u9m8e7r6g5e4
+          Revises: o1j2k3l4m5n6, t1c2l3o4s5e6
+          Create Date: 2026-12-07
+
+          Revision de merge vazia: a cadeia volta a ter um head só. Nenhuma das duas
+          é editada.
+          """
+
+          from collections.abc import Sequence
+
+          revision: str = "u9m8e7r6g5e4"
+          down_revision: str | Sequence[str] | None = ("o1j2k3l4m5n6", "t1c2l3o4s5e6")
+          branch_labels: str | Sequence[str] | None = None
+          depends_on: str | Sequence[str] | None = None
+
+
+          def upgrade() -> None:
+              pass
+
+
+          def downgrade() -> None:
+              pass
+          MERGE
+          done
+          m="$BASE/arvores/reconciliada/backend/app/models/models.py"
+          sed -i 's/sla_total_paused_ms: Mapped\[int\] = mapped_column(Integer, default=0)/sla_total_paused_ms: Mapped[int] = mapped_column(BigInteger, default=0)/' "$m"
+          confere "reconciliada: linhas do modelo trocadas" \
+            "$(diff "$BASE/arvores/sem-modelo/backend/app/models/models.py" "$m" | grep -c '^>' || true)" "1"
+          grep -q '^from sqlalchemy import' "$m" && grep -q 'BigInteger' <(sed -n '1,60p' "$m") || falha "reconciliada: BigInteger não está importado no modelo da main"
+          for nome in reconciliada sem-modelo; do
+            git -C "$BASE/arvores/$nome" status --porcelain --untracked-files=all > "$EVID/arvore-$nome.txt"
+          done
+          { echo "sha_main=$SHA_MAIN"; echo "sha_hotfix=$SHA_HOTFIX"; echo "workflow_sha=$GITHUB_SHA"
+            sha256sum "$BASE/arvores/reconciliada/$ARQ_MERGE" | cut -d' ' -f1 | sed 's/^/sha256_merge=/'; } > "$EVID/commits.txt"
+
+      - name: Constrói as imagens (sem publicar)
+        run: |
+          . "$BASE/lib.sh"
+          for nome in reconciliada sem-modelo; do
+            docker build -t "$P-img-$nome" "$BASE/arvores/$nome/backend" > "$EVID/build-$nome.log" 2>&1 \
+              || { tail -n 40 "$EVID/build-$nome.log"; falha "build da imagem $nome falhou"; }
+            ok "imagem $nome construída"
+          done
+          confere "heads da reconciliada" "$(docker run --rm --network none -e APP_ENV=testing -e DATABASE_URL=postgresql+asyncpg://ninguem@127.0.0.1/nenhum "$P-img-reconciliada" alembic heads 2>/dev/null)" "$REV_MERGE (head)"
+          docker run --rm --network none "$P-img-reconciliada" python -c "
+          import ast, pathlib
+          t = ast.parse(pathlib.Path('alembic/versions/u9m8e7r6g5e4_merge_hotfix_sla_e_ece01.py').read_text())
+          f = {n.name: n for n in t.body if isinstance(n, ast.FunctionDef)}
+          assert all(isinstance(f[k].body[0], ast.Pass) and len(f[k].body) == 1 for k in ('upgrade', 'downgrade'))
+          print('merge vazia: ok')" | tee -a "$EVID/verificacoes.txt"
+
+      - name: Rede isolada, PostgreSQL 17 (pgvector) e Redis
+        run: |
+          . "$BASE/lib.sh"
+          docker pull -q "$IMAGEM_BANCO" > /dev/null; docker pull -q "$IMAGEM_REDIS" > /dev/null
+          docker network create --internal "$REDE" > /dev/null
+          confere "rede do ensaio é interna" "$(docker network inspect -f '{{.Internal}}' "$REDE")" "true"
+          POSTGRES_PASSWORD="$PG_SENHA" docker run -d --name "$PG" --network "$REDE" \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD -e POSTGRES_DB=postgres "$IMAGEM_BANCO" > /dev/null
+          docker run -d --name "$P-redis" --network "$REDE" "$IMAGEM_REDIS" > /dev/null
+          for i in $(seq 1 60); do
+            docker exec "$PG" pg_isready -h 127.0.0.1 -U postgres -d postgres > /dev/null 2>&1 && break
+            [ "$i" = "60" ] && falha "Postgres não ficou pronto"; sleep 2
+          done
+          servidor=$(sql postgres 'SHOW server_version')
+          [[ "$servidor" == 17.* ]] || falha "o servidor não é PostgreSQL 17 ($servidor)"
+          echo "servidor: $servidor; imagem: $IMAGEM_BANCO" | tee "$EVID/ambiente.txt"
+
+      - name: "R-A, R-B, R-C — três pontos de partida convergem no merge"
+        run: |
+          . "$BASE/lib.sh"
+          for cen in A:"$REV_BASE" B:"$REV_HOTFIX" C:"$REV_ECE"; do
+            nome=${cen%%:*}; alvo=${cen#*:}; banco="rec_$(echo "$nome" | tr 'A-Z' 'a-z')"
+            cria_banco "$banco"
+            alembic_em "$P-img-reconciliada" "$banco" "R$nome-preparo" upgrade "$alvo"
+            confere "R-$nome: preparo até $alvo" "$ALEMBIC_RC" "0"
+            confere "R-$nome: versão antes" "$(versoes "$banco")" "$alvo"
+            semeia "$banco"
+            if [ "$nome" = "B" ]; then
+              # Em t1c2 a coluna já é BIGINT: um valor que só o hotfix grava.
+              sql "$banco" "update tickets set sla_total_paused_ms = 5000000000 where protocol = 'SYN-REC-1'" > /dev/null
+            fi
+            antes=$(dados "$banco")
+            alembic_em "$P-img-reconciliada" "$banco" "R$nome-upgrade" upgrade head
+            confere "R-$nome: upgrade head" "$ALEMBIC_RC" "0"
+            confere "R-$nome: versão depois (head único)" "$(versoes "$banco")" "$REV_MERGE"
+            confere "R-$nome: tipo da coluna" "$(tipo "$banco")" "bigint"
+            confere "R-$nome: ECE-01 presente" "$(tem_ece "$banco")" "1"
+            confere "R-$nome: dados sintéticos preservados" "$(dados "$banco")" "$antes"
+            # Só as revisions que faltavam: n0i1 → 3 (o1j2, t1c2, merge); t1c2 e o1j2 → 2.
+            rodou=$(grep -c "Running upgrade" "$EVID/R$nome-upgrade.log" || true)
+            case "$nome" in A) esperado=3 ;; *) esperado=2 ;; esac
+            confere "R-$nome: revisions aplicadas no upgrade" "$rodou" "$esperado"
+            grep -q "Running upgrade .*-> $REV_MERGE" "$EVID/R$nome-upgrade.log" || falha "R-$nome: o merge não rodou"
+            if [ "$nome" = "B" ] && grep -q -- "-> $REV_HOTFIX" "$EVID/R$nome-upgrade.log"; then falha "R-B: a t1c2 foi reaplicada"; fi
+            if [ "$nome" = "C" ] && grep -q -- "-> $REV_ECE" "$EVID/R$nome-upgrade.log"; then falha "R-C: a o1j2 foi reaplicada"; fi
+            ok "R-$nome: nenhuma revision reaplicada"
+          done
+          confere "R-B: 5e9 preservado" "$(sql rec_b "select sla_total_paused_ms from tickets where protocol = 'SYN-REC-1'")" "5000000000"
+          confere "R-A: INT32_MAX preservado" "$(sql rec_a "select sla_total_paused_ms from tickets where protocol = 'SYN-REC-2'")" "$INT32_MAX"
+
+      - name: "R-D — downgrade a partir do merge"
+        run: |
+          . "$BASE/lib.sh"
+          alembic_em "$P-img-reconciliada" rec_a RD-menos-um downgrade -1
+          [ "$ALEMBIC_RC" != "0" ] || falha "R-D: downgrade -1 no merge deveria ser recusado"
+          grep -q "Ambiguous walk" "$EVID/RD-menos-um.log" || falha "R-D: a recusa não é 'Ambiguous walk'"
+          confere "R-D: nada mudou depois da recusa" "$(versoes rec_a)" "$REV_MERGE"
+          alembic_em "$P-img-reconciliada" rec_a RD-nomeado downgrade "$REV_ECE"
+          confere "R-D: downgrade nomeado" "$ALEMBIC_RC" "0"
+          confere "R-D: dois heads no banco depois do downgrade nomeado" "$(versoes rec_a)" "$REV_ECE,$REV_HOTFIX"
+          alembic_em "$P-img-reconciliada" rec_a RD-volta upgrade head
+          confere "R-D: upgrade volta ao merge" "$(versoes rec_a)" "$REV_MERGE"
+
+      - name: "R-E — start.sh real no banco pós-hotfix; o modelo é obrigatório"
+        run: |
+          . "$BASE/lib.sh"
+          for par in reconciliada:200 sem-modelo:500; do
+            nome=${par%%:*}; esperado=${par##*:}; banco="rec_e_$(echo "$nome" | tr '-' '_')"
+            cria_banco "$banco"
+            alembic_em "$P-img-reconciliada" "$banco" "RE-$nome-preparo" upgrade "$REV_HOTFIX"
+            confere "R-E ($nome): banco em t1c2" "$(versoes "$banco")" "$REV_HOTFIX"
+            sobe "$nome" "$P-img-$nome" "$banco"; aguarda "$nome" "RE-$nome"
+            guarda_log "$nome" "RE-$nome"
+            grep -q "Running upgrade $REV_BASE -> $REV_ECE" "$EVID/RE-$nome.log" || falha "R-E ($nome): a o1j2 não rodou no boot"
+            confere "R-E ($nome): versão depois do boot" "$(versoes "$banco")" "$REV_MERGE"
+            entra "$nome"
+            conclui_pausa_longa "$nome" "$banco" "$esperado"
+            para "$nome" "RE-$nome-final"
+          done
+          ok "R-E: a reconciliação na main precisa da migration E da linha do modelo"
+
+      - name: Coleta e confere as evidências
+        id: coleta
+        if: always()
+        run: |
+          set -uo pipefail
+          [ -d "${EVID:-}" ] || { echo "::error::pasta de evidências ausente (o preparo não concluiu): nada é publicado"; exit 1; }
+          AVISO="$(dirname "$EVID")/aviso"
+          retem() {
+            echo "::error::$1 — evidências retidas"
+            if mkdir -p "$AVISO" && printf 'Evidencias retidas: %s.\n' "$1" > "$AVISO/EVIDENCIAS-RETIDAS.txt"; then
+              echo "publicar=aviso" >> "$GITHUB_OUTPUT"
+            fi
+            find "$EVID" -mindepth 1 -delete || true
+            exit 1
+          }
+          for nome in PG_SENHA ADMIN_SENHA; do
+            [ -n "${!nome:-}" ] || retem "senha ausente do ambiente, conferência impossível"
+          done
+          for c in $(docker ps -a --filter "name=$P-" --format '{{.Names}}'); do
+            docker logs "$c" 2>&1 | sed -e "s/${PG_SENHA}/***/g" -e "s/${ADMIN_SENHA}/***/g" > "$EVID/final-${c#"$P"-}.log" || true
+          done
+          [ -n "$(find "$EVID" -mindepth 1 -maxdepth 1 -type f -print -quit)" ] || retem "coleta vazia: nenhum arquivo de evidência"
+          [ -z "$(find "$EVID" -mindepth 1 ! -type f -print -quit)" ] || retem "a pasta de evidências tem algo que não é arquivo comum"
+          for nome in PG_SENHA ADMIN_SENHA; do
+            segredo="${!nome}"
+            rc=0; grep -rlF -f <(printf '%s\n' "$segredo") -- "$EVID" > /dev/null || rc=$?
+            case "$rc" in 1) ;; 0) retem "credencial do ensaio nas evidências" ;; *) retem "busca falhou ($rc)" ;; esac
+          done
+          rc=0; grep -rlE 'postgresql(\+asyncpg)?://[^:/@ ]+:[^@* ]+@' -- "$EVID" > /dev/null || rc=$?
+          case "$rc" in 1) ;; 0) retem "URL de banco com credencial nas evidências" ;; *) retem "busca falhou ($rc)" ;; esac
+          ( cd "$EVID" && find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%P\0' | sort -z \
+              | xargs -0 -r sha256sum -- > SHA256SUMS.txt ) || retem "o manifesto não pôde ser gerado"
+          [ -s "$EVID/SHA256SUMS.txt" ] || retem "manifesto vazio"
+          confere_n=$(find "$EVID" -maxdepth 1 -type f ! -name SHA256SUMS.txt | wc -l)
+          [ "$(wc -l < "$EVID/SHA256SUMS.txt")" -eq "$confere_n" ] || retem "o manifesto não cobre todos os arquivos"
+          ( cd "$EVID" && sha256sum --quiet -c SHA256SUMS.txt ) || retem "o manifesto não confere"
+          echo "publicar=sim" >> "$GITHUB_OUTPUT"
+
+      - name: Publica as evidências (só se conferidas)
+        if: always() && steps.coleta.outputs.publicar == 'sim'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ensaio-reconciliacao-sla-ece01-${{ github.run_id }}
+          path: ${{ runner.temp }}/ensaio/evidencias
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publica o aviso de evidências retidas
+        if: always() && steps.coleta.outputs.publicar == 'aviso'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ensaio-reconciliacao-sla-ece01-retido-${{ github.run_id }}
+          path: ${{ runner.temp }}/ensaio/aviso
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Limpeza (só o que este job criou)
+        if: always()
+        run: |
+          set -uo pipefail
+          docker ps -aq --filter "name=$P-" | xargs -r docker rm -f -v > /dev/null 2>&1 || true
+          docker network rm "$P-rede" > /dev/null 2>&1 || true
+          docker rmi -f "$P-img-reconciliada" "$P-img-sem-modelo" > /dev/null 2>&1 || true
+          rm -rf "${RUNNER_TEMP:?}/ensaio/chaves"

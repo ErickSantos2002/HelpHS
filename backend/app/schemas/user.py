@@ -27,7 +27,12 @@ class UserCreate(AppBaseModel):
     # o schema afirmar sozinho qual status o router vai gravar.
     phone: TelefoneOpcional = Field(default=None, max_length=20)
     department: str | None = Field(default=None, max_length=100)
-    lgpd_consent: bool = False
+    # Sem `lgpd_consent`: quem cria a conta é a equipe, e o consentimento é do
+    # titular, que o manifesta ele mesmo por `PATCH /users/me/lgpd-consent`
+    # (#2751, opção B). Um `lgpd_consent` vindo no corpo é ignorado como
+    # qualquer campo desconhecido — o front publicado ainda o manda `true` fixo,
+    # e recusar com 422 voltaria a travar a criação de contas até o front novo
+    # subir. A regra está na docstring de `create_user`, que vira o contrato.
 
     @field_validator("password")
     @classmethod
