@@ -118,6 +118,23 @@ def main():
             f"onboarding ({chave})",
         )
 
+    # Empresa de cada cliente: `users.company_id` só nasce do vínculo feito pelo
+    # admin (routers/groups.py); o onboarding grava os dados, não o vínculo. Sem
+    # isto as duas clientes ficam sem empresa e o isolamento entre empresas
+    # (semeia, em lib.sh) não tem o que conferir.
+    grupo = exige(chama("POST", "/groups", adm, {"name": f"Grupo Sintetico {RODADA}"}), "POST /groups", (201,))
+    for chave in ("cli_a", "cli_b"):
+        empresa = exige(
+            chama("POST", f"/groups/{grupo['id']}/companies", adm, {"name": f"Empresa Sintetica {chave} {RODADA}", "cnpj": CNPJ[chave]}),
+            f"POST /groups/:id/companies ({chave})",
+            (201,),
+        )
+        exige(
+            chama("POST", f"/groups/{grupo['id']}/companies/{empresa['id']}/clients", adm, {"user_id": saida["usuarios"][chave]["id"]}),
+            f"vinculo empresa ({chave})",
+            (201,),
+        )
+
     # Foto da técnica, para o critério 7 aparecer no laboratório (só o código vai ao log).
     exige(chama("POST", "/users/me/avatar", tokens["tec_a"], arquivo=("file", "a.png", png(96, 96, (30, 120, 200)), "image/png")), "avatar (tec_a)")
     st, _ = chama("PUT", "/users/me/avatar/exibicao", tokens["tec_a"], {"autorizada": True, "versao_aviso": "MINUTA-2026-10-21"})
