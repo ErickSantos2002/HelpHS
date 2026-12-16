@@ -1,4 +1,4 @@
-export const APP_VERSION = "v1.25.1";
+export const APP_VERSION = "v1.25.2";
 
 export type EntryType = "novidade" | "corrigido" | "melhoria";
 
@@ -14,6 +14,16 @@ export interface ChangelogVersion {
 }
 
 export const CHANGELOG: ChangelogVersion[] = [
+  {
+    version: "v1.25.2",
+    date: "16/12/2026",
+    entries: [
+      {
+        type: "corrigido",
+        text: "Quando o servidor tem uma falha inesperada, o sistema mostra sempre um aviso claro para tentar de novo em instantes, em vez de exibir detalhes técnicos internos. A correção inclui as telas de equipamentos, perfil, primeiro acesso e a conversa do chamado.",
+      },
+    ],
+  },
   {
     version: "v1.25.1",
     date: "16/12/2026",
