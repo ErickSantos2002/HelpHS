@@ -223,7 +223,11 @@ describe("AdminDashboard — cada bloco falha sozinho", () => {
 
     const aviso = await screen.findByRole("alert");
     expect(within(aviso).getByText("Relatório do período")).toBeInTheDocument();
-    expect(within(aviso).getByText("Erro interno no relatório")).toBeInTheDocument();
+    // 5xx: a mensagem fixa do front, não o texto do servidor (#2741)
+    expect(
+      within(aviso).getByText("Erro interno no servidor. Tente novamente em instantes."),
+    ).toBeInTheDocument();
+    expect(within(aviso).queryByText("Erro interno no relatório")).not.toBeInTheDocument();
     // Seletor à vista, indicadores acumulados e equipe desenhados.
     expect(periodo()).toBeInTheDocument();
     expect(await screen.findByText("Total de tickets")).toBeInTheDocument();

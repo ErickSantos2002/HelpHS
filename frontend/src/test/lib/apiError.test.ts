@@ -254,3 +254,107 @@ describe("getApiError — respostas inesperadas e dados internos", () => {
     expect(getApiError(err)).toBe("Motivo do servidor.");
   });
 });
+
+/**
+ * #2741, critério 373: num 5xx a tela mostra a mensagem fixa do front, nunca o
+ * texto do servidor. As orientações úteis do 503 entram por correspondência
+ * exata com a frase conhecida; qualquer outra coisa cai na mensagem fixa.
+ */
+describe("getApiError — 5xx com mensagem fixa", () => {
+  const erro = (status: number, data: unknown) => ({ response: { status, data } });
+  const ARBITRARIO = "sqlalchemy.exc.OperationalError: connection to 10.0.0.5 refused";
+
+  it("500 com detail arbitrário mostra a mensagem fixa", () => {
+    expect(getApiError(erro(500, { detail: ARBITRARIO }))).toBe(
+      "Erro interno no servidor. Tente novamente em instantes.",
+    );
+  });
+
+  it("502 com detail arbitrário mostra a mensagem fixa", () => {
+    expect(getApiError(erro(502, { detail: ARBITRARIO }))).toBe(
+      "O servidor está indisponível no momento. Tente novamente em instantes.",
+    );
+  });
+
+  it("503 com frase desconhecida mostra a mensagem fixa", () => {
+    expect(getApiError(erro(503, { detail: ARBITRARIO }))).toBe(
+      "O servidor está indisponível no momento. Tente novamente em instantes.",
+    );
+  });
+
+  it.each([
+    "A consulta de CNPJ está indisponível agora. Preencha os dados manualmente.",
+    "A consulta de CEP está indisponível agora. Preencha os dados manualmente.",
+    "A recuperação de senha por e-mail ainda não está disponível. Fale com o administrador para redefinir sua senha.",
+    "Não foi possível iniciar a verificação em duas etapas. Tente de novo.",
+    "Não foi possível concluir a verificação. Tente de novo.",
+    "O segundo fator não está disponível neste ambiente.",
+    "O assistente de IA está desligado neste ambiente.",
+    "O assistente de IA está indisponível no momento. Tente novamente mais tarde.",
+    "A telefonia está indisponível no momento.",
+    "A mensagem não foi gravada: outra alteração no chamado aconteceu ao mesmo tempo. Envie de novo.",
+  ])("503 conhecido mostra a orientação definida no front: %s", (frase) => {
+    expect(getApiError(erro(503, { detail: frase }))).toBe(frase);
+  });
+
+  it.each([
+    ["com texto a mais", "A telefonia está indisponível no momento. Ligue para 0800."],
+    ["com espaço em volta", "  A telefonia está indisponível no momento.  "],
+    ["em outra caixa", "a telefonia está indisponível no momento."],
+    ["chave do protótipo", "constructor"],
+  ])("503 só reconhece a frase exata (%s)", (_caso, detail) => {
+    expect(getApiError(erro(503, { detail }))).toBe(
+      "O servidor está indisponível no momento. Tente novamente em instantes.",
+    );
+  });
+
+  it("orientação do 503 só vale no 503", () => {
+    const frase = "A telefonia está indisponível no momento.";
+    expect(getApiError(erro(500, { detail: frase }))).toBe(
+      "Erro interno no servidor. Tente novamente em instantes.",
+    );
+  });
+
+  it("504 mostra a mensagem fixa", () => {
+    expect(getApiError(erro(504, { detail: ARBITRARIO }))).toBe(
+      "O servidor demorou demais para responder. Tente novamente em instantes.",
+    );
+  });
+
+  it.each([501, 505, 507, 520, 599])("o %i, fora da tabela, mostra a mensagem genérica", (status) => {
+    expect(getApiError(erro(status, { detail: ARBITRARIO }), "Falha ao salvar.")).toBe(
+      "O servidor encontrou um erro. Tente novamente em instantes.",
+    );
+  });
+
+  it.each([
+    ["lista do 422", { detail: [{ field: "x", message: ARBITRARIO }] }],
+    ["objeto", { detail: { message: ARBITRARIO } }],
+    ["HTML", `<html><body>${ARBITRARIO}</body></html>`],
+    ["traceback", { detail: `Traceback (most recent call last):\n  ${ARBITRARIO}` }],
+  ])("nenhum formato de corpo vaza no 5xx (%s)", (_caso, data) => {
+    for (const status of [500, 502, 503, 504, 599]) {
+      const msg = getApiError(erro(status, data));
+      expect(msg).not.toContain("10.0.0.5");
+      expect(msg).not.toContain("Traceback");
+      expect(msg).not.toContain("<html>");
+    }
+  });
+
+  it("getApiErrorParts tem a mesma proteção", () => {
+    const { title, description } = getApiErrorParts(
+      erro(500, { detail: ARBITRARIO }),
+      "Não foi possível salvar.",
+    );
+    expect(title).toBe("Não foi possível salvar.");
+    expect(description).toBe("Erro interno no servidor. Tente novamente em instantes.");
+    expect(getApiErrorParts(erro(503, { detail: ARBITRARIO }), "x").description).toBe(
+      "O servidor está indisponível no momento. Tente novamente em instantes.",
+    );
+  });
+
+  it("o 4xx continua mostrando o texto do backend", () => {
+    expect(getApiError(erro(400, { detail: "Motivo do servidor." }))).toBe("Motivo do servidor.");
+    expect(getApiError(erro(499, { detail: "Motivo do servidor." }))).toBe("Motivo do servidor.");
+  });
+});
