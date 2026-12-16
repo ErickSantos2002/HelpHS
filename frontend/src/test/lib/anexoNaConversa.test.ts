@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { CAMPO_ANEXO_ADICIONADO, eventosDeAnexo } from "../../lib/anexoNaConversa";
+import {
+  CAMPO_ANEXO_ADICIONADO,
+  autoriaDoAnexo,
+  dataHoraDoAnexo,
+  eventosDeAnexo,
+} from "../../lib/anexoNaConversa";
 import type { Attachment } from "../../services/attachmentService";
 import type { TicketHistory } from "../../services/ticketService";
 
@@ -69,5 +74,51 @@ describe("eventosDeAnexo", () => {
     const h = [linha(), linha({ id: "h2", new_value: "a2" })];
     expect(eventosDeAnexo(h, [ANEXO])).toEqual(eventosDeAnexo(h, [ANEXO]));
     expect(eventosDeAnexo(h, [ANEXO])).toHaveLength(2);
+  });
+});
+
+// ── Data e hora do anexo (TaskHS #2747, D12) ──────────────────
+
+describe("dataHoraDoAnexo e autoriaDoAnexo", () => {
+  const RECIFE = "America/Recife";
+
+  function anexo(over: Partial<Attachment> = {}): Attachment {
+    return {
+      id: "a1",
+      ticket_id: "t1",
+      uploaded_by: "u9",
+      uploaded_by_name: "Bruno Lima",
+      uploaded_by_role: "technician",
+      original_name: "laudo.pdf",
+      mime_type: "application/pdf",
+      size_bytes: 1024,
+      virus_scanned: true,
+      virus_clean: true,
+      created_at: "2026-10-09T17:03:00.000Z",
+      ...over,
+    } as Attachment;
+  }
+
+  it('escreve como a conversa: "às", no fuso pedido', () => {
+    expect(dataHoraDoAnexo("2026-10-09T17:03:00.000Z", RECIFE)).toBe("09/10/2026 às 14:03");
+  });
+
+  it("a autoria leva o mesmo formato", () => {
+    expect(autoriaDoAnexo(anexo(), RECIFE)).toBe(
+      "Enviado por Bruno Lima (Técnico) · 09/10/2026 às 14:03"
+    );
+    expect(autoriaDoAnexo(anexo({ uploaded_by_name: null }), RECIFE)).toBe(
+      "Enviado em 09/10/2026 às 14:03"
+    );
+  });
+
+  it('sem data válida, não inventa data nem escreve "Invalid Date"', () => {
+    expect(dataHoraDoAnexo("lixo", RECIFE)).toBe("");
+    expect(autoriaDoAnexo(anexo({ created_at: "lixo" }), RECIFE)).toBe(
+      "Enviado por Bruno Lima (Técnico)"
+    );
+    expect(autoriaDoAnexo(anexo({ created_at: "lixo", uploaded_by_name: null }), RECIFE)).toBe(
+      "Enviado"
+    );
   });
 });

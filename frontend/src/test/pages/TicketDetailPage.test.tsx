@@ -77,6 +77,7 @@ import * as userService from "../../services/userService";
 import * as tagService from "../../services/tagService";
 import { escolherNoMenu } from "../helpers/menu";
 import { ERRO_TELEFONE } from "../../lib/telefone";
+import { fusoDoNavegador } from "../../lib/agenda";
 
 /**
  * O que esta tela tinha, e que estes casos prendem.
@@ -2005,7 +2006,8 @@ describe("TicketDetailPage — anexo adicionado", () => {
     fireEvent.click(screen.getByText("Atividade"));
 
     expect(await screen.findByText("por Bruno Lima (Técnico)")).toBeInTheDocument();
-    const quando = screen.getAllByText(/^09\/10\/2026, \d{2}:\d{2}$/)[0];
+    // "às" e não vírgula desde o TaskHS #2747 (D12): o mesmo formato da conversa.
+    const quando = screen.getAllByText(/^09\/10\/2026 às \d{2}:\d{2}$/)[0];
     expect(quando.tagName).toBe("TIME");
     expect(quando.getAttribute("datetime")).toBe(EVENTO.created_at);
   });
@@ -2385,5 +2387,114 @@ describe("TicketDetailPage — fotos dos participantes", () => {
     expect(screen.queryByRole("img", { name: "Bruno Lima" })).not.toBeInTheDocument();
     // Uma consulta a mais, e só uma: a da troca de responsável.
     expect(ticketService.getTicket).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ── O fuso do chamado na conversa e nos anexos (TaskHS #2747) ─
+
+describe("TicketDetailPage — o fuso da jornada chega à conversa e aos anexos (#2747)", () => {
+  // Tóquio de propósito: nenhum processo de CI roda nele, então a data só sai
+  // certa se o fuso vier do contrato, e não da máquina.
+  const TOQUIO = "Asia/Tokyo";
+  const ANEXO = {
+    id: "a1",
+    ticket_id: "t1",
+    uploaded_by: "u9",
+    uploaded_by_name: "Bruno Lima",
+    uploaded_by_role: "technician",
+    original_name: "foto.png",
+    mime_type: "image/png",
+    size_bytes: 1024,
+    virus_scanned: true,
+    virus_clean: true,
+    // 17:03 UTC é 02:03 do dia SEGUINTE em Tóquio.
+    created_at: "2026-10-09T17:03:00.000Z",
+  };
+
+  beforeEach(() => {
+    papelDoUsuario = "admin";
+    propsDoChat = {};
+    vi.clearAllMocks();
+  });
+
+  async function montarNoFuso(expediente: unknown, historico: unknown[] = []) {
+    vi.mocked(ticketService.getTicket).mockResolvedValue({ ...TICKET, expediente } as never);
+    vi.mocked(ticketService.getTicketHistory).mockResolvedValue({ items: historico } as never);
+    vi.mocked(ticketService.listTicketNotes).mockResolvedValue([] as never);
+    vi.mocked(attachmentService.getAttachments).mockResolvedValue({ items: [ANEXO] } as never);
+    vi.mocked(surveyService.getTicketSurvey).mockResolvedValue(null as never);
+    vi.mocked(userService.getTechnicians).mockResolvedValue([] as never);
+    vi.mocked(tagService.getTags).mockResolvedValue([] as never);
+    render(
+      <MemoryRouter initialEntries={["/tickets/t1"]}>
+        <Routes>
+          <Route path="/tickets/:id" element={<TicketDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    await screen.findByRole("heading", { name: "Impressora não imprime" });
+  }
+
+  const EXPEDIENTE_TOQUIO = {
+    agora: "2026-10-09T17:00:00.000Z",
+    aberto: true,
+    proxima_virada: "2026-10-09T20:00:00.000Z",
+    fuso: TOQUIO,
+  };
+
+  it("a conversa recebe o fuso do contrato", async () => {
+    await montarNoFuso(EXPEDIENTE_TOQUIO);
+    expect(propsDoChat.fuso).toBe(TOQUIO);
+  });
+
+  it("sem expediente, a conversa recebe o fuso de quem olha", async () => {
+    await montarNoFuso(null);
+    expect(propsDoChat.fuso).toBe(fusoDoNavegador());
+  });
+
+  it('a aba Anexos e o visualizador escrevem a data no fuso do contrato, com "às"', async () => {
+    await montarNoFuso(EXPEDIENTE_TOQUIO);
+    fireEvent.click(screen.getByText("Anexos"));
+
+    const linha = await screen.findByText(/Enviado por Bruno Lima/);
+    expect(linha.textContent).toBe("Enviado por Bruno Lima (Técnico) · 10/10/2026 às 02:03");
+
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "foto.png" }));
+    });
+    const dialogo = screen.getByRole("dialog", { name: "foto.png" });
+    expect(
+      within(dialogo).getByText("Enviado por Bruno Lima (Técnico) · 10/10/2026 às 02:03")
+    ).toBeInTheDocument();
+  });
+
+  const EVENTO_DE_ANEXO = {
+    id: "h9",
+    ticket_id: "t1",
+    user_id: "u9",
+    user_name: "Bruno Lima",
+    user_role: "technician",
+    field: "attachment_added",
+    old_value: null,
+    new_value: "a1",
+    comment: null,
+    created_at: "2026-10-09T17:03:00.000Z",
+  };
+
+  it("a Atividade escreve o evento de anexo no fuso do contrato", async () => {
+    await montarNoFuso(EXPEDIENTE_TOQUIO, [EVENTO_DE_ANEXO]);
+    fireEvent.click(screen.getByText("Atividade"));
+    const quando = await screen.findByText("10/10/2026 às 02:03");
+    expect(quando.tagName).toBe("TIME");
+    expect(quando.getAttribute("datetime")).toBe(EVENTO_DE_ANEXO.created_at);
+  });
+
+  it("na Atividade, anexo sem data válida não ganha um <time> vazio", async () => {
+    await montarNoFuso(EXPEDIENTE_TOQUIO, [{ ...EVENTO_DE_ANEXO, created_at: "lixo" }]);
+    fireEvent.click(screen.getByText("Atividade"));
+    const autoria = await screen.findByText("por Bruno Lima (Técnico)");
+    const entrada = autoria.parentElement!;
+    expect(entrada.querySelector("time")).toBeNull();
+    expect(entrada.textContent).not.toMatch(/Invalid Date|NaN/);
   });
 });
