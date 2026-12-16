@@ -11,6 +11,7 @@ import {
   lookupCep,
   type Equipment,
 } from "../../services/equipmentService";
+import { getApiError } from "../../lib/apiError";
 import { api } from "../../services/api";
 
 // ── Types ──────────────────────────────────────────────────────
@@ -327,9 +328,7 @@ function StepEquipment({ onNext }: { onNext: () => void }) {
       setSerial("");
       setLocation("");
     } catch (err: unknown) {
-      const detail = (err as { response?: { data?: { detail?: string } } })
-        ?.response?.data?.detail;
-      setError(detail ?? "Erro ao adicionar equipamento.");
+      setError(getApiError(err, "Erro ao adicionar equipamento."));
     } finally {
       setAdding(false);
     }

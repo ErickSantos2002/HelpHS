@@ -11,6 +11,7 @@ import { plural } from "./utils";
  *     (backend/app/core/exceptions.py). `{loc, msg}`, o formato cru do
  *     FastAPI, segue aceito por compatibilidade
  *   - resposta sem corpo útil (usa uma mensagem por status HTTP)
+ *   - 5xx: sempre a mensagem fixa do front, com ou sem `detail` (#2741)
  *   - nenhuma resposta (rede caiu, servidor fora do ar, timeout)
  *
  * O resultado é SEMPRE texto: uma tela que desenhasse `detail` cru recebia uma
@@ -42,6 +43,69 @@ const STATUS_FALLBACKS: Record<number, string> = {
   503: "O servidor está indisponível no momento. Tente novamente em instantes.",
   504: "O servidor demorou demais para responder. Tente novamente em instantes.",
 };
+
+/** 5xx fora da tabela acima: o front não sabe o motivo e não repete o do servidor. */
+const MENSAGEM_5XX = "O servidor encontrou um erro. Tente novamente em instantes.";
+
+/**
+ * As orientações do 503 que valem mostrar (#2741, critério 373). O 503 não
+ * traz código estruturado, então a chave é a frase EXATA que o backend devolve
+ * hoje, e o valor é a cópia escrita aqui: o que vai para a tela sai do front,
+ * nunca do servidor. Frase fora da lista, ou alterada no backend, cai na
+ * mensagem fixa do 503. `Map`, e não objeto, para "constructor" e afins não
+ * acharem nada no protótipo.
+ */
+const ORIENTACOES_503 = new Map<string, string>([
+  [
+    "A consulta de CNPJ está indisponível agora. Preencha os dados manualmente.",
+    "A consulta de CNPJ está indisponível agora. Preencha os dados manualmente.",
+  ],
+  [
+    "A consulta de CEP está indisponível agora. Preencha os dados manualmente.",
+    "A consulta de CEP está indisponível agora. Preencha os dados manualmente.",
+  ],
+  [
+    "A recuperação de senha por e-mail ainda não está disponível. Fale com o administrador para redefinir sua senha.",
+    "A recuperação de senha por e-mail ainda não está disponível. Fale com o administrador para redefinir sua senha.",
+  ],
+  [
+    "Não foi possível iniciar a verificação em duas etapas. Tente de novo.",
+    "Não foi possível iniciar a verificação em duas etapas. Tente de novo.",
+  ],
+  [
+    "Não foi possível concluir a verificação. Tente de novo.",
+    "Não foi possível concluir a verificação. Tente de novo.",
+  ],
+  [
+    "O segundo fator não está disponível neste ambiente.",
+    "O segundo fator não está disponível neste ambiente.",
+  ],
+  [
+    "O assistente de IA está desligado neste ambiente.",
+    "O assistente de IA está desligado neste ambiente.",
+  ],
+  [
+    "O assistente de IA está indisponível no momento. Tente novamente mais tarde.",
+    "O assistente de IA está indisponível no momento. Tente novamente mais tarde.",
+  ],
+  ["A telefonia está indisponível no momento.", "A telefonia está indisponível no momento."],
+  [
+    "A mensagem não foi gravada: outra alteração no chamado aconteceu ao mesmo tempo. Envie de novo.",
+    "A mensagem não foi gravada: outra alteração no chamado aconteceu ao mesmo tempo. Envie de novo.",
+  ],
+]);
+
+/**
+ * A mensagem de um 5xx. O texto do servidor só serve de CHAVE para achar uma
+ * orientação do 503; ele mesmo nunca é devolvido.
+ */
+function mensagemDo5xx(status: number, detail: unknown): string {
+  if (status === 503 && typeof detail === "string") {
+    const orientacao = ORIENTACOES_503.get(detail);
+    if (orientacao) return orientacao;
+  }
+  return STATUS_FALLBACKS[status] ?? MENSAGEM_5XX;
+}
 
 /** Mensagens técnicas que ainda chegam em inglês de alguns endpoints. */
 const TRANSLATIONS: Record<string, string> = {
@@ -99,6 +163,13 @@ function describeError(err: unknown): string | null {
     return "Não foi possível falar com o servidor. Verifique sua conexão e tente de novo.";
   }
 
+  // 5xx: mensagem fixa do front, nunca o `detail` do servidor (#2741)
+  const status = axiosErr?.response?.status;
+  if (typeof status === "number" && status >= 500 && status <= 599) {
+    const corpo = axiosErr.response?.data;
+    return mensagemDo5xx(status, corpo && typeof corpo === "object" ? corpo.detail : undefined);
+  }
+
   // 429 com Retry-After: o backend calcula o tempo real da janela do rate
   // limit — quando ele vem, os minutos exatos valem mais que o detail vago.
   // Sem o header (storage indisponível, por exemplo), o fluxo normal segue.
@@ -127,7 +198,6 @@ function describeError(err: unknown): string | null {
     if (message) return message;
   }
 
-  const status = axiosErr?.response?.status;
   if (status && STATUS_FALLBACKS[status]) return STATUS_FALLBACKS[status];
 
   return null;

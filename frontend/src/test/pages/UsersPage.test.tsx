@@ -1022,7 +1022,9 @@ describe("UsersPage — remover a foto de perfil de outra conta", () => {
     await user.click(within(remocao).getByRole("button", { name: "Remover foto" }));
 
     const alerta = await within(remocao).findByRole("alert");
-    expect(alerta).toHaveTextContent("Nao foi possivel remover o arquivo no servidor.");
+    // 5xx: a mensagem fixa do front, não o texto do servidor (#2741)
+    expect(alerta).toHaveTextContent("Erro interno no servidor. Tente novamente em instantes.");
+    expect(alerta).not.toHaveTextContent("Nao foi possivel remover o arquivo no servidor.");
     expect(within(remocao).getByLabelText("Justificativa *")).toHaveValue("Foto imprópria");
     expect(within(remocao).getByRole("button", { name: "Remover foto" })).toBeEnabled();
     expect(toast.success).not.toHaveBeenCalled();
