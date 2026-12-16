@@ -1,4 +1,4 @@
-export const APP_VERSION = "v1.24.0";
+export const APP_VERSION = "v1.25.0";
 
 export type EntryType = "novidade" | "corrigido" | "melhoria";
 
@@ -14,6 +14,20 @@ export interface ChangelogVersion {
 }
 
 export const CHANGELOG: ChangelogVersion[] = [
+  {
+    version: "v1.25.0",
+    date: "16/12/2026",
+    entries: [
+      {
+        type: "melhoria",
+        text: "Conversa do chamado: cada mensagem mostra o dia e a hora em que foi enviada, e a conversa ganha um separador com a data sempre que o dia muda. Fica fácil acompanhar chamados que atravessam vários dias ou foram reabertos.",
+      },
+      {
+        type: "corrigido",
+        text: "Conversa do chamado: as mensagens da equipe da Health & Safety e as do cliente ficam sempre em lados opostos. Antes, quem acompanhava um chamado atendido por outro técnico via a fala do técnico do mesmo lado que a do cliente.",
+      },
+    ],
+  },
   {
     version: "v1.24.0",
     date: "15/12/2026",

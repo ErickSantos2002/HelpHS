@@ -106,6 +106,7 @@ const TABELA_CONGELADA: ReadonlyArray<{
   itens: number;
   resumo: string;
 }> = [
+  { version: "v1.24.0", date: "15/12/2026", itens: 3, resumo: "1ro5s2u-iq" },
   { version: "v1.23.3", date: "04/12/2026", itens: 2, resumo: "1ionms-7f" },
   { version: "v1.23.2", date: "30/11/2026", itens: 2, resumo: "7unj8e-c0" },
   { version: "v1.23.1", date: "24/11/2026", itens: 1, resumo: "1tf0n5-6s" },
