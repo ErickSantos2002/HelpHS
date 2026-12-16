@@ -16,6 +16,11 @@ publicar uma versão nova.
 
 ### Equipamento por empresa — entra desligado (ECE-01, 26/11/2026)
 
+> **Backend implantado em 16/12/2026** (`bcd5f80`, Alembic `u9m8e7r6g5e4`),
+> com `EQUIPAMENTO_POR_EMPRESA` **desligada**. Ver "Registro de implantações
+> — 09/12 e 16/12/2026". A flag continua desligada, e os itens pendentes abaixo
+> continuam valendo.
+
 O equipamento passa a ter uma **empresa**, além do responsável. Com
 `EQUIPAMENTO_POR_EMPRESA` ligada, clientes da mesma empresa enxergam e usam em
 chamados os equipamentos uns dos outros; editar e excluir continua sendo do
@@ -138,6 +143,9 @@ sem mudança de contrato, de permissão nem de backend.
   verificados.
 
 ### Redefinição de senha: a tela não afirma mais o envio, e o log registra a gravação (RS-03 e RS-04, 23/11/2026)
+
+> **Frontend implantado em 16/12/2026 na v1.24.1.** Ver "Registro de
+> implantações — 09/12 e 16/12/2026".
 
 Resultado da auditoria "pedi a redefinição e o e-mail não chegou" (19 a
 23/11/2026). **Sem migration, sem variável nova, sem mudança na resposta da
@@ -815,6 +823,131 @@ silenciosamente arrumada.
 Sinais úteis para quem for fazer: a extensão de prazo (`Prorrogar`) **não**
 está no bundle em 07/10, logo não saiu; o botão-link e a rolagem do quadro
 entraram pelos PRs #32 e #34 e **estão** no ar.
+
+## Registro de implantações — 09/12 e 16/12/2026
+
+Registro efetivo das implantações em produção (EasyPanel, deploy manual, uma
+implantação por serviço em cada janela). Horários em Recife (GMT−3), com o GMT
+entre parênteses. A hora do clique é aproximada; "no ar" é o `Last-Modified`
+do `index.html` (frontend) ou o "Application startup complete" (backend). As
+evidências ficam no repositório de evidências da TI, de acesso restrito, e não
+estão neste arquivo.
+
+| Data | Serviço | Versão / ramo | SHA | No ar |
+|---|---|---|---|---|
+| 09/12/2026 | `helphs-sistema` | v1.23.3, `release/v1.23.3` | `7ca677e6cdabde6df2a0adc506ae77a8960b881c` | 10h13:14 (13:13:14 GMT), bundle `index-ODJgrt0l.js` |
+| 16/12/2026 | `helphs-api` | OPS-FIX-01, `release-candidate/opsfix-backend-r06` | `60e67ae63f373188ca8ca92e5a57d4496b9bc5b2` | 08h10:00 (11:10:00 GMT) |
+| 16/12/2026 | `helphs-sistema` | v1.24.1, `release/v1.24.1` | `8f2e91adace43cdaaafa9689f69977fa8587867f` | 10h04:57 (13:04:57 GMT), bundle `index-C8CJu0rU.js` |
+| 16/12/2026 | `helphs-api` | ECE-01 backend, `release-candidate/ece-backend-r09` | `bcd5f80cfd53f93a5fb753e9753ac60d137a5fb5` | 12h43:47 (15:43:47 GMT) |
+| 16/12/2026 | `helphs-sistema` | v1.25.1, `release/v1.25.1` | `7b5770bd1d0ef544cf88543cc14e5b2692ac45c1` | 13h01:29 (16:01:29 GMT), bundle `index-DoceWehN.js` |
+| 16/12/2026 | `helphs-sistema` | v1.25.2, `release/v1.25.2` | `574e0d141976ceb1b481362c086fbe66503d6db7` | 15h39:12 (18:39:12 GMT), bundle `index-DZyTCA0p.js` |
+
+Estado ao fim de 16/12/2026: API `bcd5f80` (Alembic `u9m8e7r6g5e4`,
+`EQUIPAMENTO_POR_EMPRESA` **desligada**) e frontend v1.25.2.
+
+As releases de frontend foram compostas por cherry-pick sobre a linha de
+release anterior, **sem incorporar a main**. Por isso, o conteúdo implantado
+não é o mesmo da `main` desta data.
+
+### v1.23.3 — dependências de segurança do frontend (SEC-DEP-01, #2765)
+
+- Preparada em 04/12/2026 (data exibida no "O que há de novo?"), com
+  disponibilização planejada para 08/12/2026. **Publicada em 09/12/2026.** A
+  data efetiva vem do `Last-Modified` do `index.html`, medido em 15/12/2026.
+- dompurify atualizado para 3.5.1, que corrige os advisories de segurança do
+  dompurify. Homologada no laboratório `homologacao-release-frontend.yml`
+  (run 48132530064, SUCCESS).
+- Substituída pela v1.24.1 em 16/12/2026. `release/v1.23.3` continua sendo a
+  referência de recuperação da v1.24.1.
+
+### OPS-FIX-01 — backend (#2740, #2741 e #2751)
+
+- Uma implantação manual, por volta das 08h07 (11:07 GMT). Build concluído às
+  11:09:53 GMT e boot até 11:10:00 GMT, **sem** migration nova (Alembic
+  continuou em `t1c2l3o4s5e6`). Backup do banco feito antes da implantação.
+- Validação: contagens antes e depois idênticas; filtros de prioridade e
+  categoria inválidos respondem 422 com as opções válidas; sem sessão, 401;
+  CORS presente nas respostas 200 e 4xx. Nenhum 5xx foi provocado.
+- Recuperação: não acionada.
+
+### v1.24.1 — autenticação, recuperação de senha e consentimento LGPD (RELEASE A)
+
+- Itens: RS-03/RS-04 (#2667), AUTH-UI-01 (#2668) e o frontend do #2751
+  (consentimento LGPD pelo perfil).
+- A v1.24.0 (`440d3e7`) foi preparada em 15/12/2026 e **não chegou a ser
+  implantada**. A v1.24.1 é a mesma entrega, mais o semver 7.8.6
+  (GHSA-rfgr-cjwv-66j6, `17f7ee9`).
+- Clique único às ≈10h03 (≈13:03 GMT). Atualização comprovada pela versão no
+  rodapé, pelo bundle novo e pelos assets (68/68 com 200). O EasyPanel não
+  oferece build sem cache.
+- Validação com escrita autorizada: 9 passos, com conta sintética (criada sem
+  consentimento, consentimento dado pelo titular, redefinição de senha pelo
+  link, resposta neutra para e-mail inexistente). A conta foi **desativada**,
+  não excluída. Telas públicas de acesso conferidas nos dois temas.
+- Limitações:
+  - a confirmação de e-mail só foi vista no estado sem token, porque o estado
+    de sucesso exige um token válido;
+  - achados provisórios não impeditivos, sem correção:
+    - AUTH-AUTOFILL-01: o navegador preenche e-mail e senha de quem está
+      logado no modal "Novo usuário";
+    - USER-LASTLOGIN-01: `last_login` fica vazio depois de um login bem-sucedido.
+- Recuperação disponível: `release/v1.23.3`. Não acionada.
+
+### ECE-01 — equipamento por empresa, backend
+
+- Uma implantação manual, por volta das 12h42 (≈15:42 GMT), com backup do
+  banco verificado antes. No boot, as migrations levaram o banco de
+  `t1c2l3o4s5e6` a `u9m8e7r6g5e4`. Startup completo às 15:43:47 GMT.
+- **`EQUIPAMENTO_POR_EMPRESA` desligada:** é a decisão definitiva desta
+  implantação. A flag não foi ligada.
+- Validação da equipe feita só com leitura. O escopo do cliente **não** foi
+  validado em produção, porque não havia sessão de cliente.
+- Recuperação daqui em diante: **somente** `943ccfb`
+  (`recovery/ece01-pos-u9m8-r09`), nunca `60e67ae` nem `1dff26c`. Não acionada.
+
+### v1.25.1 — conversa do chamado (RELEASE B: CHAT-01 #2746, CHAT-02 #2747)
+
+- Itens:
+  - mensagens da equipe e do cliente sempre em lados opostos;
+  - data e hora completas em cada mensagem e separador quando o dia muda;
+  - testes de tema `11f22df`.
+- Composição: v1.24.0 + `f2e43bc`, `6795153` e `11f22df` + semver 7.8.6. A
+  v1.25.0 (`bd5124f`) foi preparada e **não chegou a ser implantada**.
+- Clique único às ≈13h00 (≈16:00 GMT). Os 69 assets publicados são idênticos
+  ao build local de `7b5770b` depois de normalizados; a única diferença é a URL
+  base da API.
+- Validação só de leitura: data e hora, separadores, lados da conversa,
+  WebSocket "Conectado", temas claro e escuro, larguras de 844 e 660 px. Nenhuma
+  mensagem foi enviada.
+- Limitações:
+  - **não foi executado teste em aparelho físico.** A Central dispensou esse
+    teste; a responsividade foi verificada pela largura da janela do navegador;
+  - a chegada de uma mensagem nova pelo WebSocket não foi exercitada em
+    produção, porque exigiria escrita. Esse comportamento é coberto por teste
+    automatizado.
+- **Ressalva cronológica, mantida como registro e não resolvida em
+  definitivo:**
+  - a sessão recebeu a confirmação operacional de encerramento da inspeção
+    ECE-R14 por volta das 12h59;
+  - a implantação começou por volta das 13h00;
+  - a liberação formal da ECE foi registrada às 13h05.
+- Recuperação disponível: `release/v1.24.1`. Não acionada.
+
+### v1.25.2 — mensagens de erro 5xx (#2741, critério 373)
+
+- Patch `0c2a61b` sobre a v1.25.1: o mesmo `apiError.ts` da PR #154
+  (`4d5e501`), mais 8 leituras diretas de `response.data.detail` migradas para
+  `getApiError` (equipamentos, perfil, primeiro acesso e chat). Erros 5xx
+  mostram sempre a mensagem fixa do frontend, e as mensagens 4xx legítimas
+  ficam preservadas.
+- Homologação local: 2391/2391 testes, mutações de controle mortas.
+- Clique único às ≈15h38 (≈18:38 GMT). Os 69 assets JS/CSS são idênticos ao
+  build local de `574e0d1` depois de normalizados.
+- Validação só de leitura: rodapé, Dashboard, chamados, chat e WebSocket,
+  Perfil e Equipamentos sem erro no console. A correção está presente no código
+  publicado. Nenhum erro 500 foi provocado em produção: o comportamento 5xx foi
+  comprovado por testes unitários e por mutação.
+- Recuperação disponível: `release/v1.25.1`. Não acionada.
 
 ## [v1.19.0] — 07/10/2026
 
