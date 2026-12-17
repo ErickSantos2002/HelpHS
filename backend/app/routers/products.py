@@ -275,6 +275,25 @@ async def _recusa_serie_do_produto(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_SERIE_DUPLICADA)
 
 
+_SERIE_OBRIGATORIA = "Informe o número de série do equipamento."
+
+
+def _exige_serie_do_cliente(serial: str | None) -> None:
+    """
+    422 quando o CLIENTE cadastra ou apaga a série.
+
+    A unicidade `(produto, série)` é o que impede o mesmo aparelho de ser
+    cadastrado duas vezes — mas só vale para quem tem série. Sem ela, o
+    cliente podia cadastrar um aparelho que a empresa dele já tinha, e o
+    técnico ficava com dois registros do mesmo equipamento. A equipe continua
+    podendo cadastrar sem série (inventário antigo, aparelho sem etiqueta).
+    """
+    if not serial:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=_SERIE_OBRIGATORIA
+        )
+
+
 def _para_o_cliente(dados: list[EquipmentResponse], cliente: User) -> list[EquipmentResponse]:
     """Marca o que é do cliente e esconde o responsável do que não é (ECE-01).
 
@@ -878,6 +897,7 @@ async def create_my_equipment(
     # A empresa do aparelho é o vínculo oficial de quem cadastra, lido do banco
     # com a conta travada — ver "A empresa do equipamento". O corpo não tem o
     # campo: o cliente não escolhe empresa.
+    _exige_serie_do_cliente(body.serial_number)
     empresa = await _trava_conta_e_le_empresa(db, actor.id)
     await get_or_404(db, Product, product_id, "Product not found")
 
@@ -969,6 +989,11 @@ async def update_my_equipment(
     await _trava_conta_e_le_empresa(db, actor.id)
     equipment = await get_or_404(db, Equipment, equipment_id, _EQUIPAMENTO_NAO_ENCONTRADO)
     _check_equipment_owner(equipment, actor)
+
+    # Editar sem mandar a série mantém a que está (inclusive a falta dela, nos
+    # aparelhos antigos); mandar vazia é apagar, e isso o cliente não pode.
+    if "serial_number" in body.model_fields_set:
+        _exige_serie_do_cliente(body.serial_number)
 
     if body.serial_number and body.serial_number != equipment.serial_number:
         await _recusa_serie_do_produto(

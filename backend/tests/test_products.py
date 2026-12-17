@@ -859,7 +859,7 @@ async def test_client_cannot_set_owner_on_self_service_create(patch_redis):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         resp = await c.post(
             f"/api/v1/equipment/my?product_id={_PRODUCT_ID}",
-            json={"name": "Meu Titan", "owner_id": str(outro)},
+            json={"name": "Meu Titan", "serial_number": "SN-DONO", "owner_id": str(outro)},
         )
 
     assert resp.status_code == 201, resp.text
@@ -938,7 +938,11 @@ async def test_refusal_is_indistinguishable_from_not_found(patch_redis):
 # vazia, que é o comportamento de hoje.
 
 _VERBOS_DE_ESCRITA = [
-    ("post", f"/api/v1/equipment/my?product_id={_PRODUCT_ID}", {"name": "Titan"}),
+    (
+        "post",
+        f"/api/v1/equipment/my?product_id={_PRODUCT_ID}",
+        {"name": "Titan", "serial_number": "SN-1"},
+    ),
     ("patch", f"/api/v1/equipment/my/{_EQUIP_ID}", {"name": "Outro nome"}),
     ("delete", f"/api/v1/equipment/my/{_EQUIP_ID}", None),
 ]
@@ -971,7 +975,12 @@ async def test_client_still_writes_through_self_service(patch_redis, metodo, url
 
     equip = _mock_equipment()
     equip.owner_id = _CLIENT.id
-    app.dependency_overrides[get_db] = _db_por_entidade(products=_mock_product(), equipments=equip)
+    # O cadastro manda série (obrigatória para o cliente), e o mock devolveria
+    # este mesmo aparelho na checagem de série repetida — o 409 seria do mock.
+    equipamentos = None if metodo == "post" else equip
+    app.dependency_overrides[get_db] = _db_por_entidade(
+        products=_mock_product(), equipments=equipamentos
+    )
     _override_user(_CLIENT)
 
     kwargs = {"json": corpo} if corpo is not None else {}
@@ -1649,3 +1658,62 @@ async def test_cadastro_com_serie_existente_nao_muda_nem_vincula_nada(patch_redi
     ], "a tentativa vinculou o cliente ao aparelho existente"
     gen.session.add.assert_not_called()
     gen.session.commit.assert_not_called()
+
+
+# ── Série obrigatória no cadastro do cliente ───────────────────────────────
+#
+# Sem série, a unicidade `(produto, série)` não alcança o aparelho, e o cliente
+# podia cadastrar de novo um equipamento que a empresa já tinha. A equipe
+# continua cadastrando sem série.
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("corpo", [{}, {"serial_number": None}, {"serial_number": "   "}])
+async def test_cliente_nao_cadastra_equipamento_sem_serie(patch_redis, corpo):
+    from app.core.database import get_db
+
+    app.dependency_overrides[get_db] = _db_por_entidade(products=_mock_product(), equipments=None)
+    _override_user(_CLIENT)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        resp = await c.post(
+            f"/api/v1/equipment/my?product_id={_PRODUCT_ID}",
+            json={"name": "Meu Titan", **corpo},
+        )
+
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"] == "Informe o número de série do equipamento."
+
+
+@pytest.mark.asyncio
+async def test_cliente_nao_apaga_a_serie_na_edicao(patch_redis):
+    from app.core.database import get_db
+
+    equip = _mock_equipment()
+    equip.owner_id = _CLIENT.id
+    app.dependency_overrides[get_db] = _db_por_entidade(equipments=equip)
+    _override_user(_CLIENT)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        resp = await c.patch(
+            f"/api/v1/equipment/my/{_EQUIP_ID}", json={"name": "X", "serial_number": ""}
+        )
+
+    assert resp.status_code == 422, resp.text
+
+
+@pytest.mark.asyncio
+async def test_cliente_edita_aparelho_antigo_sem_mandar_serie(patch_redis):
+    """O aparelho antigo, cadastrado sem série, continua editável pelo nome."""
+    from app.core.database import get_db
+
+    equip = _mock_equipment()
+    equip.owner_id = _CLIENT.id
+    equip.serial_number = None
+    app.dependency_overrides[get_db] = _db_por_entidade(equipments=equip)
+    _override_user(_CLIENT)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        resp = await c.patch(f"/api/v1/equipment/my/{_EQUIP_ID}", json={"name": "Renomeado"})
+
+    assert resp.status_code == 200, resp.text

@@ -332,10 +332,24 @@ describe("EquipmentPage — erro de validação do servidor", () => {
     await user.click(screen.getAllByRole("button", { name: "Adicionar equipamento" })[0]);
     const dialogo = await screen.findByRole("dialog");
     await user.type(within(dialogo).getByLabelText("Nome do equipamento *"), "Detector 10");
+    await user.type(within(dialogo).getByLabelText("Número de série *"), "SN-10");
     await user.click(within(dialogo).getByRole("button", { name: "Adicionar equipamento" }));
 
     expect(await screen.findByText("Deve ter no máximo 100 caractere(s)")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Meus equipamentos" })).toBeInTheDocument();
+  });
+
+  it("adicionar sem número de série é recusado antes de ir ao servidor", async () => {
+    const user = userEvent.setup();
+    await montar();
+
+    await user.click(screen.getAllByRole("button", { name: "Adicionar equipamento" })[0]);
+    const dialogo = await screen.findByRole("dialog");
+    await user.type(within(dialogo).getByLabelText("Nome do equipamento *"), "Detector 10");
+    await user.click(within(dialogo).getByRole("button", { name: "Adicionar equipamento" }));
+
+    expect(await within(dialogo).findByText("Informe o número de série")).toBeInTheDocument();
+    expect(equipmentService.createMyEquipment).not.toHaveBeenCalled();
   });
 
   it("editar mostra a mensagem do 422", async () => {

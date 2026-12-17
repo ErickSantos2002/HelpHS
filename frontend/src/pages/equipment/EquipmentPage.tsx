@@ -117,16 +117,21 @@ const FILTROS: { chave: Filtro; rotulo: string }[] = [
 
 // ── Schema ────────────────────────────────────────────────────
 
+// Série obrigatória: é ela que impede o mesmo aparelho de ser cadastrado duas
+// vezes (o servidor recusa produto + série repetidos). Sem série, nada barrava
+// o cliente de cadastrar de novo um equipamento que a empresa já tinha.
+const serieObrigatoria = z.string().trim().min(1, "Informe o número de série");
+
 const equipSchema = z.object({
   product_id: z.string().min(1, "Selecione um produto"),
   name: z.string().min(1, "Nome obrigatório"),
-  serial_number: z.string().optional(),
+  serial_number: serieObrigatoria,
   location: z.string().optional(),
 });
 
 const editSchema = z.object({
   name: z.string().min(1, "Nome obrigatório"),
-  serial_number: z.string().optional(),
+  serial_number: serieObrigatoria,
   location: z.string().optional(),
 });
 
@@ -168,7 +173,7 @@ function AddModal({ products, onClose, onAdded }: {
     try {
       const eq = await createMyEquipment(values.product_id, {
         name: values.name,
-        serial_number: values.serial_number || null,
+        serial_number: values.serial_number,
         location: values.location || null,
       });
       onAdded(eq);
@@ -218,7 +223,12 @@ function AddModal({ products, onClose, onAdded }: {
           {...form.register("name")}
         />
         <div className="grid grid-cols-2 gap-3">
-          <Input label="Número de série" placeholder="ex: SN-001234" {...form.register("serial_number")} />
+          <Input
+            label="Número de série *"
+            placeholder="ex: SN-001234"
+            error={form.formState.errors.serial_number?.message}
+            {...form.register("serial_number")}
+          />
           <Input label="Localização" placeholder="ex: Sala 201" {...form.register("location")} />
         </div>
         <ModalFooter>
@@ -252,7 +262,7 @@ function EditModal({ equipment, onClose, onSaved }: {
     try {
       const updated = await updateMyEquipment(equipment.id, {
         name: values.name,
-        serial_number: values.serial_number || null,
+        serial_number: values.serial_number,
         location: values.location || null,
       });
       onSaved(updated);
@@ -272,7 +282,12 @@ function EditModal({ equipment, onClose, onSaved }: {
           {...form.register("name")}
         />
         <div className="grid grid-cols-2 gap-3">
-          <Input label="Número de série" placeholder="ex: SN-001234" {...form.register("serial_number")} />
+          <Input
+            label="Número de série *"
+            placeholder="ex: SN-001234"
+            error={form.formState.errors.serial_number?.message}
+            {...form.register("serial_number")}
+          />
           <Input label="Localização" placeholder="ex: Sala 201" {...form.register("location")} />
         </div>
         <ModalFooter>

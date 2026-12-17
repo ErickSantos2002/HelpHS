@@ -263,6 +263,7 @@ describe("OnboardingPage — o passo dos equipamentos", () => {
     await irParaEquipamentos();
 
     await userEvent.type(await screen.findByLabelText("Nome do equipamento"), "Detector");
+    await userEvent.type(screen.getByLabelText("Número de série"), "SN-1");
     await userEvent.click(screen.getByRole("button", { name: "Adicionar e continuar" }));
 
     expect(
@@ -411,9 +412,23 @@ describe("OnboardingPage — erro de validação ao adicionar equipamento", () =
     await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
 
     await userEvent.type(await screen.findByLabelText("Nome do equipamento"), "Detector 10");
+    await userEvent.type(screen.getByLabelText("Número de série"), "SN-10");
     await userEvent.click(screen.getByRole("button", { name: "+ Adicionar equipamento" }));
 
     expect(await screen.findByText("Deve ter no máximo 200 caractere(s)")).toBeTruthy();
+    expect(screen.getByText("Passo 2 de 3 — Equipamentos")).toBeTruthy();
+  });
+
+  it("sem número de série, não cadastra e diz o que falta", async () => {
+    render(<OnboardingPage />);
+    await preencherEmpresa();
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+    await userEvent.type(await screen.findByLabelText("Nome do equipamento"), "Detector 11");
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar e continuar" }));
+
+    expect(await screen.findByText("Número de série é obrigatório.")).toBeTruthy();
+    expect(equipmentService.createMyEquipment).not.toHaveBeenCalled();
     expect(screen.getByText("Passo 2 de 3 — Equipamentos")).toBeTruthy();
   });
 });

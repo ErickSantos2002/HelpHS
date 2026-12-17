@@ -318,12 +318,17 @@ function StepEquipment({ onNext }: { onNext: () => void }) {
       setError("Nome do equipamento é obrigatório.");
       return false;
     }
+    // A série é o que impede o mesmo aparelho de entrar duas vezes.
+    if (!serial.trim()) {
+      setError("Número de série é obrigatório.");
+      return false;
+    }
     setAdding(true);
     setError(null);
     try {
       const eq = await createMyEquipment(productId, {
         name: name.trim(),
-        serial_number: serial.trim() || null,
+        serial_number: serial.trim(),
         location: location.trim() || null,
       });
       setMyEquipments((prev) => [...prev, eq]);
@@ -419,6 +424,7 @@ function StepEquipment({ onNext }: { onNext: () => void }) {
               value={serial}
               onChange={(e) => setSerial(e.target.value)}
               placeholder="Ex: WATFR01-12453"
+              required
             />
             <Input
               label="Localização"
