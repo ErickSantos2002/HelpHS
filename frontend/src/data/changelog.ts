@@ -1,4 +1,4 @@
-export const APP_VERSION = "v1.25.2";
+export const APP_VERSION = "v1.26.0";
 
 export type EntryType = "novidade" | "corrigido" | "melhoria";
 
@@ -14,6 +14,52 @@ export interface ChangelogVersion {
 }
 
 export const CHANGELOG: ChangelogVersion[] = [
+  {
+    version: "v1.26.0",
+    date: "17/12/2026",
+    entries: [
+      {
+        type: "novidade",
+        text: "Vínculo de empresa mais rápido: quando um cliente informa a empresa no cadastro, a equipe recebe um aviso no sino e vê o pedido em Grupos › Solicitações, com o número de pendências ao lado de Grupos. Se a empresa já está cadastrada, um clique vincula o cliente; se não está, a equipe escolhe o grupo e a cria ali mesmo.",
+      },
+      {
+        type: "novidade",
+        text: "Dashboards e Relatórios por período: as três telas usam os mesmos períodos (Hoje, Ontem, Últimos 7 dias, Últimos 30 dias, Este mês, Mês passado e Personalizado), contados no calendário de Recife, e o relatório pode ser baixado. Cada bloco que falhar mostra o motivo e um botão para tentar de novo, sem derrubar o resto da tela.",
+      },
+      {
+        type: "novidade",
+        text: "Equipamentos por empresa: a equipe passa a ver e filtrar a empresa de cada equipamento nas telas de Equipamentos, Produtos e Grupos.",
+      },
+      {
+        type: "melhoria",
+        text: "Número de série obrigatório ao cadastrar equipamento. O sistema também reconhece a mesma série escrita de outro jeito (com letras maiúsculas ou minúsculas, espaços ou hífens), o que evita o mesmo aparelho cadastrado duas vezes.",
+      },
+      {
+        type: "melhoria",
+        text: "Cadastro de usuários e produtos: o telefone aparece marcado como obrigatório para clientes, e a escolha de empresa já mostra a lista ao abrir, sem precisar digitar.",
+      },
+      {
+        type: "corrigido",
+        text: "Primeiro acesso: o equipamento preenchido e ainda não adicionado é cadastrado ao continuar, em vez de se perder, e \"Abrir primeiro chamado\" leva direto à tela de novo chamado.",
+      },
+      {
+        type: "corrigido",
+        text: "Senha errada no login mostra o aviso sem recarregar a página e mantém o e-mail digitado.",
+      },
+      {
+        type: "corrigido",
+        text: "Avisos de preenchimento aparecem no próprio formulário em vez de travar a tela, e um erro inesperado mostra \"Algo deu errado nesta tela\" com opções para tentar de novo.",
+      },
+      {
+        type: "corrigido",
+        text: "Excluir grupo ou empresa que ainda tem clientes ou equipamentos mostra o motivo dentro do próprio aviso, em vez de deixar a pergunta aberta.",
+      },
+      {
+        type: "corrigido",
+        text: "O navegador não preenche mais o formulário de novo usuário com o login de quem está usando o sistema, e o último acesso de cada usuário passa a ser registrado.",
+      },
+    ],
+  },
   {
     version: "v1.25.2",
     date: "16/12/2026",
