@@ -106,6 +106,12 @@ const TABELA_CONGELADA: ReadonlyArray<{
   itens: number;
   resumo: string;
 }> = [
+  { version: "v1.25.1", date: "16/12/2026", itens: 2, resumo: "2tmsj2-cw" },
+  { version: "v1.24.1", date: "16/12/2026", itens: 3, resumo: "1ro5s2u-iq" },
+  { version: "v1.23.3", date: "04/12/2026", itens: 2, resumo: "1ionms-7f" },
+  { version: "v1.23.2", date: "30/11/2026", itens: 2, resumo: "7unj8e-c0" },
+  { version: "v1.23.1", date: "24/11/2026", itens: 1, resumo: "1tf0n5-6s" },
+  { version: "v1.23.0", date: "29/10/2026", itens: 6, resumo: "z7u9r2-r0" },
   { version: "v1.22.0", date: "16/10/2026", itens: 5, resumo: "1vsxww5-qg" },
   { version: "v1.21.0", date: "13/10/2026", itens: 3, resumo: "gbd8sj-ew" },
   { version: "v1.20.0", date: "13/10/2026", itens: 4, resumo: "186kcik-fq" },
