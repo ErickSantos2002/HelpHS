@@ -62,13 +62,18 @@ interna da TI, fora do repositório.
 - **No frontend, main ≠ produção.** Desde a v1.23.0, as releases de frontend
   são montadas por cherry-pick na linha `release/*`, **sem incorporar a main**.
   Algumas telas que estão na `main` **não** foram publicadas (seção 4.4).
-- **No backend, o código-fonte da main é igual ao da referência implantada.**
-  A pasta `backend/` da `main` (`dbc6069`) é idêntica à de `bcd5f80` (`git diff`
-  vazio, conferido em 17/12). Isso é igualdade de **código-fonte**. Não garante
-  igualdade de imagem executada, de configuração nem de variáveis de ambiente.
-- **CI da main vermelho** desde 16/12, por um advisory novo em dependência de
-  desenvolvimento do frontend (seção 6). Na `main`, a correção não foi
-  integrada.
+- **No backend, a main está um passo à frente da referência implantada.** Em
+  `dbc6069` (16/12), a pasta `backend/` era idêntica à de `bcd5f80` (`git diff`
+  vazio). Desde a PR #156 (17/12), a `main` tem a mais:
+  - a correção de USER-LASTLOGIN-01;
+  - a versão 1.25.2.
+
+  Não há confirmação de que essas duas mudanças estejam implantadas. Mesmo onde
+  o código-fonte é igual, isso não garante igualdade de imagem executada, de
+  configuração nem de variáveis de ambiente.
+- **CI da main:** falhou em `dbc6069` (16/12) por um advisory novo numa
+  dependência de desenvolvimento do frontend (seção 6). A atualização do vite
+  foi integrada em 17/12 pela PR #156. O CI pós-main de `7640608` passou.
 - **Recuperação:**
   - backend, **só** `943ccfb` (`recovery/ece01-pos-u9m8-r09`);
   - frontend, `release/v1.25.1`.
@@ -80,8 +85,8 @@ interna da TI, fora do repositório.
   - assistente de IA completo com LLM;
   - equipamentos por empresa.
   - Nenhuma deve ser ligada sem autorização (seção 9.14).
-- **Contribuição posterior ao ciclo encerrado em 16/12:** a PR #156, do Welton
-  (seção 7).
+- **Contribuição posterior ao ciclo encerrado em 16/12:** a PR #156, do Welton,
+  foi integrada em 17/12, sem publicação confirmada (seção 7).
 
 ## 2. Estado de referência
 
@@ -89,13 +94,13 @@ interna da TI, fora do repositório.
 |---|---|---|
 | Frontend em produção | v1.25.2, `574e0d141976ceb1b481362c086fbe66503d6db7` | Registro do [Changelog.md](Changelog.md) de 16/12. O SHA é a ponta de `release/v1.25.2` (conferido em 17/12) |
 | Backend em produção | `bcd5f80cfd53f93a5fb753e9753ac60d137a5fb5` | Registro do Changelog.md. É a ponta de `release-candidate/ece-backend-r09` (conferido em 17/12) |
-| Main | `dbc606979c322fd83b83373c4c44fa9b8f183b54` | `origin/main` em 17/12: merge da PR #155, só no `Changelog.md` |
+| Main | `76406081487170b3291ebb1791b746278c1e2898` | `origin/main` em 17/12: merge da PR #156. Antes era `dbc6069`, merge da PR #155 |
 | Alembic | `u9m8e7r6g5e4`, head único da main | Registro para o banco; a cadeia de arquivos foi conferida em 17/12 |
 | PostgreSQL de produção | 17.11 | Informação histórica de coordenação, **não remedida** |
 | `EQUIPAMENTO_POR_EMPRESA` | desligada; o padrão é `False` em `backend/app/core/config.py` | Registro para o ambiente; código conferido |
 | Auto-deploy | desligado | Registro |
-| CodeQL pós-main em `dbc6069` | aprovado | GitHub Actions, conferido em 17/12 |
-| CI pós-main em `dbc6069` | **falhou** no job Frontend, no gate de dependências | GitHub Actions, conferido em 17/12 |
+| CodeQL pós-main | aprovado em `dbc6069` e em `7640608` | GitHub Actions, conferido em 17/12 |
+| CI pós-main | **falhou** em `dbc6069`, no job Frontend, no gate de dependências. Em `7640608`, **passou** | GitHub Actions, conferido em 17/12 |
 
 ## 3. Mudanças desde agosto de 2026, por tema
 
@@ -201,16 +206,21 @@ interna da TI, fora do repositório.
 Conferido em 17/12: estas PRs **não** estão na base da v1.23.0 e não foram
 levadas por cherry-pick à linha `release/*`. A parte **backend** delas está no
 código da referência implantada (seção 1). A parte **frontend** não foi
-publicada.
+publicada. O [Changelog.md](Changelog.md) traz um quadro com a mesma conferência,
+item por item, em "Situação em 17/12/2026: o que destas seções já está no ar".
 
 - F1-B-01: interface do login com senha errada (PR #101).
-- F1-B-02: exibição do 422 e ErrorBoundary na raiz (PR #102).
+- F1-B-02: ErrorBoundary na raiz e ajustes de tela (PR #102). Publicação
+  **parcial**: o `apiError.ts` está no ar desde a v1.23.2.
 - F1-B-03b: períodos e blocos independentes nos dashboards (PR #104).
 - F1-C-01a: download real de CSV e PDF (PR #107).
 - F1-D1: interface da exclusão segura de grupos e empresas (PR #108).
 - ECE-01: interface de equipamentos compartilhados (PR #117).
 - Parte das atualizações de dependências do front (PRs #126 e #127). A v1.23.3
   levou o próprio conjunto.
+- PR #156 (17/12): AUTH-AUTOFILL-01 no front, vite 6.4.6 e alinhamento da
+  versão. A parte de backend da mesma PR, USER-LASTLOGIN-01, também não tem
+  implantação confirmada.
 
 Para conferir um item:
 
@@ -233,8 +243,9 @@ conteúdo antes de concluir.
 - ANON-02 e ANON-03.
 - Backfill da empresa do cliente e do equipamento. São scripts avulsos e nunca
   foram executados em dados reais.
-- Reconciliar a seção `[Não publicado]` do Changelog.md: parte dos itens já está
-  em produção, como o próprio arquivo registra.
+- Reconciliar a seção `[Não publicado]` do Changelog.md. O quadro de 17/12 já
+  indica o que está no ar, mas continua a dívida de reconciliação das seções
+  antigas (v1.15.0 a v1.18.0), registrada no próprio arquivo.
 - Os itens das seções 6 e 7.
 
 ### 4.7 Propostas não implementadas
@@ -366,10 +377,10 @@ antes:
 | Campo | Valor |
 |---|---|
 | Advisory | GHSA-p4f5-76q4-ffq7, crítico, afeta o **servidor de desenvolvimento** do Vite |
-| Versão na `main` e na v1.25.2 | vite 6.4.5 (`frontend/package-lock.json`), `devDependency` |
-| Versão corrigida indicada | 6.4.6 |
+| Versão na `main` | vite **6.4.6** desde 17/12 (PR #156). Até `dbc6069` era 6.4.5 |
+| Versão na `release/v1.25.2` (publicada) | vite 6.4.5, `devDependency` |
 | Efeito | O CI pós-main de `dbc6069` falhou no gate de dependências |
-| Situação na `main` | Sem correção e sem exceção em `.github/dependencias-conhecidas.toml` |
+| Situação por escopo | **`main`:** correção integrada, e o CI pós-main de `7640608` passou no gate de dependências. **Releases futuras:** a composição ainda precisa ser verificada, porque a linha `release/*` herda o vite 6.4.5. **Exceção:** não há nenhuma em `.github/dependencias-conhecidas.toml`. A pendência não está encerrada enquanto as releases futuras não forem verificadas |
 
 - **Avaliação anterior de exposição** (registro de 16/12, não remedida):
   - o frontend de produção é servido como arquivos estáticos por nginx (ver
@@ -378,14 +389,12 @@ antes:
   - o risco recai sobre ambientes que rodam `npm run dev` com a porta exposta,
     como máquinas de desenvolvimento.
   - Isso **reduz** a exposição. Não prova que o risco é zero.
-- **Caminhos possíveis:**
-  - atualizar para 6.4.6;
-  - ou registrar uma exceção com classe e prazo, conforme a regra de
-    `.github/dependencias-conhecidas.toml`.
-- **Proposta em aberto:** em 17/12, a PR #156 passou a conter uma atualização do
-  vite para 6.4.6 (seção 7). Enquanto a correção não chegar à `main`, o job
-  Frontend falha para PRs que partem da `main` sem ela. Leia a causa da falha
-  antes de concluir que a PR quebrou algo.
+- **PRs antigas:** uma PR criada a partir de uma `main` anterior a 17/12 ainda
+  pode falhar no job Frontend por esse alerta. Leia a causa da falha antes de
+  concluir que a PR quebrou algo.
+- **Releases futuras do frontend:** uma release montada sobre a linha
+  `release/*` precisa levar o vite corrigido, senão o gate do laboratório volta
+  a falhar.
 
 **Outras dependências:** o gate do CI e a baseline
 `.github/dependencias-conhecidas.toml` são a fonte de verdade.
@@ -401,8 +410,8 @@ antes:
 | Item | Classe | Situação |
 |---|---|---|
 | Chamado de cliente afetado pelo estouro do SLA | Defeito comprovado | A correção BIGINT está implantada. O encerramento efetivo do chamado não foi confirmado. A conferência deve ser feita pela interface, respeitando o estado operacional real, sem escrita direta no banco |
-| AUTH-AUTOFILL-01 | Achado, não impeditivo | O navegador preenche os dados de quem está logado no modal "Novo usuário". **Correção proposta pelo Welton na PR #156** |
-| USER-LASTLOGIN-01 | Achado, não impeditivo | `last_login` fica vazio depois de um login bem-sucedido. **Correção proposta pelo Welton na PR #156** |
+| AUTH-AUTOFILL-01 | Achado, não impeditivo | O navegador preenche os dados de quem está logado no modal "Novo usuário". Correção do Welton **integrada** na `main` (PR #156). **Publicação não confirmada** |
+| USER-LASTLOGIN-01 | Achado, não impeditivo | `last_login` fica vazio depois de um login bem-sucedido. Correção do Welton **integrada** na `main` (PR #156). **Implantação não confirmada** |
 | CHAT-RECON-01 | Achado | Uma mensagem enviada durante a queda do socket só aparece depois de recarregar a página. É comportamento antigo |
 | Preparação cadastral da ECE-01 | Demanda futura | Antes de ligar a flag: associar equipamentos e clientes às empresas e decidir sobre o histórico |
 | Outros achados | — | Achados de segurança e de infraestrutura ainda não tratados estão na documentação interna da TI, e não neste repositório público |
@@ -410,17 +419,18 @@ antes:
 **PR #156 (Welton):**
 - É uma contribuição **posterior** ao encerramento do ciclo de entregas do
   Rickelme em 16/12/2026.
-- Na última consulta, em 17/12, estava **aberta e não integrada**.
-- **Primeira consulta, com a head original:**
-  - Frontend falhou pelo alerta do Vite;
-  - GitGuardian falhou, com causa não investigada.
-- **Depois disso:** a PR recebeu um commit que atualiza o vite para 6.4.6.
-  Nessa head, Frontend, CodeQL e GitGuardian passaram, e o Backend estava em
-  execução.
-- **Mudança de versão:** a PR também altera a versão da main, em
-  `changelog.ts` e em `backend/app/__init__.py`.
-- **Integrada ≠ publicada:** mesmo depois do merge, as correções só chegam ao
-  usuário numa release de frontend e numa implantação da API.
+- **Situação:** **integrada** na `main` em 17/12/2026, com o merge
+  `7640608`.
+- **Conteúdo:**
+  - correções de AUTH-AUTOFILL-01 e USER-LASTLOGIN-01;
+  - vite 6.4.6;
+  - alinhamento da versão da `main` com a v1.25.2 publicada (`changelog.ts` e
+    `backend/app/__init__.py`);
+  - um quadro no Changelog.md com o que já está no ar.
+- **Checks:** na head final, todos os checks da PR passaram.
+- **Integrada ≠ publicada:** as correções só chegam ao usuário com uma release
+  de frontend e uma implantação da API. Até a última consulta, não havia
+  confirmação de nenhuma das duas.
 
 ## 8. Demandas
 
@@ -605,8 +615,10 @@ cd frontend && npm ci && python ../.github/scripts/verifica_dependencias.py
    implantações".
 
 **Versões do changelog conferidas em 17/12:**
-- o `changelog.ts` da `main` vai até a **v1.23.0**;
-- as versões de v1.23.1 a v1.25.2 vivem nas branches `release/*`;
+- o `changelog.ts` da `main` vai até a **v1.25.2**, que é o `APP_VERSION`, e o
+  backend está em `1.25.2`; isso desde a PR #156, porque antes a `main` parava
+  na v1.23.0;
+- as versões de v1.23.1 a v1.25.2 nasceram nas branches `release/*`;
 - a v1.24.0 e a v1.25.0 foram preparadas e **não** foram implantadas.
 
 ### 9.12 Identificar a versão em produção
@@ -719,7 +731,8 @@ Peça acesso à TI. Esta Parte I não depende desse material para ser entendida.
 
 - **Data de referência:** 17/12/2026. Os fatos de produção vão até 16/12/2026.
 - **Última referência Git verificada:** `origin/main` =
-  `dbc606979c322fd83b83373c4c44fa9b8f183b54`, em 17/12/2026.
+  `76406081487170b3291ebb1791b746278c1e2898`, em 17/12/2026, depois do merge da
+  PR #156.
 - **Limitações das fontes:**
   - o estado de produção vem do registro de 16/12 e **não** foi remedido;
   - o PostgreSQL 17.11 é informação histórica não remedida;
