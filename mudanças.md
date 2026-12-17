@@ -1,11 +1,753 @@
 # Mudanças — Rickelme David
 
-Registro do trabalho feito por **Rickelme David** neste repositório, por data.
-O changelog do produto (o que o cliente vê) fica em
-`frontend/src/data/changelog.ts`; o changelog do repositório, para devs, é o
+Registro do trabalho feito por **Rickelme David** neste repositório. O arquivo
+tem duas partes:
+
+- **Parte I — Guia de transição técnica (17/12/2026):** o estado do sistema, o
+  que está no ar e o que não está, as pendências e o caminho para continuar o
+  trabalho. Foi escrita para quem assume a manutenção, a começar pelo Welton.
+- **Parte II — Registro datado (18/08 a 27/10/2026):** o diário original,
+  preservado sem alteração. A situação descrita em cada entrada ("nada está no
+  ar", "sem PR") vale **na data da entrada**. A situação vigente está na
+  Parte I.
+
+O changelog do produto, que é o que o cliente vê, fica em
+`frontend/src/data/changelog.ts`. O changelog do repositório, para devs, é o
 [Changelog.md](Changelog.md).
 
 ---
+
+# Parte I — Guia de transição técnica (17/12/2026)
+
+## Índice
+
+1. [Resumo executivo](#1-resumo-executivo)
+2. [Estado de referência](#2-estado-de-referência)
+3. [Mudanças desde agosto de 2026, por tema](#3-mudanças-desde-agosto-de-2026-por-tema)
+4. [Situação das funcionalidades](#4-situação-das-funcionalidades)
+5. [Banco de dados, migrations e recuperação](#5-banco-de-dados-migrations-e-recuperação)
+6. [Segurança de dependências](#6-segurança-de-dependências)
+7. [Pendências e achados](#7-pendências-e-achados)
+8. [Demandas](#8-demandas)
+9. [Guia prático de manutenção](#9-guia-prático-de-manutenção)
+10. [Erros de processo que não devem se repetir](#10-erros-de-processo-que-não-devem-se-repetir)
+11. [Documentação complementar](#11-documentação-complementar)
+12. [Estado desta documentação](#12-estado-desta-documentação)
+
+**Como ler as fontes.**
+- **"Conferido em 17/12":** lido no Git ou no GitHub nessa data, só leitura.
+- **"Registro":** o dado vem de um documento ou relatório e **não** foi
+  remedido.
+
+Produção **não** foi acessada para escrever este guia.
+
+**Repositório público.** Este arquivo não traz:
+- credenciais;
+- endereços de infraestrutura;
+- dados de clientes;
+- identificadores de chamados ou demandas internas;
+- métricas administrativas;
+- conteúdo de evidências.
+
+O que é necessário para a manutenção, mas restrito, está em documentação
+interna da TI, fora do repositório.
+
+## 1. Resumo executivo
+
+- **Produção (registro de 16/12/2026):**
+  - API no commit `bcd5f80`, com o banco no Alembic `u9m8e7r6g5e4`;
+  - frontend **v1.25.2** (`574e0d1`);
+  - `EQUIPAMENTO_POR_EMPRESA` **desligada**;
+  - deploy manual.
+- **No frontend, main ≠ produção.** Desde a v1.23.0, as releases de frontend
+  são montadas por cherry-pick na linha `release/*`, **sem incorporar a main**.
+  Algumas telas que estão na `main` **não** foram publicadas (seção 4.4).
+- **No backend, o código-fonte da main é igual ao da referência implantada.**
+  A pasta `backend/` da `main` (`dbc6069`) é idêntica à de `bcd5f80` (`git diff`
+  vazio, conferido em 17/12). Isso é igualdade de **código-fonte**. Não garante
+  igualdade de imagem executada, de configuração nem de variáveis de ambiente.
+- **CI da main vermelho** desde 16/12, por um advisory novo em dependência de
+  desenvolvimento do frontend (seção 6). Na `main`, a correção não foi
+  integrada.
+- **Recuperação:**
+  - backend, **só** `943ccfb` (`recovery/ece01-pos-u9m8-r09`);
+  - frontend, `release/v1.25.1`.
+  - Voltar a API para uma imagem que não conhece `u9m8e7r6g5e4` **impede a API
+    de subir** (seção 5).
+- **Prontas e não ativas:**
+  - MFA para a equipe;
+  - aceite obrigatório da Política;
+  - assistente de IA completo com LLM;
+  - equipamentos por empresa.
+  - Nenhuma deve ser ligada sem autorização (seção 9.14).
+- **Contribuição posterior ao ciclo encerrado em 16/12:** a PR #156, do Welton
+  (seção 7).
+
+## 2. Estado de referência
+
+| Item | Valor | Fonte e conferência |
+|---|---|---|
+| Frontend em produção | v1.25.2, `574e0d141976ceb1b481362c086fbe66503d6db7` | Registro do [Changelog.md](Changelog.md) de 16/12. O SHA é a ponta de `release/v1.25.2` (conferido em 17/12) |
+| Backend em produção | `bcd5f80cfd53f93a5fb753e9753ac60d137a5fb5` | Registro do Changelog.md. É a ponta de `release-candidate/ece-backend-r09` (conferido em 17/12) |
+| Main | `dbc606979c322fd83b83373c4c44fa9b8f183b54` | `origin/main` em 17/12: merge da PR #155, só no `Changelog.md` |
+| Alembic | `u9m8e7r6g5e4`, head único da main | Registro para o banco; a cadeia de arquivos foi conferida em 17/12 |
+| PostgreSQL de produção | 17.11 | Informação histórica de coordenação, **não remedida** |
+| `EQUIPAMENTO_POR_EMPRESA` | desligada; o padrão é `False` em `backend/app/core/config.py` | Registro para o ambiente; código conferido |
+| Auto-deploy | desligado | Registro |
+| CodeQL pós-main em `dbc6069` | aprovado | GitHub Actions, conferido em 17/12 |
+| CI pós-main em `dbc6069` | **falhou** no job Frontend, no gate de dependências | GitHub Actions, conferido em 17/12 |
+
+## 3. Mudanças desde agosto de 2026, por tema
+
+- **Detalhe de cada item:**
+  - entradas datadas da Parte II, até 27/10;
+  - [Changelog.md](Changelog.md), nas seções `[Não publicado]` e "Registro de
+    implantações — 09/12 e 16/12/2026".
+- **Regras que resultaram de cada item:**
+  [docs/decisoes-e-regras.md](docs/decisoes-e-regras.md).
+- **Período de 28/10 a 16/12:** está no Changelog.md e nesta Parte I.
+
+| Tema | O que mudou | Onde ler |
+|---|---|---|
+| Auditorias de segurança | Auditoria do backend (18 a 26/08), com todos os achados corrigidos. Auditoria nova em 01/09, com correções em produção no mesmo dia. Auditoria completa em out/2026, que originou as frentes F1-A a F2-A1 | Parte II, 18/08 a 26/08 e 01/09 |
+| CI | O CI estava parado desde 06/08 e foi recuperado em 19/08. Ganhou o gate de dependências por advisory (02/09), o CodeQL, laboratórios manuais em PostgreSQL 17 e o E2E manual, que fechou com 67 aprovados, 0 falhas e 0 flaky (09/12) | Parte II, 19/08 e 02/09; `.github/workflows/` |
+| Autenticação e MFA | Correção do bcrypt nos endpoints de senha. Segundo fator TOTP para a equipe, com adesão voluntária e segredo cifrado. Senha errada deixou de recarregar a tela ou deslogar (F1-B-01) | Parte II, 18/08 e 26/08 (tarde); decisões, "Segundo fator (TOTP)" |
+| Recuperação de senha | A tela não afirma mais que o e-mail foi enviado. A resposta é neutra para e-mail inexistente. Cada pedido fica rastreável no log | Changelog.md, `[Não publicado]` e v1.24.1 |
+| Usuários, hierarquia e último administrador | Só o admin altera contas da equipe. Nunca ficam zero admins ativos, com trava concorrente que devolve 409 (F1-A, PR #98) | Parte II, 27/10; decisões, "Permissões" |
+| LGPD e consentimento | Prova de aceite append-only. Aceite obrigatório da Política, inerte (PR #97). A conta criada pela equipe nasce sem consentimento, e o titular consente pelo próprio perfil (PR #140) | Changelog.md; decisões, "LGPD" |
+| Anonimização | A conta anonimizada é terminal (ANON-01, PR #96). ANON-02 e ANON-03 continuam pendentes | Decisões, "Anonimização: achados fora da ANON-01" |
+| Design system e acessibilidade | Tokens, primitivos e catraca de contraste (02/09 a 08/09). As 22 telas foram migradas. As telas de autenticação ficaram com contraste mínimo de 4,75:1 nos dois temas (v1.24.1) | Parte II, 02/09 a 09/09; `docs/design-system-migration/` |
+| SLA em horas úteis | O SLA passou a medir a conversa, não o clique (20/08). O relógio conta horas úteis, com feriados. A prioridade é definida na triagem | Parte II, 20/08, 10/09, 22/09 e 23/09; decisões, "SLA" |
+| Extensão e pausa de SLA | Prorrogação de 1, 3, 5, 15 ou 30 dias úteis (`ticket_sla_extensions`). O prazo efetivo passou a valer no painel e nos relatórios | Parte II, 23/09 |
+| Estouro numérico (BIGINT) | `sla_total_paused_ms` estourava o int32 em pausas acima de cerca de 24,8 dias, e o chamado não fechava. A migration `t1c2l3o4s5e6` e o modelo passaram para `BigInteger`. Hotfix implantado em 09/12 e reconciliado na main (PR #145) | Changelog.md; seção 5 |
+| Telefonia | Integração com a central telefônica, fora do modo inerte desde out/2026. A gravação depende de política | Parte II, 02/10; [docs/proposta-politica-gravacao-de-chamadas.md](docs/proposta-politica-gravacao-de-chamadas.md) |
+| Outbox de e-mail | Outbox durável com retentativa e worker (Fase 3A, 29/09; migrations `ae3cf7068dd6` e `c8b8d6994fae`) | Changelog.md v1.19.0, "O que ficou deliberadamente fora" |
+| Chat em tempo real, Redis e WebSocket | Backplane Redis para mais de um worker (27/08). Histórico por cursor e envio idempotente (F1-B-04a). Sequência de mensagens por chamado (F1-B-04c). A API ainda roda com `--workers 1` (`backend/start.sh`) | Parte II, 27/08; decisões, "Chat em mais de um worker" |
+| Datas, horários e lados da conversa | Data e hora completas em cada mensagem, separador quando o dia muda, equipe e cliente em lados opostos (v1.25.1) | Changelog.md, registro de implantações |
+| Equipamentos e empresas | Empresa com fonte única (24/08). ECE-01: equipamento compartilhado por empresa, implantado com a flag desligada | Parte II, 24/08; Changelog.md, ECE-01 |
+| Anexos e fotos | Anexos na conversa, visualizador e ZIP. A foto de perfil exibida a terceiros (Fase 3B) depende da Política | Changelog.md; decisões, "Anexos do chamado" e "Armazenamento de arquivos" |
+| Biblioteca e agenda | A biblioteca chegou inteira à tela (14/09). Evento novo da agenda abre com hora. As listas nativas foram trocadas pelo SelectMenu | Parte II, 10/09 e 14/09; `git log --grep SelectMenu` |
+| Exportações | CSV e PDF baixam de verdade (F1-C-01a, PR #107). Proteção contra injeção de fórmula no CSV (PR #110). Períodos de calendário em Recife (F1-B-03) | Changelog.md; `docs/sessoes/` |
+| Erros HTTP, CORS e correlação | Contrato de erros e ErrorBoundary (F1-B-02). O 500 não tratado passou a sair com CORS. Mensagem fixa do front para 5xx (v1.25.2). Correlação de log por requisição | Parte II, 26/08 (noite); decisões, "Contrato de erros da API" |
+| Dependências | Atualizações de segurança no front (dompurify, react-router, ws, typescript-eslint, semver) e no back (pyasn1). Baseline de advisories aceitos em `.github/dependencias-conhecidas.toml` | Changelog.md v1.23.3 e v1.24.1 |
+| Testes e mutação | Cobertura do backend acima do gate de 80% (cerca de 94% em dez/2026). Regras de negócio provadas por mutação. E2E realinhado à interface (PR #136) | Decisões, "Testes" |
+| Laboratórios de homologação | Workflows manuais: migrations em PG17, hotfix de SLA, reconciliação SLA × ECE-01, recuperação do chat e da ECE-01, chat com Redis real e release de frontend | `.github/workflows/ensaio-*.yml` e `homologacao-*.yml` |
+| Implantação e recuperação | Deploy manual, um serviço por janela, com backup verificado antes de migration e referência de recuperação nomeada | Changelog.md, registro de implantações; seção 5 |
+| Custódia de evidências | Relatórios, capturas e manifestos SHA-256 guardados fora do repositório, com acesso restrito à TI | Seção 11 |
+| Gestão de releases | Linha `release/*` por cherry-pick, versionamento em `changelog.ts` e laboratório de homologação do frontend | Seção 9.11 |
+| Protocolo durável | O protocolo do chamado sai de um contador por ano (`0a17fd87823c`), não de `max()+1` | Parte II, 07/10 |
+| Exclusões e vínculos | Exclusão segura de grupos e empresas (F1-D1, PR #108). Vínculo seguro entre cliente e empresa (F2-A1, PR #109) | [docs/notas-f1d1-exclusao-grupos-empresas.md](docs/notas-f1d1-exclusao-grupos-empresas.md), [docs/notas-f2a1-vinculo-cliente-empresa.md](docs/notas-f2a1-vinculo-cliente-empresa.md) |
+| Assistente de IA (Helô) | Triagem e base de conhecimento. Um único provedor de LLM | Parte II, 10/09 e 11/09; decisões, "Base da Helô" |
+| Acesso ao banco | O banco estava exposto e foi fechado ao público (medido em 07/10/2026) | [docs/fechar-banco-para-a-internet.md](docs/fechar-banco-para-a-internet.md) |
+
+## 4. Situação das funcionalidades
+
+**Distinções usadas nesta seção:**
+- **Merge não é deploy.** Estar na `main` não põe nada no ar.
+- **Deploy não é ativação.** Código no ar com a flag desligada não funciona para
+  o usuário.
+- **Três níveis de validação:**
+  - **automatizada:** testes unitários, de integração, por mutação e E2E;
+  - **homologação:** laboratório ou ambiente isolado, sem produção;
+  - **validação produtiva:** feita em produção, quase sempre só leitura e com
+    limites declarados.
+
+### 4.1 Em produção e ativas (registro de 16/12)
+- Autenticação com recuperação de senha de resposta neutra (v1.24.1).
+- Telas de autenticação com contraste corrigido nos dois temas (v1.24.1).
+- Consentimento LGPD dado pelo titular no perfil; a conta criada pela equipe
+  nasce sem consentimento (API e v1.24.1).
+- Chat com data, hora, separadores e lados corretos (v1.25.1).
+- Mensagem fixa para erros 5xx no frontend (v1.25.2).
+- Filtros de prioridade e categoria inválidos respondem 422 com as opções
+  válidas, e o 500 sai com CORS (API).
+- Correção do estouro BIGINT do SLA (API).
+- Edição de chamado sem perder equipamentos (v1.23.1).
+- Categorias corrigidas (v1.23.2).
+- Dependências de segurança do frontend (v1.23.3 e semver 7.8.6).
+- O que já estava na v1.23.0 (29/10/2026). Ver o Changelog.md e o
+  `changelog.ts`.
+
+### 4.2 Em produção com validação parcial
+- **Recuperação de senha e consentimento.**
+  - Validação produtiva: feita com conta sintética, depois desativada.
+  - Não exercitados em produção:
+    - autocadastro;
+    - estado de sucesso da confirmação de e-mail;
+    - tokens expirados ou recusados.
+- **Chat (v1.25.1).**
+  - Validação produtiva: só leitura.
+  - Não houve teste em aparelho físico, e a chegada de mensagem nova pelo
+    WebSocket não foi exercitada em produção.
+  - Os dois pontos estão cobertos por teste automatizado e por homologação com
+    Redis real.
+- **Erros 5xx (v1.25.2).**
+  - Nenhum 500 foi provocado em produção.
+  - Validação automatizada: teste unitário e mutação.
+- **Equipamentos por empresa, com a flag desligada.**
+  - Validação produtiva só de leitura, da parte da equipe.
+  - O escopo do cliente **não** foi validado.
+
+### 4.3 Implantadas com flag desligada ou inativas
+| Funcionalidade | Situação | O que precisa para ativar |
+|---|---|---|
+| Equipamento por empresa (ECE-01) | Backend no ar com `EQUIPAMENTO_POR_EMPRESA=False`. A interface da ECE-01 **não** está no frontend publicado (4.4) | Preparação cadastral dos equipamentos e clientes por empresa, decisão sobre o histórico, validação do escopo do cliente, publicação do frontend e autorização |
+| Aceite obrigatório da Política (PR #97) | Código no ar e inerte: `LGPD_EXIGE_REACEITE=False` | Decisão de LGPD e autorização |
+| MFA (TOTP) para a equipe | Código na API. Só fica disponível com `MFA_SECRET_ENCRYPTION_KEY` no ambiente, e a adesão é voluntária. **O uso em produção não foi confirmado** | Ver decisões, "Segundo fator (TOTP)". Trocar a chave depois torna ilegíveis os segredos já cadastrados |
+| Assistente de IA completo com LLM | Registro de set/2026: modo triagem, com o LLM desligado. Os padrões são `HELO_ENABLED=False` e `HELO_MODO=triagem` | Documento de LGPD e base de manuais publicada. Ligar é uma decisão, não um padrão |
+| Foto de perfil para terceiros (Fase 3B) | Mesclada; a opção fica indisponível enquanto não houver Política vigente | Política de Privacidade vigente |
+
+### 4.4 Integradas na main, sem publicação no frontend
+Conferido em 17/12: estas PRs **não** estão na base da v1.23.0 e não foram
+levadas por cherry-pick à linha `release/*`. A parte **backend** delas está no
+código da referência implantada (seção 1). A parte **frontend** não foi
+publicada.
+
+- F1-B-01: interface do login com senha errada (PR #101).
+- F1-B-02: exibição do 422 e ErrorBoundary na raiz (PR #102).
+- F1-B-03b: períodos e blocos independentes nos dashboards (PR #104).
+- F1-C-01a: download real de CSV e PDF (PR #107).
+- F1-D1: interface da exclusão segura de grupos e empresas (PR #108).
+- ECE-01: interface de equipamentos compartilhados (PR #117).
+- Parte das atualizações de dependências do front (PRs #126 e #127). A v1.23.3
+  levou o próprio conjunto.
+
+Para conferir um item:
+
+```bash
+git log --no-merges --oneline --cherry-pick --right-only origin/release/v1.25.2...origin/main -- frontend
+```
+
+Um cherry-pick com ajuste aparece na lista mesmo estando na release. Confira o
+conteúdo antes de concluir.
+
+### 4.5 Implementadas só localmente
+- Podem existir branches e worktrees locais de laboratório, de candidatas ou de
+  ensaio. **Não** conte com elas: o que não está no remoto não existe para a
+  equipe.
+- A PR #143 é um laboratório marcado "NÃO INTEGRAR".
+
+### 4.6 Pendentes
+- RS-02: recusar o pedido de recuperação de senha com o worker de e-mail
+  desligado.
+- ANON-02 e ANON-03.
+- Backfill da empresa do cliente e do equipamento. São scripts avulsos e nunca
+  foram executados em dados reais.
+- Reconciliar a seção `[Não publicado]` do Changelog.md: parte dos itens já está
+  em produção, como o próprio arquivo registra.
+- Os itens das seções 6 e 7.
+
+### 4.7 Propostas não implementadas
+- [Política de gravação de chamadas](docs/proposta-politica-gravacao-de-chamadas.md).
+- [Política de foto para outras pessoas](docs/proposta-politica-foto-para-outras-pessoas.md).
+- Mais de um worker na API em produção: o backplane existe, mas a subida é por
+  estágio.
+- Dívidas com gatilho: decisões, "Dívidas com gatilho".
+
+## 5. Banco de dados, migrations e recuperação
+
+### 5.1 Estado das migrations
+- São 54 arquivos em `backend/alembic/versions/`.
+- O **head único** é `u9m8e7r6g5e4`, uma revision de merge vazia que junta:
+  - `t1c2l3o4s5e6`, o BIGINT do SLA;
+  - `o1j2k3l4m5n6`, a ECE-01.
+
+```
+... k7f8g9h0i1j2 (desfecho da chamada)
+  → 0a17fd87823c (contador durável de protocolo)
+  → l8g9h0i1j2k3 (exibição da foto a terceiros)
+  → m9h0i1j2k3l4 (idempotência do envio no chat)
+  → n0i1j2k3l4m5 (sequência das mensagens por chamado)
+      ├→ o1j2k3l4m5n6 (empresa do equipamento, ECE-01)
+      └→ t1c2l3o4s5e6 (sla_total_paused_ms INTEGER → BIGINT)
+  → u9m8e7r6g5e4 (merge, com upgrade e downgrade vazios)
+```
+
+### 5.2 Mudanças relevantes de schema
+- **BIGINT do SLA (`t1c2l3o4s5e6`).**
+  - O tipo da coluna e o tipo no **modelo** andam juntos. O asyncpg gera o
+    parâmetro a partir do tipo do modelo, então com o modelo em `Integer` o
+    valor estoura mesmo com a coluna em BIGINT.
+  - O downgrade recusa valores acima do int32.
+- **ECE-01 (`o1j2k3l4m5n6`).**
+  - Aditiva: `equipments.company_id` e a marca de "sem empresa por decisão".
+  - O downgrade **aborta** se já houver equipamento com empresa ou com essa
+    marca.
+  - Reverter a imagem não desfaz a migration.
+- **Integridade referencial.**
+  - Excluir uma empresa que tem equipamento dá 409, mesmo com a flag
+    desligada.
+  - As exclusões de grupos e empresas são seguras (F1-D1).
+  - Excluir uma conta que tem histórico é delicado: ver
+    [docs/runbook-conta-nova-mesmo-email.md](docs/runbook-conta-nova-mesmo-email.md).
+- **Backfill nunca vai em migration.** Correção de dado histórico vai em script
+  avulso, em `backend/scripts/`, rodado à mão.
+
+### 5.3 Trava contra banco remoto
+- `backend/alembic/env.py` chama `exige_alvo_liberado()`, de
+  `backend/app/utils/migrations.py`, **antes** de conectar.
+- Alvo fora de `localhost`, `127.0.0.1` e `::1` exige
+  `ALEMBIC_ALVO_REMOTO_LIBERADO`, e só o `backend/start.sh` (dentro do
+  contêiner) define essa variável.
+- **Scripts avulsos e `psql` não têm trava.** Antes de qualquer um, confira o
+  alvo:
+
+  ```bash
+  cd backend && python -c "from app.core.config import get_settings; print(get_settings().database_url.rsplit('@', 1)[-1])"
+  ```
+
+### 5.4 Migrations rodam no boot
+- O `backend/start.sh` roda, nesta ordem:
+  1. `alembic upgrade head`;
+  2. `python -m app.seeds`;
+  3. `uvicorn --workers 1`.
+- **Toda implantação de API com migration nova altera o banco de produção no
+  boot.**
+- Política do caminho de volta: decisões, "Migrations: a política do caminho de
+  volta" (8 regras medidas).
+
+### 5.5 Backup e recuperação
+1. Fazer backup do banco **antes** de toda implantação com migration, e
+   verificar o backup. O procedimento operacional e os acessos ficam com a TI,
+   fora deste repositório.
+2. Ensaiar a cadeia de migrations, a restauração e a recuperação nos
+   laboratórios PG17:
+   - `ensaio-migrations-pg17.yml`;
+   - `ensaio-recuperacao-ece01.yml`;
+   - `ensaio-reconciliacao-sla-ece01-pg17.yml`.
+
+   Eles rodam só por disparo manual, sem secrets e sem tocar produção.
+3. Conferir contagens antes e depois, e validar só por leitura.
+4. Registrar no Changelog.md uma referência de recuperação **nomeada** para
+   cada implantação.
+
+### 5.6 ⚠️ Compatibilidade entre imagem e banco
+> **Voltar a API para uma imagem que não contém a revision atual do banco
+> impede a API de subir.** O `start.sh` roda `alembic upgrade head` com
+> `set -e`. Se o banco está numa revision que a imagem não conhece ("Can't
+> locate revision"), o contêiner não sobe. Isso foi medido em 03/11/2026 e vale
+> para qualquer migration nova.
+
+Há duas saídas seguras:
+
+| Saída | Quando usar |
+|---|---|
+| (a) `alembic downgrade <revision>` **ainda com a imagem nova**, e só depois subir a anterior | Downgrade que preserva dado e foi testado |
+| (b) Imagem de recuperação que **contenha** os arquivos de migration do head atual | Caso das referências abaixo |
+
+**Na revision de merge `u9m8e7r6g5e4`, `alembic downgrade -1` falha com
+"Ambiguous walk".** Sempre nomeie a revision de destino.
+
+### 5.7 Referências de recuperação (conferidas em 17/12)
+| Camada | Referência | Compatibilidade com o banco em `u9m8e7r6g5e4` |
+|---|---|---|
+| Backend | `943ccfb6e207695bd69a9d95ebeed2af4055d4cf`, `recovery/ece01-pos-u9m8-r09`, PR #149 em rascunho "NÃO INTEGRAR" | **Compatível.** Contém os arquivos `o1j2`, `t1c2` e `u9m8`, mais as correções da API, sem o código da ECE. É a **única** recuperação válida |
+| Backend, **proibidas** | `60e67ae` e `1dff26c` | **Incompatíveis.** Não têm `o1j2` nem `u9m8`; a API não sobe |
+| Frontend | `7b5770bd1d0ef544cf88543cc14e5b2692ac45c1`, `release/v1.25.1` | Não depende do banco. Antes dela vêm `release/v1.24.1` e `release/v1.23.3` |
+
+**Referências históricas.** Não use nenhuma destas com o banco atual sem estudar
+antes:
+- `recovery/sla-pre-hotfix-t1c2`: modo degradado, com o defeito do int32;
+- `recovery/ece01-pre-feature-o1j2`;
+- `release/api-prod-94e2037`;
+- `release/v1.22.0` a `release/v1.23.2`;
+- `hotfix/sla-total-paused-bigint`;
+- `release-candidate/opsfix-backend-r06` (PR #146);
+- `release-candidate/ece-backend-r09` (PR #148), que é a referência
+  **implantada**;
+- `release-candidate/v1.25.2-opsfix`.
+
+**Nenhuma operação de recuperação foi executada para escrever este guia.**
+
+## 6. Segurança de dependências
+
+**SEC-DEP-02: Vite (servidor de desenvolvimento)**
+
+| Campo | Valor |
+|---|---|
+| Advisory | GHSA-p4f5-76q4-ffq7, crítico, afeta o **servidor de desenvolvimento** do Vite |
+| Versão na `main` e na v1.25.2 | vite 6.4.5 (`frontend/package-lock.json`), `devDependency` |
+| Versão corrigida indicada | 6.4.6 |
+| Efeito | O CI pós-main de `dbc6069` falhou no gate de dependências |
+| Situação na `main` | Sem correção e sem exceção em `.github/dependencias-conhecidas.toml` |
+
+- **Avaliação anterior de exposição** (registro de 16/12, não remedida):
+  - o frontend de produção é servido como arquivos estáticos por nginx (ver
+    `frontend/Dockerfile`);
+  - o servidor de desenvolvimento do Vite não roda em produção;
+  - o risco recai sobre ambientes que rodam `npm run dev` com a porta exposta,
+    como máquinas de desenvolvimento.
+  - Isso **reduz** a exposição. Não prova que o risco é zero.
+- **Caminhos possíveis:**
+  - atualizar para 6.4.6;
+  - ou registrar uma exceção com classe e prazo, conforme a regra de
+    `.github/dependencias-conhecidas.toml`.
+- **Proposta em aberto:** em 17/12, a PR #156 passou a conter uma atualização do
+  vite para 6.4.6 (seção 7). Enquanto a correção não chegar à `main`, o job
+  Frontend falha para PRs que partem da `main` sem ela. Leia a causa da falha
+  antes de concluir que a PR quebrou algo.
+
+**Outras dependências:** o gate do CI e a baseline
+`.github/dependencias-conhecidas.toml` são a fonte de verdade.
+
+## 7. Pendências e achados
+
+**Classificação usada:**
+- **achado:** observado, ainda não provado como defeito;
+- **hipótese:** causa provável;
+- **defeito comprovado:** reproduzido;
+- **demanda autorizada:** tem demanda registrada ou autorização.
+
+| Item | Classe | Situação |
+|---|---|---|
+| Chamado de cliente afetado pelo estouro do SLA | Defeito comprovado | A correção BIGINT está implantada. O encerramento efetivo do chamado não foi confirmado. A conferência deve ser feita pela interface, respeitando o estado operacional real, sem escrita direta no banco |
+| AUTH-AUTOFILL-01 | Achado, não impeditivo | O navegador preenche os dados de quem está logado no modal "Novo usuário". **Correção proposta pelo Welton na PR #156** |
+| USER-LASTLOGIN-01 | Achado, não impeditivo | `last_login` fica vazio depois de um login bem-sucedido. **Correção proposta pelo Welton na PR #156** |
+| CHAT-RECON-01 | Achado | Uma mensagem enviada durante a queda do socket só aparece depois de recarregar a página. É comportamento antigo |
+| Preparação cadastral da ECE-01 | Demanda futura | Antes de ligar a flag: associar equipamentos e clientes às empresas e decidir sobre o histórico |
+| Outros achados | — | Achados de segurança e de infraestrutura ainda não tratados estão na documentação interna da TI, e não neste repositório público |
+
+**PR #156 (Welton):**
+- É uma contribuição **posterior** ao encerramento do ciclo de entregas do
+  Rickelme em 16/12/2026.
+- Na última consulta, em 17/12, estava **aberta e não integrada**.
+- **Primeira consulta, com a head original:**
+  - Frontend falhou pelo alerta do Vite;
+  - GitGuardian falhou, com causa não investigada.
+- **Depois disso:** a PR recebeu um commit que atualiza o vite para 6.4.6.
+  Nessa head, Frontend, CodeQL e GitGuardian passaram, e o Backend estava em
+  execução.
+- **Mudança de versão:** a PR também altera a versão da main, em
+  `changelog.ts` e em `backend/app/__init__.py`.
+- **Integrada ≠ publicada:** mesmo depois do merge, as correções só chegam ao
+  usuário numa release de frontend e numa implantação da API.
+
+## 8. Demandas
+
+- As demandas do HelpHS ficam no sistema interno de tarefas da empresa.
+- O estado das demandas, o backlog e as exceções administrativas registradas
+  estão na documentação interna da TI.
+- Este guia não reproduz números de cartões nem métricas administrativas.
+
+## 9. Guia prático de manutenção
+
+### 9.1 O que ler primeiro
+1. Esta Parte I.
+2. [Changelog.md](Changelog.md), seção "Registro de implantações — 09/12 e
+   16/12/2026".
+3. [docs/decisoes-e-regras.md](docs/decisoes-e-regras.md), sobretudo:
+   - "Migrations: a política do caminho de volta";
+   - "Formato do código";
+   - "Testes";
+   - "⚠️ O `.env` de desenvolvimento aponta para produção".
+4. [desenvolvimento-local.md](desenvolvimento-local.md) e
+   [README.md](README.md).
+
+### 9.2 Preparar o ambiente local
+Comandos de `desenvolvimento-local.md` (rota A, com Docker):
+
+```bash
+cd backend
+docker compose -f docker-compose.dev.yml up -d   # postgres, redis, minio, clamav, mailpit
+cp ../.env.example .env                          # ajuste DATABASE_URL/REDIS_URL para localhost
+pip install -r requirements-dev.txt
+python -m alembic upgrade head && python -m app.seeds
+python -m uvicorn app.main:app --port 8001 --reload
+```
+
+```bash
+cd frontend && npm ci && npm run dev
+```
+
+- **Backend na porta 8001:** é a porta que o proxy do Vite espera.
+- **Divergência de porta do frontend:**
+  - `frontend/vite.config.ts` (com `strictPort`) e o README usam **5190**;
+  - `desenvolvimento-local.md` e `frontend/README.md` ainda dizem 5173;
+  - vale o `vite.config.ts`.
+- **Rota B, sem Docker:** usa `pgserver` e `backend/scripts/mini_redis.py`,
+  também descrita em `desenvolvimento-local.md`.
+- **Alvo do banco:** confira antes de qualquer script (comando na seção 5.3).
+  Nunca rode `alembic upgrade` nem `python -m app.seeds` contra produção.
+
+### 9.3 Referência correta de desenvolvimento
+| Tipo de mudança | Ponto de partida |
+|---|---|
+| Nova alteração | `origin/main` atualizada (`git fetch` antes) |
+| Correção que precisa ir ao ar no frontend | A `release/*` vigente, com a mesma correção levada também à `main`. A `main` tem frontend que não está no ar |
+| Correção que precisa ir ao ar no backend | Confira antes: `git diff --stat <sha-implantado> origin/main -- backend`. A igualdade de código não dispensa conferir configuração e imagem |
+
+- **Fluxo de integração:** siga o que foi combinado com a equipe. O detalhe
+  está na documentação interna.
+  - Rode localmente os mesmos passos do CI antes do push (seção 9.4).
+  - Não conte com barreira automática.
+- **Worktree própria para integrar:** prefira, porque árvores de trabalho
+  compartilhadas costumam ter arquivos de terceiros em stage.
+
+### 9.4 Testes
+```bash
+cd backend  && pytest                # gate de 80% de cobertura
+cd frontend && npm test              # Vitest
+cd frontend && npm run typecheck     # tsc -b
+cd frontend && npm run lint          # eslint
+cd frontend && npx playwright test   # e2e — exige backend na 8001
+python .github/scripts/verifica_dependencias.py   # auditoria de dependências
+```
+
+**Passos do CI (`.github/workflows/ci.yml`), para rodar antes do push:**
+- Backend:
+  1. `ruff check .`
+  2. `black --check .`
+  3. `mypy app`
+  4. `pytest --tb=short`
+  5. `python .github/scripts/verifica_dependencias.py --lado backend`
+- Frontend:
+  1. `npm run lint`
+  2. `npx tsc -b`
+  3. `npm run test`
+  4. `npm run build`
+  5. `python3 .github/scripts/verifica_dependencias.py --lado frontend`
+
+**Cuidados:**
+- **Use `tsc -b`.** `tsc -p .` e `tsc --noEmit` não checam nada nesse tsconfig e
+  dão falso verde.
+- **Formatação.** As regras do projeto, em decisões, "Formato do código", dizem
+  que o `black` formata e o `ruff` só faz lint.
+  - O `.pre-commit-config.yaml` inclui o hook `ruff-format`, que **diverge**
+    dessa regra. Siga a regra documentada e não rode `ruff format`.
+  - A divergência está registrada e não foi corrigida.
+  - Também não rode `npm run format` (`prettier --write`) no projeto inteiro,
+    porque polui o diff.
+- **Testes de agregação** usam Postgres real, via `pgserver` ou
+  `TEST_POSTGRES_URL`.
+- **E2E completo:** roda pelo workflow `e2e.yml`, só por disparo manual.
+
+### 9.5 Skills do projeto (`.claude/skills/`)
+| Skill | Quando usar |
+|---|---|
+| `help-commit-review` | Antes de `git commit` ou de push: mensagem, coesão do diff e sincronia entre model, migration e front |
+| `help-code-review` | Revisão geral antes do commit, delegando às skills específicas |
+| `help-endpoint-review` | Ao criar ou alterar um endpoint em `backend/app/routers/` |
+| `help-migration-check` | Ao mudar `models.py` ou antes de um deploy com migration |
+| `help-security-audit` | Ao mexer em autenticação, CORS, config, upload ou markdown da base |
+| `help-test-review` | Para achar lacunas de teste |
+| `help-env-check` | Ao mexer em `config.py`, em variáveis `VITE_*` ou nos composes |
+| `help-changelog-update` | Ao preparar uma versão: atualiza o `changelog.ts` |
+| `help-pr-description` | Para gerar a descrição da PR, com migrations, variáveis e ordem de subida |
+| `help-deploy-check` | Checklist pré-deploy; nunca executa o deploy |
+| `help-refactor` | Propostas de refatoração, sem alterar nada sem aprovação |
+
+### 9.6 Iniciar uma alteração
+1. Faça `git fetch` e crie a branch a partir de `origin/main`, ou da
+   `release/*` se for correção que vai direto ao ar.
+2. Para regra de negócio, escreva o teste antes (TDD). Prove por mutação que o
+   teste falha sem a cláusula.
+3. Se um indicador muda de sentido (SLA, conformidade, contagem), escreva a
+   proposta e combine **antes** do código.
+4. Faça a correção (`fix`) e a documentação (`docs`) em commits separados.
+
+### 9.7 Revisar migrations
+- Use a skill `help-migration-check` e as 8 regras de decisões, "Migrations: a
+  política do caminho de volta".
+- `alembic heads` deve mostrar **um** head. Depois de juntar ramos, crie a
+  revision de merge.
+- Teste o downgrade de verdade, porque exit 0 não prova nada
+  (`tests/test_migrations_postgres.py`).
+- Se mudar o tipo de uma coluna, mude também o modelo (seção 5.2).
+- Ensaie em PG17 (`ensaio-migrations-pg17.yml`) quando a migration for para
+  produção.
+
+### 9.8 Verificar dependências
+```bash
+cd backend  && pip install pip-audit && python ../.github/scripts/verifica_dependencias.py
+cd frontend && npm ci && python ../.github/scripts/verifica_dependencias.py
+```
+
+- **Formato da exceção:** vai em `.github/dependencias-conhecidas.toml`, por
+  advisory, com `motivo`, `remover_quando` e `classe`.
+- **Classes:** `nao_aplicavel`, `mitigado_na_aplicacao`,
+  `mitigado_por_configuracao` ou `aceito_com_prazo`.
+- **Em `nao_aplicavel`:** cite o comando que provou que o código é
+  inalcançável.
+- **Aprovação:** TI/Dev, na revisão da PR.
+
+### 9.9 Preparar uma PR
+- Use a skill `help-pr-description`.
+- Destaque migrations, variáveis novas e a ordem de subida.
+- Uma PR que **não** deve ser integrada leva "NÃO INTEGRAR" no título e fica em
+  rascunho, como as #146, #148 e #149.
+
+### 9.10 Verificar os checks
+- **Checks esperados:**
+  - CI: Backend (Python) e Frontend (Node);
+  - CodeQL: Analyze python e javascript-typescript;
+  - GitGuardian.
+- **Antes de confiar num verde,** confira que o check testou o commit certo.
+  Já aconteceu de o CI testar uma merge ref antiga.
+- **Para ler a causa de uma falha:**
+
+  ```bash
+  gh run view <id> --log-failed
+  ```
+
+### 9.11 Preparar uma release (frontend)
+1. Parta da `release/*` anterior e aplique os commits por cherry-pick.
+2. Faça o commit de versionamento ("chore: versionamento da release vX.Y.Z").
+3. Atualize o `frontend/src/data/changelog.ts` com a skill
+   `help-changelog-update`.
+   - `APP_VERSION` é a fonte da versão.
+   - O backend acompanha em `backend/app/__init__.py`.
+   - O teste `test_a_versao_do_backend_acompanha_a_versao_do_produto` confere os
+     dois.
+4. **Não date versão no futuro.** O teste `changelog.test.ts` reprova data
+   posterior ao dia em que roda.
+5. Homologue no laboratório `homologacao-release-frontend.yml`.
+6. Registre a implantação no Changelog.md, no formato da tabela "Registro de
+   implantações".
+
+**Versões do changelog conferidas em 17/12:**
+- o `changelog.ts` da `main` vai até a **v1.23.0**;
+- as versões de v1.23.1 a v1.25.2 vivem nas branches `release/*`;
+- a v1.24.0 e a v1.25.0 foram preparadas e **não** foram implantadas.
+
+### 9.12 Identificar a versão em produção
+- **Frontend:**
+  - versão no rodapé ou no "O que há de novo?";
+  - nome do bundle `index-*.js`;
+  - `Last-Modified` do `index.html`.
+- **Backend:**
+  - commit ou imagem implantada no painel de implantação;
+  - revision do Alembic, lida com papel de leitura.
+
+Compare sempre com a tabela do Changelog.md. **Não presuma.** Meça e registre
+como mediu.
+
+### 9.13 Avaliar a necessidade de rollback
+1. Confirme o sintoma e se ele veio da última implantação.
+2. **Frontend:** voltar para a `release/*` anterior não depende do banco.
+3. **Backend:** veja se a implantação teve migration.
+   - **Sem migration:** a imagem anterior serve, se conhecer a revision atual
+     do banco.
+   - **Com migration:** siga a seção 5.6. Hoje, só `943ccfb`.
+4. Faça backup antes de qualquer downgrade. Downgrade é rollback de
+   **estrutura**; dado só volta pelo backup.
+5. Rollback é ação de produção e exige autorização explícita de quem responde
+   pelo sistema.
+
+### 9.14 Não ativar sem autorização
+| Item | Flag ou variável |
+|---|---|
+| Equipamento por empresa | `EQUIPAMENTO_POR_EMPRESA` |
+| Aceite obrigatório da Política | `LGPD_EXIGE_REACEITE` |
+| Assistente de IA completo e LLM | `HELO_ENABLED` e `HELO_MODO=completa`, mais a chave do provedor |
+| MFA | `MFA_SECRET_ENCRYPTION_KEY` |
+| Confirmação de e-mail | `EMAIL_VERIFICATION_ENABLED` |
+| Mais de um worker na API | `--workers` em `backend/start.sh` |
+| Foto para terceiros | depende da Política |
+| Gravação de chamadas | depende da Política |
+
+### 9.15 Branches só de recuperação ou referência
+- **Não integre, não apague e não reescreva:**
+  - `recovery/*`;
+  - `release-candidate/*`;
+  - `release/*`;
+  - `hotfix/sla-total-paused-bigint`;
+  - as PRs #146, #148 e #149;
+  - o laboratório da PR #143.
+- **As branches `release/*` são a fonte de verdade do frontend publicado.**
+
+## 10. Erros de processo que não devem se repetir
+
+1. **Tratar merge como deploy,** ou a main como espelho do frontend em produção.
+2. **Tratar igualdade de código-fonte como igualdade de ambiente.**
+3. **Planejar rollback de imagem sem olhar a revision do banco.** "O código
+   antigo ignora a coluna nova" estava errado (seção 5.6).
+4. **Recuperar com `60e67ae` ou `1dff26c`** depois da `u9m8`.
+5. **Usar `alembic downgrade -1` em revision de merge.** Nomeie o alvo.
+6. **Pôr backfill dentro de migration.** Use script avulso.
+7. **Rodar script ou `psql` sem medir o alvo do banco.** Árvores locais já
+   apontaram para produção.
+8. **Mudar a coluna sem mudar o tipo no modelo,** como no caso do BIGINT.
+9. **Confiar em check verde sem conferir o commit testado.**
+10. **Usar `tsc -p .` ou `--noEmit` como gate,** ou rodar `ruff format` e
+    `prettier --write` no projeto todo.
+11. **Datar versão no futuro no `changelog.ts`.**
+12. **Agir no painel de produção sem autorização explícita.** Já houve uma
+    implantação indevida, revertida no mesmo dia. Desde então, cada ação em
+    produção tem autorização específica e registro prévio.
+13. **Afirmar estado de ambiente sem medir.** Escreva como e quando mediu.
+14. **Colocar segredo ou dado sensível em documento, log ou commit.** Este
+    repositório é público.
+15. **Deixar a seção `[Não publicado]` do Changelog.md misturar itens já
+    publicados.** Reconcilie a cada release.
+
+## 11. Documentação complementar
+
+**No repositório** (links conferidos em 17/12):
+- [Changelog.md](Changelog.md): histórico técnico e registro de implantações.
+- [docs/decisoes-e-regras.md](docs/decisoes-e-regras.md): regras de negócio,
+  decisões e dívidas com gatilho.
+- [desenvolvimento-local.md](desenvolvimento-local.md), [README.md](README.md) e
+  [frontend/README.md](frontend/README.md).
+- [docs/fechar-banco-para-a-internet.md](docs/fechar-banco-para-a-internet.md),
+  um registro histórico.
+- [docs/runbook-conta-nova-mesmo-email.md](docs/runbook-conta-nova-mesmo-email.md).
+- [docs/candidata-pgs-ti-031-revisao-01.md](docs/candidata-pgs-ti-031-revisao-01.md):
+  minuta da Revisão 01 da Política de Privacidade. **Não** foi publicada e não é
+  o texto vigente.
+- [docs/notas-f1d1-exclusao-grupos-empresas.md](docs/notas-f1d1-exclusao-grupos-empresas.md)
+  e [docs/notas-f2a1-vinculo-cliente-empresa.md](docs/notas-f2a1-vinculo-cliente-empresa.md).
+- [docs/sessoes/](docs/sessoes/): F1-B-04c, F1-C-01a e F1-C-01b.
+- [docs/superpowers/specs/](docs/superpowers/specs/): desenhos de SLA, da Helô,
+  do protocolo durável e de empresa e aparelho.
+- [docs/design-system-migration/](docs/design-system-migration/).
+- `Documentação/`: documentos originais do projeto (.docx), de abr–mai/2026.
+- `.github/workflows/`, `.github/ensaio/` e `.github/homologacao-chat/`:
+  laboratórios.
+- `backend/scripts/`: scripts avulsos de operação. A finalidade de cada um está
+  na docstring.
+
+**Fora do repositório** (documentação interna da TI, com acesso restrito):
+- evidências de auditoria, homologação, implantação e recuperação;
+- procedimento de backup e de acesso ao painel de implantação;
+- estado das demandas;
+- achados ainda não tratados;
+- documento complementar de transição.
+
+Peça acesso à TI. Esta Parte I não depende desse material para ser entendida.
+
+## 12. Estado desta documentação
+
+- **Data de referência:** 17/12/2026. Os fatos de produção vão até 16/12/2026.
+- **Última referência Git verificada:** `origin/main` =
+  `dbc606979c322fd83b83373c4c44fa9b8f183b54`, em 17/12/2026.
+- **Limitações das fontes:**
+  - o estado de produção vem do registro de 16/12 e **não** foi remedido;
+  - o PostgreSQL 17.11 é informação histórica não remedida;
+  - a situação de MFA, do assistente de IA e da telefonia em produção vem de
+    registros de ago–out/2026;
+  - a seção 4.4 compara commits e PRs, e um cherry-pick adaptado pode esconder
+    equivalências;
+  - a entrada de 27/10 da Parte II cita `docs/auditoria-helphs/`, que **não**
+    existe na `main`;
+  - algumas datas da seção 3 são aproximadas ao mês.
+- **Antes de qualquer alteração, confira o estado real:**
+  - `git fetch`, a `main` atual, as branches `release/*` e as PRs abertas;
+  - a versão em produção (seção 9.12).
+
+  Este documento **não** é uma descrição eternamente atual do sistema.
+- **Regra de atualização:** a cada entrega relevante (implantação, release,
+  migration, ativação de flag ou mudança de processo):
+  1. atualize as seções 1, 2, 4 e 5 desta Parte I;
+  2. acrescente uma entrada datada no topo da Parte II;
+  3. registre a data e a referência Git verificadas nesta seção;
+  4. mantenha a regra de repositório público: nada de credenciais, endereços de
+     infraestrutura, dados de clientes ou identificadores internos.
+
+---
+
+# Parte II — Registro datado (18/08 a 27/10/2026)
+
+Diário original, preservado. Entradas da mais recente para a mais antiga.
 
 ## 27/10/2026 — F1-A: hierarquia de contas e último administrador
 
