@@ -408,6 +408,24 @@ describe("UsersPage", () => {
     expect(vi.mocked(userService.createUser).mock.calls[0][0]).not.toHaveProperty("lgpd_consent");
   });
 
+  it("o navegador não preenche o modal de criação com a credencial de quem está logado", async () => {
+    // AUTH-AUTOFILL-01: o par e-mail + senha do modal parecia um login, e o
+    // gerenciador de senhas o enchia com a conta do próprio administrador.
+    // `new-password` diz que a senha é de OUTRA conta, a ser criada agora, e o
+    // e-mail é de terceiro, não o de quem usa o navegador.
+    const user = userEvent.setup();
+    await montar();
+
+    await user.click(screen.getByRole("button", { name: "Novo usuário" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Novo usuário" });
+
+    expect(within(dialogo).getByLabelText("Senha *")).toHaveAttribute(
+      "autocomplete",
+      "new-password",
+    );
+    expect(within(dialogo).getByLabelText("E-mail *")).toHaveAttribute("autocomplete", "off");
+  });
+
 
   // ── Ramal API4COM ───────────────────────────────────────────
   //
