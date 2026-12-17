@@ -333,6 +333,10 @@ function CreateModal({ onClose, onSaved }: { onClose: () => void; onSaved: (u: U
     resolver: zodResolver(createSchema),
     defaultValues: { role: "client" },
   });
+  // O asterisco acompanha o papel escolhido: o `createSchema` exige telefone
+  // de cliente, e só de cliente. Sem ele, o campo parecia opcional e a recusa
+  // só aparecia depois do clique em "Criar usuário".
+  const telefoneObrigatorio = form.watch("role") === "client";
 
   async function handleSubmit(values: CreateValues) {
     setSubmitError(null);
@@ -407,7 +411,7 @@ function CreateModal({ onClose, onSaved }: { onClose: () => void; onSaved: (u: U
         />
         <div className="grid grid-cols-2 gap-3">
           <Input
-            label="Telefone"
+            label={telefoneObrigatorio ? "Telefone *" : "Telefone"}
             type="tel"
             placeholder={PLACEHOLDER_TELEFONE}
             error={form.formState.errors.phone?.message}
@@ -466,6 +470,10 @@ function EditModal({
     },
   });
   const papelSelecionado = form.watch("role");
+  // A mesma regra do `criaEditSchema`: cliente precisa de telefone, salvo o
+  // cliente legado que já estava sem — esse continua podendo salvar o nome.
+  const telefoneObrigatorio =
+    papelSelecionado === "client" && (Boolean(user.phone?.trim()) || user.role !== "client");
 
   async function handleSubmit(values: EditValues) {
     setSubmitError(null);
@@ -539,7 +547,7 @@ function EditModal({
         />
         <div className="grid grid-cols-2 gap-3">
           <Input
-            label="Telefone"
+            label={telefoneObrigatorio ? "Telefone *" : "Telefone"}
             type="tel"
             placeholder={PLACEHOLDER_TELEFONE}
             error={form.formState.errors.phone?.message}

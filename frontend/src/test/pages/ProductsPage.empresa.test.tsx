@@ -176,6 +176,38 @@ describe("ProductsPage — empresa do equipamento na edição", () => {
     );
   });
 
+  it("abrir o seletor de empresa já lista as empresas, sem esperar a primeira letra", async () => {
+    // Antes o painel abria só com "— Selecionar —" e parecia que não havia
+    // empresa nenhuma cadastrada.
+    const user = userEvent.setup();
+    const modal = await abrirEdicao(user);
+
+    escolherNoMenu(campoDeMenu("Empresa do equipamento"), "Definir a empresa…");
+    await user.click(within(modal).getByRole("button", { name: /Selecionar/ }));
+
+    expect(await screen.findByText("Beta Logística")).toBeInTheDocument();
+    expect(screen.getByText("Alfa Transportes", { selector: "*:not(p)" })).toBeInTheDocument();
+    expect(groupService.listAllCompanies).toHaveBeenCalledWith(
+      expect.objectContaining({ search: undefined }),
+    );
+  });
+
+  it("busca de empresa sem resultado fala de empresa, e não de cliente", async () => {
+    const user = userEvent.setup();
+    const modal = await abrirEdicao(user);
+    vi.mocked(groupService.listAllCompanies).mockResolvedValue({
+      items: [],
+      total: 0,
+    } as never);
+
+    escolherNoMenu(campoDeMenu("Empresa do equipamento"), "Definir a empresa…");
+    await user.click(within(modal).getByRole("button", { name: /Selecionar/ }));
+    await user.type(screen.getByPlaceholderText("Buscar empresa por nome ou CNPJ…"), "zzz");
+
+    expect(await screen.findByText("Nenhuma empresa encontrada.")).toBeInTheDocument();
+    expect(screen.queryByText("Nenhum cliente encontrado.")).not.toBeInTheDocument();
+  });
+
   it("'Definir' sem escolher empresa NÃO vira null: recusa, explica e não salva", async () => {
     const user = userEvent.setup();
     const modal = await abrirEdicao(user);

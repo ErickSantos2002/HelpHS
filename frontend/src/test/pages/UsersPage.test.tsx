@@ -426,6 +426,23 @@ describe("UsersPage", () => {
     expect(within(dialogo).getByLabelText("E-mail *")).toHaveAttribute("autocomplete", "off");
   });
 
+  it("o telefone ganha asterisco quando o perfil é cliente, e só então", async () => {
+    // O `createSchema` recusa cliente sem telefone; sem o asterisco o campo
+    // parecia opcional e a recusa só vinha depois de "Criar usuário".
+    const user = userEvent.setup();
+    await montar();
+
+    await user.click(screen.getByRole("button", { name: "Novo usuário" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Novo usuário" });
+
+    // O modal abre com "Cliente".
+    expect(within(dialogo).getByLabelText("Telefone *")).toBeInTheDocument();
+
+    escolherNoMenu(within(dialogo).getByRole("combobox", { name: "Perfil *" }), "Técnico");
+    expect(await within(dialogo).findByLabelText("Telefone")).toBeInTheDocument();
+    expect(within(dialogo).queryByLabelText("Telefone *")).not.toBeInTheDocument();
+  });
+
 
   // ── Ramal API4COM ───────────────────────────────────────────
   //

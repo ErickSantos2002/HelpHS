@@ -84,6 +84,14 @@ export interface SelectorProps {
    * não pode saber que a lista é de clientes. O invólucro preserva o texto.
    */
   emptyResultsLabel?: string;
+  /**
+   * Com `onSearch`: ao abrir, já busca com o termo em branco e mostra o que o
+   * servidor devolver, em vez de um painel vazio esperando a primeira letra.
+   * Serve para listas curtas, em que "abrir e ver" é o uso comum — a de
+   * empresas, por exemplo. Desligado por padrão: numa lista longa, abrir não
+   * deve disparar consulta.
+   */
+  searchOnOpen?: boolean;
   disabled?: boolean;
   error?: string;
   className?: string;
@@ -116,6 +124,7 @@ export function Selector({
   emptyLabel,
   selectedLabel,
   emptyResultsLabel = "Nenhum resultado encontrado.",
+  searchOnOpen = false,
   disabled = false,
   error,
   className,
@@ -239,7 +248,7 @@ export function Selector({
 
   useEffect(() => {
     if (!searchable || !onSearch) return;
-    if (!aberto || !termo.trim()) {
+    if (!aberto || (!termo.trim() && !searchOnOpen)) {
       setAchados([]);
       setFalhou(false);
       return;
@@ -273,7 +282,7 @@ export function Selector({
     // `onSearch` fica de fora de propósito: a tela costuma passar uma função
     // nova a cada render, e incluí-la dispararia uma busca por render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [termo, aberto, debounceMs, searchable]);
+  }, [termo, aberto, debounceMs, searchable, searchOnOpen]);
 
   function posicionar() {
     if (!filtro || !gatilhoRef.current) return;
@@ -417,7 +426,7 @@ export function Selector({
           </p>
         )}
 
-        {searchable && !buscando && !falhou && termo.trim() && lista.length === 0 && (
+        {searchable && !buscando && !falhou && (termo.trim() || searchOnOpen) && lista.length === 0 && (
           <p className="px-3 py-2.5 text-sm text-conteudo-muted">{emptyResultsLabel}</p>
         )}
 

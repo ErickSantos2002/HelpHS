@@ -358,6 +358,10 @@ function EquipmentFormModal({
                 setErroEmpresa(null);
               }}
               onSearch={buscarEmpresas}
+              // As empresas são poucas: abrir já mostra as primeiras, e a
+              // busca peneira. Antes o painel abria vazio até a primeira letra.
+              searchOnOpen
+              emptyResultsLabel="Nenhuma empresa encontrada."
               placeholder="Buscar empresa por nome ou CNPJ…"
               emptyLabel="— Selecionar —"
               error={erroEmpresa ?? undefined}

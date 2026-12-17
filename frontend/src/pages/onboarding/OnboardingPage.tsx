@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { startTransition, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { Alert, Button, Input, SelectMenu, Spinner } from "../../components/ui";
@@ -308,15 +308,15 @@ function StepEquipment({ onNext }: { onNext: () => void }) {
       .finally(() => setLoadingProducts(false));
   }, []);
 
-  async function handleAdd(e: React.FormEvent) {
-    e.preventDefault();
+  /** Cadastra o que está no formulário. Diz se deu certo. */
+  async function adicionar(): Promise<boolean> {
     if (!productId) {
       setError("Selecione um produto.");
-      return;
+      return false;
     }
     if (!name.trim()) {
       setError("Nome do equipamento é obrigatório.");
-      return;
+      return false;
     }
     setAdding(true);
     setError(null);
@@ -330,11 +330,29 @@ function StepEquipment({ onNext }: { onNext: () => void }) {
       setName("");
       setSerial("");
       setLocation("");
+      return true;
     } catch (err: unknown) {
       setError(getApiError(err, "Erro ao adicionar equipamento."));
+      return false;
     } finally {
       setAdding(false);
     }
+  }
+
+  async function handleAdd(e: React.FormEvent) {
+    e.preventDefault();
+    await adicionar();
+  }
+
+  // Quem preenche o formulário e vai direto ao botão de baixo esperava que o
+  // equipamento fosse junto — antes o botão dizia "Pular por agora" e o que
+  // estava digitado se perdia. Com rascunho, ele cadastra e então avança; se o
+  // cadastro falhar, fica no passo, com o erro à vista.
+  const temRascunho = name.trim() !== "" || serial.trim() !== "" || location.trim() !== "";
+
+  async function avancar() {
+    if (temRascunho && !(await adicionar())) return;
+    onNext();
   }
 
   if (loadingProducts) {
@@ -445,8 +463,18 @@ function StepEquipment({ onNext }: { onNext: () => void }) {
         </div>
       )}
 
-      <Button variant="primary" size="lg" className="w-full" onClick={onNext}>
-        {myEquipments.length > 0 ? "Continuar" : "Pular por agora"}
+      <Button
+        variant="primary"
+        size="lg"
+        className="w-full"
+        onClick={avancar}
+        loading={adding}
+      >
+        {temRascunho
+          ? "Adicionar e continuar"
+          : myEquipments.length > 0
+            ? "Continuar"
+            : "Pular por agora"}
       </Button>
     </div>
   );
@@ -458,14 +486,24 @@ function StepDone() {
   const navigate = useNavigate();
   const { markOnboardingComplete } = useAuth();
 
+  // A marca de concluído e a navegação vão na MESMA transição. O React Router
+  // 7 já põe a navegação numa transição; a marca, sozinha, era atualização
+  // síncrona e chegava primeiro. O `OnboardingOnlyRoute`, ainda em
+  // /onboarding, via o cliente concluído e mandava para "/" — e essa navegação
+  // vencia: "Abrir primeiro chamado" levava ao Dashboard.
+  function concluirIndoPara(destino: string) {
+    startTransition(() => {
+      markOnboardingComplete();
+      navigate(destino);
+    });
+  }
+
   function handleNewTicket() {
-    markOnboardingComplete();
-    navigate("/tickets/new");
+    concluirIndoPara("/tickets/new");
   }
 
   function handleHome() {
-    markOnboardingComplete();
-    navigate("/");
+    concluirIndoPara("/");
   }
 
   return (

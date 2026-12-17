@@ -226,6 +226,52 @@ describe("OnboardingPage — o passo dos equipamentos", () => {
     expect(screen.queryByText("Titan do colega")).toBeNull();
   });
 
+  it("com o formulário preenchido, o botão de baixo cadastra o equipamento e avança", async () => {
+    // Antes ele dizia "Pular por agora" e descartava o que estava digitado.
+    vi.mocked(equipmentService.getMyEquipment).mockResolvedValue([]);
+    vi.mocked(api.get).mockResolvedValue({
+      data: { items: [{ id: "p1", name: "Detector", version: null, is_active: true }] },
+    } as never);
+    vi.mocked(equipmentService.createMyEquipment).mockResolvedValue({
+      id: "e9", name: "Detector da portaria", serial_number: "SN-9", location: null,
+    } as never);
+    await irParaEquipamentos();
+
+    await userEvent.type(await screen.findByLabelText("Nome do equipamento"), "Detector da portaria");
+    await userEvent.type(screen.getByLabelText("Número de série"), "SN-9");
+    expect(screen.queryByRole("button", { name: "Pular por agora" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar e continuar" }));
+
+    await waitFor(() =>
+      expect(equipmentService.createMyEquipment).toHaveBeenCalledWith("p1", {
+        name: "Detector da portaria",
+        serial_number: "SN-9",
+        location: null,
+      }),
+    );
+    expect(await screen.findByText("Tudo pronto!")).toBeTruthy();
+  });
+
+  it("se o cadastro do rascunho falhar, fica no passo e mostra o motivo", async () => {
+    vi.mocked(equipmentService.getMyEquipment).mockResolvedValue([]);
+    vi.mocked(api.get).mockResolvedValue({
+      data: { items: [{ id: "p1", name: "Detector", version: null, is_active: true }] },
+    } as never);
+    vi.mocked(equipmentService.createMyEquipment).mockRejectedValue({
+      response: { status: 409, data: { detail: "Número de série já cadastrado neste produto." } },
+    });
+    await irParaEquipamentos();
+
+    await userEvent.type(await screen.findByLabelText("Nome do equipamento"), "Detector");
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar e continuar" }));
+
+    expect(
+      await screen.findByText("Número de série já cadastrado neste produto."),
+    ).toBeTruthy();
+    expect(screen.getByText("Passo 2 de 3 — Equipamentos")).toBeTruthy();
+    expect(screen.queryByText("Tudo pronto!")).toBeNull();
+  });
+
   it("o último passo conclui o onboarding e leva ao primeiro chamado", async () => {
     vi.mocked(equipmentService.getMyEquipment).mockResolvedValue([]);
     vi.mocked(api.get).mockResolvedValue({ data: { items: [] } } as never);

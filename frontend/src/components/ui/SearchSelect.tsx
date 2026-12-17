@@ -21,6 +21,10 @@ export interface SearchSelectProps {
   error?: string;
   className?: string;
   debounceMs?: number;
+  /** Ver `Selector.searchOnOpen`: abrir já lista, sem esperar a primeira letra. */
+  searchOnOpen?: boolean;
+  /** Aviso de busca vazia. O padrão continua o de hoje, que fala de clientes. */
+  emptyResultsLabel?: string;
 }
 
 /**
@@ -50,6 +54,8 @@ export function SearchSelect({
   error,
   className,
   debounceMs = 300,
+  searchOnOpen = false,
+  emptyResultsLabel = "Nenhum cliente encontrado.",
 }: SearchSelectProps) {
   return (
     <Selector
@@ -63,7 +69,8 @@ export function SearchSelect({
       emptyLabel={emptyLabel}
       // O texto de hoje nomeia o domínio, e o `Selector` não pode saber que a
       // lista é de clientes. Fica aqui para o contrato não mudar.
-      emptyResultsLabel="Nenhum cliente encontrado."
+      emptyResultsLabel={emptyResultsLabel}
+      searchOnOpen={searchOnOpen}
       disabled={disabled}
       error={error}
       className={className}
