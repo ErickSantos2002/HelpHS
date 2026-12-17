@@ -10,17 +10,30 @@ Datas em DD/MM/AAAA.
 
 ## [Não publicado]
 
-Trabalho que ainda **não** entrou numa versão do produto. Confira: se um
-item aqui já está em produção, ou ele foi para a versão errada, ou falta
-publicar uma versão nova.
+Trabalho que ainda **não** entrou numa versão do produto. Desde a v1.26.0
+a produção sobe da `main` inteira: o que está na `main` e ainda não foi
+implantado entra aqui, e sai daqui na próxima versão.
 
-### Situação em 17/12/2026: o que destas seções já está no ar
+Nada por enquanto.
 
-> **Desatualizado desde a v1.26.0 (17/12/2026, à tarde):** a produção passou a
-> subir da `main` inteira, então tudo listado nesta seção **está no ar**. Ver
-> "Registro de implantações — 17/12/2026". O quadro abaixo fica como retrato
-> da manhã de 17/12; mover as seções para uma entrada `[v1.26.0]` é limpeza
-> pendente.
+### Pendente
+
+- **PR #13 — o socket recusa o anexo em vez de descartá-lo.** Aberta, **não
+  mergeada**. Até entrar, um `library_file_id` mandado pelo WebSocket segue
+  sumindo em silêncio; não morde hoje porque a tela não manda anexo por ali.
+
+## [v1.26.0] — 17/12/2026
+
+Primeira versão publicada a partir da `main` inteira. Os horários, a
+verificação e o mutirão de vínculo estão em "Registro de implantações —
+17/12/2026". Reúne tudo o que estava em *[Não publicado]*: parte já estava
+em produção antes, por releases montadas com cherry-pick, e o quadro abaixo
+diz o quê.
+
+### O que já estava no ar antes da v1.26.0
+
+Quadro feito na manhã de 17/12/2026, antes do deploy: diz o que de cada
+seção abaixo já estava em produção e o que só chegou com a v1.26.0.
 
 Conferência feita pelo git, contra o estado registrado ao fim de 16/12/2026
 (ver "Registro de implantações" abaixo): API `bcd5f80` e frontend
@@ -58,7 +71,52 @@ As seções antigas mais abaixo (Infraestrutura, Alterado, Adicionado...) ficam
 fora deste quadro: são a dívida de reconciliação v1.15.0 a v1.18.0 registrada
 no fim desta seção.
 
-### Correções de 17/12/2026 (publicadas na v1.26.0)
+### Solicitações de vínculo, série obrigatória e primeiro acesso (17/12/2026)
+
+Feito e testado na homologação (`erick-homo`, banco clonado da produção) no
+mesmo dia. Sem migration.
+
+- **Solicitações de vínculo de empresa** (`081fa72`, `cad76ff`):
+  - o cliente continua só *declarando* a empresa no onboarding. O CNPJ
+    autodeclarado não dá acesso a nada, e o vínculo segue sendo decisão da
+    equipe;
+  - ao concluir o onboarding sem empresa, administrador e técnico recebem
+    notificação in-app (sem e-mail) que leva a Grupos › Solicitações
+    (`/grupos?solicitacoes=1`). O clique segue `data.rota`, aceito só como
+    caminho interno (`lib/destinoDaNotificacao.ts`);
+  - "Grupos" no menu e o botão da aba mostram quantos clientes esperam vínculo
+    (`GET /companies/suggestions/count`). O número se atualiza a cada 30 s, ao
+    voltar à aba e logo depois de cada vínculo;
+  - as sugestões trazem `existing_companies`, as empresas já cadastradas com o
+    mesmo CNPJ. "Vincular" usa o novo
+    `POST /groups/{g}/companies/{c}/link-suggested`, que recusa cliente com
+    outro CNPJ, já vinculado ou inativo. Sem empresa, "Cadastrar e vincular"
+    cria pelo `from-suggestion` no grupo escolhido;
+  - a lista põe no topo as solicitações que já têm empresa e tem busca por
+    empresa, CNPJ (com ou sem pontuação) ou cliente;
+  - quando a exclusão de grupo ou empresa é recusada, o motivo aparece dentro
+    do diálogo, em vez de um toast com o diálogo ainda aberto.
+- **Número de série obrigatório para o cliente** (`d8584a6`, `39eeaa6`):
+  - `POST /equipment/my` responde 422 sem série. O `PATCH` recusa apagar a
+    série, mas ainda edita aparelho antigo sem série quando ela não vem. A
+    equipe continua cadastrando sem série (inventário antigo);
+  - a checagem de (produto, série) passa a comparar a série normalizada:
+    caixa alta, sem espaços nas pontas e sem `-`, espaço, `.`, `/` e `_`, com
+    `replace` encadeado, portável para o SQLite dos testes. A série é gravada
+    como foi digitada. O índice único exato `uq_equipments_product_serial`
+    continua como rede de segurança;
+  - `limit(1)`: duas grafias legadas do mesmo aparelho resultam em 409, não
+    em 500. Série só de separadores conta como vazia.
+- **Cadastro e primeiro acesso** (`f7765a9`):
+  - o telefone ganha asterisco quando o perfil é cliente;
+  - o equipamento preenchido e não adicionado no onboarding não se perde mais
+    ("Adicionar e continuar");
+  - "Abrir primeiro chamado" leva à tela de novo chamado;
+  - o seletor de empresa em Produtos lista as empresas ao abrir.
+- Regras de negócio em `docs/decisoes-e-regras.md` ("Número de série é único
+  por produto").
+
+### Correções de 17/12/2026
 
 - **USER-LASTLOGIN-01:** `users.last_login` passa a ser gravado quando a
   sessão é emitida (`_emitir_sessao`), na mesma transação da auditoria do
@@ -860,24 +918,19 @@ Política de Privacidade (minuta em `docs/proposta-politica-foto-para-outras-pes
   no hover o par botão/link das cinco variantes, nos dois temas. Provado por
   mutação no `no-underline` e na cor do `ghost`.
 
-### Pendente
-
-- **PR #13 — o socket recusa o anexo em vez de descartá-lo.** Aberta, **não
-  mergeada**. Até entrar, um `library_file_id` mandado pelo WebSocket segue
-  sumindo em silêncio; não morde hoje porque a tela não manda anexo por ali.
-
 ### ⚠️ Dívida de reconciliação: v1.15.0 a v1.18.0
 
 Este arquivo salta de **v1.14.0 (11/09)** para **v1.19.0 (07/10)**, mas o
 changelog do produto publicou v1.15.0, v1.16.0, v1.17.0 e v1.18.0 nesse
-intervalo. Parte dos itens de *[Não publicado]* acima **já está em
-produção** sob essas quatro versões — o próprio cabeçalho desta seção avisa
-que isso significa versão errada ou versão faltando.
+intervalo. Parte das seções desta v1.26.0 (sobretudo as sem data, de
+Infraestrutura a Testes) **já estava em produção** sob essas quatro versões:
+elas ficaram acumuladas em *[Não publicado]* até 17/12 e entraram aqui porque
+a v1.26.0 é o ponto a partir do qual tudo isso está garantidamente no ar.
 
-Separar item por item exige cruzar cada entrada com `changelog.ts` e com o
-histórico do git, e atribuir um item à versão errada é pior que deixá-lo
-aqui. Fica registrado como tarefa própria, **não feita**, em vez de
-silenciosamente arrumada.
+Dizer em qual das versões v1.15.0 a v1.18.0 cada item saiu pela primeira vez
+exige cruzar cada entrada com `changelog.ts` e com o histórico do git, e
+atribuir um item à versão errada é pior que deixá-lo aqui. Fica registrado
+como tarefa própria, **não feita**, em vez de silenciosamente arrumada.
 
 Sinais úteis para quem for fazer: a extensão de prazo (`Prorrogar`) **não**
 está no bundle em 07/10, logo não saiu; o botão-link e a rolagem do quadro
@@ -905,8 +958,8 @@ e `LGPD_EXIGE_REACEITE=false`. Nenhuma variável de ambiente foi alterada.
   `/frontend/`). Fim das releases por cherry-pick: cada deploy publica a `main`
   como está.
 - **O que entrou:**
-  - todo o frontend que estava só na `main` (ver o quadro "Situação em
-    17/12/2026" em [Não publicado]):
+  - todo o frontend que estava só na `main` (ver o quadro "O que já estava no
+    ar antes da v1.26.0" em [v1.26.0]):
     - F1-B-03b, dashboards e relatórios por período;
     - F1-C-01a, download de relatórios;
     - F1-D1, exclusão segura de grupos e empresas;
