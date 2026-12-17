@@ -536,6 +536,9 @@ async def _emitir_sessao(user: User, request: Request, db: AsyncSession) -> Toke
 
     await store_refresh_token(user.id, refresh_token)
 
+    # Gravado aqui, e só aqui, porque é aqui que a sessão nasce: o desafio do
+    # segundo fator não é login. Vai na mesma transação da auditoria.
+    user.last_login = datetime.now(UTC)
     _audit(db, AuditAction.login, user.id, request)
     await db.commit()
 
