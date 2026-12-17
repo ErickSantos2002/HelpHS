@@ -16,6 +16,12 @@ publicar uma versão nova.
 
 ### Situação em 17/12/2026: o que destas seções já está no ar
 
+> **Desatualizado desde a v1.26.0 (17/12/2026, à tarde):** a produção passou a
+> subir da `main` inteira, então tudo listado nesta seção **está no ar**. Ver
+> "Registro de implantações — 17/12/2026". O quadro abaixo fica como retrato
+> da manhã de 17/12; mover as seções para uma entrada `[v1.26.0]` é limpeza
+> pendente.
+
 Conferência feita pelo git, contra o estado registrado ao fim de 16/12/2026
 (ver "Registro de implantações" abaixo): API `bcd5f80` e frontend
 `release/v1.25.2` (`574e0d1`). As seções seguem onde estavam; este quadro só
@@ -52,7 +58,7 @@ As seções antigas mais abaixo (Infraestrutura, Alterado, Adicionado...) ficam
 fora deste quadro: são a dívida de reconciliação v1.15.0 a v1.18.0 registrada
 no fim desta seção.
 
-### Correções de 17/12/2026 (ainda não publicadas)
+### Correções de 17/12/2026 (publicadas na v1.26.0)
 
 - **USER-LASTLOGIN-01:** `users.last_login` passa a ser gravado quando a
   sessão é emitida (`_emitir_sessao`), na mesma transação da auditoria do
@@ -876,6 +882,71 @@ silenciosamente arrumada.
 Sinais úteis para quem for fazer: a extensão de prazo (`Prorrogar`) **não**
 está no bundle em 07/10, logo não saiu; o botão-link e a rolagem do quadro
 entraram pelos PRs #32 e #34 e **estão** no ar.
+
+## Registro de implantações — 17/12/2026
+
+Mesmo formato do registro de 09/12 e 16/12 (logo abaixo). Horários em Recife
+(GMT−3), com o GMT entre parênteses.
+
+| Data | Serviço | Versão / ramo | SHA | No ar |
+|---|---|---|---|---|
+| 17/12/2026 | `helphs-api` | v1.26.0, `main` | `2b5e23e2450267fe4cc0c23d44c0598379a1c80c` | até 15h25:27 (18:25:27 GMT), pela rota nova `/companies/suggestions/count` |
+| 17/12/2026 | `helphs-sistema` | v1.26.0, `main` | `2b5e23e2450267fe4cc0c23d44c0598379a1c80c` | 15h28:30 (18:28:30 GMT), bundle `index-CrbAKR0H.js` |
+
+Estado ao fim de 17/12/2026: API e frontend em `2b5e23e`, Alembic ainda em
+`u9m8e7r6g5e4` (nenhuma migration nova), `EQUIPAMENTO_POR_EMPRESA` **desligada**
+e `LGPD_EXIGE_REACEITE=false`. Nenhuma variável de ambiente foi alterada.
+
+### v1.26.0 — a `main` inteira volta a ser a fonte da produção
+
+- **Mudança de fonte:** no EasyPanel, `helphs-api` e `helphs-sistema` deixam de
+  puxar de `release-candidate/ece-backend-r09` e `release/v1.25.2` e passam a
+  puxar da `main` (mesmo repositório, mesmas pastas `/backend/` e
+  `/frontend/`). Fim das releases por cherry-pick: cada deploy publica a `main`
+  como está.
+- **O que entrou:**
+  - todo o frontend que estava só na `main` (ver o quadro "Situação em
+    17/12/2026" em [Não publicado]):
+    - F1-B-03b, dashboards e relatórios por período;
+    - F1-C-01a, download de relatórios;
+    - F1-D1, exclusão segura de grupos e empresas;
+    - F1-B-01, senha errada não recarrega o login;
+    - F1-B-02, `ErrorBoundary` e ajustes de tela;
+    - as telas da ECE-01, que continuam inertes com a flag desligada;
+  - as correções de 17/12 (USER-LASTLOGIN-01, AUTH-AUTOFILL-01);
+  - o trabalho de 17/12:
+    - solicitações de vínculo de empresa para administrador e técnico, com
+      contador no menu, aviso no sino e busca;
+    - número de série obrigatório no equipamento cadastrado pelo cliente, e
+      série repetida reconhecida sem diferenciar maiúsculas, espaços e
+      separadores (`- . / _`);
+    - ajustes do primeiro acesso (rascunho preservado, "Abrir primeiro
+      chamado") e do cadastro de usuários.
+- **Homologação:** tudo isso rodou antes no projeto `erick-homo`, que sobe da
+  `main`, com banco clonado da produção. Lá foram testados os fluxos de cliente
+  (cadastro, primeiro acesso, série obrigatória, duplicidade 409 sem expor o
+  dono) e de equipe (contador, sino, vínculo, busca).
+- **Backend:** diferença `r09..main` só em `__init__` (versão), `auth.py`
+  (`last_login`), `groups.py`, `products.py`, `users.py` e `schemas/groups.py`.
+  Sem migration e sem configuração nova.
+- **Ordem:** API primeiro, depois o frontend, num clique por serviço.
+- **Verificação:**
+  - API: `/health` 200; `/companies/suggestions/count` sem sessão responde 401,
+    enquanto uma rota inexistente responde 404 (controle);
+  - frontend: o bundle publicado contém `v1.26.0`.
+- **Mutirão de vínculo, logo após o deploy:**
+  - com a sessão de administrador, pelos mesmos endpoints da tela (`POST
+    /groups` e `POST /groups/{id}/companies/from-suggestion`);
+  - roteiro: simulação primeiro, execução depois do aval do Welton;
+  - antes: 35 clientes pendentes;
+  - criou 24 grupos, além do RUMO, que já existia, e vinculou 34 clientes;
+  - resultado: 25 grupos, 32 empresas, nenhum CNPJ repetido;
+  - ficou pendente só a conta de teste da HEALTHTECH (CNPJ 08.857.492/0001-48),
+    de propósito.
+- Recuperação disponível: `release-candidate/ece-backend-r09` (API) e
+  `release/v1.25.2` (frontend). Basta voltar o ramo do serviço no EasyPanel e
+  reimplantar; como não houve migration, o banco não precisa voltar. Não
+  acionada.
 
 ## Registro de implantações — 09/12 e 16/12/2026
 
