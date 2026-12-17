@@ -1,4 +1,4 @@
-export const APP_VERSION = "v1.23.0";
+export const APP_VERSION = "v1.25.2";
 
 export type EntryType = "novidade" | "corrigido" | "melhoria";
 
@@ -14,6 +14,86 @@ export interface ChangelogVersion {
 }
 
 export const CHANGELOG: ChangelogVersion[] = [
+  {
+    version: "v1.25.2",
+    date: "16/12/2026",
+    entries: [
+      {
+        type: "corrigido",
+        text: "Quando o servidor tem uma falha inesperada, o sistema mostra sempre um aviso claro para tentar de novo em instantes, em vez de exibir detalhes técnicos internos. A correção inclui as telas de equipamentos, perfil, primeiro acesso e a conversa do chamado.",
+      },
+    ],
+  },
+  {
+    version: "v1.25.1",
+    date: "16/12/2026",
+    entries: [
+      {
+        type: "melhoria",
+        text: "Conversa do chamado: cada mensagem mostra o dia e a hora em que foi enviada, e a conversa ganha um separador com a data sempre que o dia muda. Fica fácil acompanhar chamados que atravessam vários dias ou foram reabertos.",
+      },
+      {
+        type: "corrigido",
+        text: "Conversa do chamado: as mensagens da equipe da Health & Safety e as do cliente ficam sempre em lados opostos. Antes, quem acompanhava um chamado atendido por outro técnico via a fala do técnico do mesmo lado que a do cliente.",
+      },
+    ],
+  },
+  {
+    version: "v1.24.1",
+    date: "16/12/2026",
+    entries: [
+      {
+        type: "novidade",
+        text: "Consentimento pelo perfil: quem ainda não aceitou os termos de uso e a política de privacidade pode dar o consentimento na página Meu perfil, com o mesmo texto apresentado no cadastro. Contas criadas pela equipe não registram mais o consentimento em nome da pessoa.",
+      },
+      {
+        type: "corrigido",
+        text: "Recuperação de senha: a tela não afirma mais que o e-mail foi enviado. Ela informa que as instruções chegam se houver uma conta ativa com aquele e-mail, orienta a conferir a pasta de spam e permite tentar com outro e-mail.",
+      },
+      {
+        type: "melhoria",
+        text: "As telas de entrada, cadastro, recuperação e redefinição de senha e confirmação de e-mail ficaram legíveis no tema claro e com melhor contraste no tema escuro.",
+      },
+    ],
+  },
+  {
+    version: "v1.23.3",
+    date: "04/12/2026",
+    entries: [
+      {
+        type: "melhoria",
+        text: "Atualização de segurança: componentes internos do sistema foram atualizados para versões com correções de segurança. Nada muda no uso do sistema.",
+      },
+      {
+        type: "corrigido",
+        text: "Correção de segurança na sanitização e exibição de artigos da base de conhecimento e documentos legais.",
+      },
+    ],
+  },
+  {
+    version: "v1.23.2",
+    date: "30/11/2026",
+    entries: [
+      {
+        type: "corrigido",
+        text: "Corrigido problema que impedia abrir chamados na categoria \"Outro\". A opção foi retirada do formulário: quando nenhuma categoria se encaixar, use \"Geral\". Se algum dado do chamado não puder ser aceito, o formulário agora indica qual campo revisar e mantém o que já foi preenchido.",
+      },
+      {
+        type: "melhoria",
+        text: "Mensagens de erro de formulário mais claras: quando um dado não é aceito, a tela passa a dizer o motivo, em vez de um aviso genérico.",
+      },
+    ],
+  },
+  {
+    version: "v1.23.1",
+    date: "24/11/2026",
+    entries: [
+      {
+        type: "corrigido",
+        text: "Corrigido problema em que editar um chamado poderia remover involuntariamente os equipamentos associados. A edição agora preserva os vínculos quando o conjunto não é alterado, mantendo a opção de remover equipamentos intencionalmente.",
+      },
+    ],
+  },
   {
     version: "v1.23.0",
     date: "29/10/2026",

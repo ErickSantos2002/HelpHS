@@ -114,6 +114,7 @@ class _Usuario:
         self.mfa_enabled = mfa_enabled
         self.mfa_secret = segredo
         self.mfa_confirmed_at = None
+        self.last_login = None
 
 
 def _db_para(user):
@@ -492,3 +493,73 @@ async def test_nenhum_log_carrega_o_codigo_nem_o_token_do_desafio(chave_ligada):
     texto = "\n".join(capturado)
     assert codigo not in texto
     assert token not in texto
+
+
+# ── Último acesso (USER-LASTLOGIN-01) ─────────────────────────
+#
+# `users.last_login` existia desde o schema inicial, mas nada o gravava: a
+# coluna ficava vazia mesmo depois de um login bem-sucedido. Ele é gravado
+# onde a sessão nasce, `_emitir_sessao`, na mesma transação da auditoria do
+# login, e só lá: o desafio do segundo fator não é login.
+
+
+def _recente(momento):
+    from datetime import UTC, datetime, timedelta
+
+    assert momento is not None
+    assert momento.tzinfo is not None, "last_login é timestamptz: precisa de fuso"
+    return datetime.now(UTC) - momento < timedelta(seconds=30)
+
+
+@pytest.mark.asyncio
+async def test_login_sem_mfa_grava_o_ultimo_acesso(chave_ligada):
+    user = _Usuario()
+    cliente, sessao = await _cliente(user)
+    async with cliente as c:
+        resposta = await _entrar(c)
+
+    assert resposta.status_code == 200
+    assert _recente(user.last_login)
+    sessao.commit.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_senha_errada_nao_grava_o_ultimo_acesso(chave_ligada):
+    user = _Usuario()
+    cliente, _s = await _cliente(user)
+    # Derivada da senha certa, e não um literal: o GitGuardian lê qualquer
+    # texto fixo no campo de senha como segredo no código.
+    senha_errada = SENHA + "-nao"
+    async with cliente as c:
+        resposta = await c.post(
+            "/api/v1/auth/login", json={"email": EMAIL, "password": senha_errada}
+        )
+
+    assert resposta.status_code == 401
+    assert user.last_login is None
+
+
+@pytest.mark.asyncio
+async def test_o_desafio_do_segundo_fator_nao_grava_o_ultimo_acesso(chave_ligada):
+    user, _ = _com_mfa()
+    cliente, _s = await _cliente(user)
+    async with cliente as c:
+        resposta = await _entrar(c)
+
+    assert resposta.status_code == 403
+    assert user.last_login is None
+
+
+@pytest.mark.asyncio
+async def test_codigo_certo_do_segundo_fator_grava_o_ultimo_acesso(chave_ligada):
+    user, segredo = _com_mfa()
+    cliente, _s = await _cliente(user)
+    async with cliente as c:
+        token = (await _entrar(c)).json()["mfa_token"]
+        resposta = await c.post(
+            "/api/v1/auth/mfa/verify",
+            json={"mfa_token": token, "code": pyotp.TOTP(segredo).now()},
+        )
+
+    assert resposta.status_code == 200
+    assert _recente(user.last_login)

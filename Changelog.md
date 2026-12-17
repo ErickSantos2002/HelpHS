@@ -14,6 +14,59 @@ Trabalho que ainda **não** entrou numa versão do produto. Confira: se um
 item aqui já está em produção, ou ele foi para a versão errada, ou falta
 publicar uma versão nova.
 
+### Situação em 17/12/2026: o que destas seções já está no ar
+
+Conferência feita pelo git, contra o estado registrado ao fim de 16/12/2026
+(ver "Registro de implantações" abaixo): API `bcd5f80` e frontend
+`release/v1.25.2` (`574e0d1`). As seções seguem onde estavam; este quadro só
+diz a situação de cada uma, para não atribuir item a versão errada.
+
+- **Backend:** `backend/app` e `backend/alembic` da `main` são idênticos aos
+  de `bcd5f80`. Toda parte de backend listada aqui está no ar.
+- **Frontend:** as releases foram compostas por cherry-pick, sem a `main`.
+  Um item conta como publicado só se o código dele está em `release/v1.25.2`.
+
+| Seção | Backend | Frontend |
+|---|---|---|
+| ECE-01, equipamento por empresa | no ar (16/12), flag **desligada** | **não publicado** |
+| INC-01, categoria "Outro" | no ar (filtro: OPS-FIX-01, 16/12) | no ar (v1.23.2) |
+| RS-03 e RS-04, redefinição de senha | no ar | no ar (v1.24.1) |
+| F1-B-04a, histórico do chat | no ar | — (só backend) |
+| F1-B-03b, dashboards e relatórios por período | — | **não publicado** |
+| F1-B-03a, relatórios por período | no ar | — (só backend) |
+| F1-B-02, erros de validação | no ar | **parcial**: `apiError.ts` no ar desde a v1.23.2; `ErrorBoundary` e os ajustes de tela não |
+| F1-B-01, senha errada não recarrega o login | — | **não publicado** (`services/api.ts`) |
+| Aceite obrigatório da Política | no ar, **inerte** (`LGPD_EXIGE_REACEITE=false`) | — |
+| F1-A, hierarquia de contas | no ar | no ar (PR #98) |
+| Dependências do frontend (PRs #95 e #99) | — | no ar |
+| Anexos do chamado | no ar | no ar (PR #86) |
+| Foto de perfil: remoção pelo administrador | no ar | no ar (PR #91) |
+| Foto dos participantes, Fase 3B | no ar | no ar (PR #94) |
+
+Também estão na `main` sem seção própria aqui, com o backend no ar e a tela
+**não publicada**: F1-C-01a (download de relatórios), F1-D1 (exclusão segura
+de grupos e empresas) e as telas da ECE-01 em Produtos, Grupos, Equipamentos e
+Onboarding. A F2-A1 e a SEC-12 são só de backend e estão no ar.
+
+As seções antigas mais abaixo (Infraestrutura, Alterado, Adicionado...) ficam
+fora deste quadro: são a dívida de reconciliação v1.15.0 a v1.18.0 registrada
+no fim desta seção.
+
+### Correções de 17/12/2026 (ainda não publicadas)
+
+- **USER-LASTLOGIN-01:** `users.last_login` passa a ser gravado quando a
+  sessão é emitida (`_emitir_sessao`), na mesma transação da auditoria do
+  login, com e sem segundo fator. O desafio do MFA não grava. A coluna existia
+  desde o schema inicial e nunca era preenchida. Sem migration.
+- **AUTH-AUTOFILL-01:** no modal "Novo usuário", a senha ganha
+  `autocomplete="new-password"` e o e-mail `autocomplete="off"`. O gerenciador
+  de senhas deixa de preencher o modal com a credencial de quem está logado.
+- **Versão na `main`:** `frontend/src/data/changelog.ts` recebe da
+  `release/v1.25.2` as entradas v1.23.1 a v1.25.2 e o `APP_VERSION` v1.25.2, e
+  o `__version__` do backend acompanha (1.25.2), como exige
+  `test_a_versao_do_backend_acompanha_a_versao_do_produto`. Antes, um build da
+  `main` mostraria v1.23.0, uma versão mais antiga que a que está no ar.
+
 ### Equipamento por empresa — entra desligado (ECE-01, 26/11/2026)
 
 > **Backend implantado em 16/12/2026** (`bcd5f80`, Alembic `u9m8e7r6g5e4`),

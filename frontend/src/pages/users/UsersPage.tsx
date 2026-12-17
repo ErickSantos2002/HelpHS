@@ -364,15 +364,21 @@ function CreateModal({ onClose, onSaved }: { onClose: () => void; onSaved: (u: U
           error={form.formState.errors.name?.message}
           {...form.register("name")}
         />
+        {/* E-mail e senha juntos parecem um login, e o gerenciador de senhas
+            enchia o modal com a conta de quem está logado (AUTH-AUTOFILL-01).
+            `new-password` diz que a senha é de uma conta nova; o e-mail é de
+            outra pessoa. */}
         <Input
           label="E-mail *"
           type="email"
+          autoComplete="off"
           error={form.formState.errors.email?.message}
           {...form.register("email")}
         />
         <Input
           label="Senha *"
           type="password"
+          autoComplete="new-password"
           placeholder="Mín. 8 caracteres, 1 maiúscula, 1 número"
           error={form.formState.errors.password?.message}
           {...form.register("password")}
