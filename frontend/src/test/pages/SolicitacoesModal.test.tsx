@@ -213,4 +213,29 @@ describe("SolicitacoesModal", () => {
     expect(onMudou).not.toHaveBeenCalled();
     expect(avisos).toBe(0);
   });
+
+  it("as que já têm empresa cadastrada vêm primeiro", async () => {
+    // SEM_EMPRESA ("Padaria") viria antes na ordem alfabética.
+    vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA, COM_EMPRESA]);
+    montar();
+    const botoes = await screen.findAllByRole("button", { name: /^(Vincular|Cadastrar e vincular)$/ });
+    expect(botoes.map((b) => b.textContent)).toEqual(["Vincular", "Cadastrar e vincular"]);
+  });
+
+  it("a busca filtra por empresa, CNPJ (com ou sem pontuação) e cliente", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([COM_EMPRESA, SEM_EMPRESA]);
+    montar();
+    const campo = await screen.findByRole("textbox", { name: /Buscar solicitação/ });
+
+    fireEvent.change(campo, { target: { value: "11.222.333" } });
+    expect(screen.queryByText("RUMO MALHA NORTE")).toBeNull();
+    expect(screen.getByText("Padaria Nova")).toBeTruthy();
+
+    fireEvent.change(campo, { target: { value: "cliente um" } });
+    expect(screen.getByText("RUMO MALHA NORTE")).toBeTruthy();
+    expect(screen.queryByText("Padaria Nova")).toBeNull();
+
+    fireEvent.change(campo, { target: { value: "zzz" } });
+    expect(screen.getByText("Nenhuma solicitação encontrada.")).toBeTruthy();
+  });
 });

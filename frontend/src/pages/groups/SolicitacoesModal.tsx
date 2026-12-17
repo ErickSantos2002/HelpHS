@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { getApiError } from "../../lib/apiError";
-import { formatCnpj } from "../../lib/documents";
+import { formatCnpj, onlyDigits } from "../../lib/documents";
 import { avisaQueSolicitacoesMudaram } from "../../lib/solicitacoesDeVinculo";
 import {
   Alert,
   Button,
   Icon,
+  Input,
   Modal,
   RadioCards,
   Selector,
@@ -34,6 +35,30 @@ const NOVA = "__nova__";
 
 function chave(s: CompanySuggestion): string {
   return [s.company_name, s.cnpj, s.city, s.state, s.address].join("|");
+}
+
+/**
+ * As que já têm empresa cadastrada vêm primeiro: resolvem-se num clique, e é
+ * nelas que a notificação de um cadastro novo costuma cair. Na homologação,
+ * com 36 pendências herdadas, a do aviso ficava em 27º na ordem alfabética.
+ */
+function ordena(lista: CompanySuggestion[]): CompanySuggestion[] {
+  return [...lista].sort(
+    (a, b) =>
+      Number(b.existing_companies.length > 0) - Number(a.existing_companies.length > 0) ||
+      a.company_name.localeCompare(b.company_name, "pt-BR", { sensitivity: "base" }),
+  );
+}
+
+function casa(s: CompanySuggestion, termo: string): boolean {
+  const t = termo.trim().toLowerCase();
+  if (!t) return true;
+  if (s.company_name.toLowerCase().includes(t)) return true;
+  if (s.clients.some((c) => c.name.toLowerCase().includes(t) || c.email.toLowerCase().includes(t))) {
+    return true;
+  }
+  const digitos = onlyDigits(t);
+  return digitos.length > 0 && onlyDigits(s.cnpj ?? "").includes(digitos);
 }
 
 function DetalheDaSolicitacao({
@@ -175,6 +200,7 @@ export function SolicitacoesModal({
   const [solicitacoes, setSolicitacoes] = useState<CompanySuggestion[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [aberta, setAberta] = useState<CompanySuggestion | null>(null);
+  const [busca, setBusca] = useState("");
 
   const carregar = useCallback(() => {
     setErro(null);
@@ -187,6 +213,8 @@ export function SolicitacoesModal({
   }, []);
 
   useEffect(() => { carregar(); }, [carregar]);
+
+  const visiveis = solicitacoes ? ordena(solicitacoes).filter((s) => casa(s, busca)) : [];
 
   return (
     <Modal open onClose={onClose} title="Solicitações de vínculo" size="2xl">
@@ -219,8 +247,19 @@ export function SolicitacoesModal({
             vinculados. Confira e vincule — o cliente só passa a ver os dados da
             empresa depois disso.
           </p>
+          <Input
+            aria-label="Buscar solicitação por empresa, CNPJ ou cliente"
+            placeholder="Buscar por empresa, CNPJ ou cliente..."
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+          />
+          {visiveis.length === 0 ? (
+            <div className="text-center py-6 text-sm text-conteudo-muted">
+              Nenhuma solicitação encontrada.
+            </div>
+          ) : (
           <ul className="divide-y divide-borda rounded-lg border border-borda overflow-hidden">
-            {solicitacoes.map((s) => {
+            {visiveis.map((s) => {
               const existente = s.existing_companies[0];
               return (
                 <li
@@ -249,6 +288,7 @@ export function SolicitacoesModal({
               );
             })}
           </ul>
+          )}
         </div>
       )}
     </Modal>
