@@ -12,6 +12,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.main import app
 from app.models.models import Equipment, UserRole, UserStatus
+from app.routers.products import _serie_normalizada
 
 # ── Fake Redis ────────────────────────────────────────────────
 
@@ -1175,19 +1176,21 @@ def _db_tabela_equipamentos(linhas, *, product=None, users=None, por_id=None):
         if "from equipments" not in texto:
             return None
         # O SELECT lista todas as colunas, então "serial_number" aparece até na
-        # consulta por id do get_or_404; o que distingue é a COMPARAÇÃO.
-        if "equipments.serial_number =" not in texto:
+        # consulta por id do get_or_404; o que distingue é a COMPARAÇÃO — que
+        # é normalizada (sem caixa e sem separadores), ver
+        # `test_serie_normalizada.py` para a prova em SQLite.
+        if "upper(trim(equipments.serial_number))" not in texto:
             return por_id
 
         params = stmt.compile().params
-        serial = _param(params, "serial_number")
+        serial = _param(params, "serie_normalizada")
         dono = _param(params, "owner_id")
         produto = _param(params, "product_id")
         ignorar = _param(params, "id")
         quer_orfao = "owner_id is null" in texto
 
         for linha in linhas:
-            if linha.serial_number != serial:
+            if _serie_normalizada(linha.serial_number or "") != serial:
                 continue
             # A consulta da chave nova é por (produto, série) e não menciona
             # dono; sem este filtro o mock devolveria aparelho de outro produto
@@ -1531,7 +1534,7 @@ async def test_a_consulta_de_serial_procura_por_produto_e_serie(patch_redis):
             json={"name": "Meu Titan", "serial_number": "SN-001"},
         )
 
-    consulta = next((q for q in queries if "equipments.serial_number =" in q), None)
+    consulta = next((q for q in queries if "upper(trim(equipments.serial_number))" in q), None)
     assert consulta is not None, "a consulta de série nem foi feita"
     assert "equipments.product_id =" in consulta, (
         "a consulta precisa casar produto E série — sem o produto, a mesma série "

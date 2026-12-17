@@ -47,9 +47,10 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import bindparam, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.database import get_db
 from app.core.security import authorize, get_current_user
@@ -241,6 +242,30 @@ async def _valida_dono(db: AsyncSession, owner_id: uuid.UUID) -> None:
 
 _SERIE_DUPLICADA = "Este número de série já está cadastrado em outro equipamento."
 
+# O que a comparação de série ignora: "WATFR01-12453", "watfr01 12453" e
+# "WATFR0112453" são o mesmo aparelho digitado de três jeitos. Com comparação
+# exata, mudar a caixa ou trocar o hífen por espaço bastava para cadastrar de
+# novo um equipamento que já existia (achado na homologação, 17/12/2026).
+#
+# `replace` encadeado e não `regexp_replace`: roda igual no Postgres e no
+# SQLite dos testes. A série gravada continua como a pessoa digitou — só a
+# comparação é normalizada.
+_SEPARADORES_DE_SERIE = ("-", " ", ".", "/", "_")
+
+
+def _serie_normalizada(serial: str) -> str:
+    valor = serial.strip().upper()
+    for separador in _SEPARADORES_DE_SERIE:
+        valor = valor.replace(separador, "")
+    return valor
+
+
+def _coluna_de_serie_normalizada() -> ColumnElement[str]:
+    expr: ColumnElement[str] = func.upper(func.trim(Equipment.serial_number))
+    for separador in _SEPARADORES_DE_SERIE:
+        expr = func.replace(expr, separador, "")
+    return expr
+
 
 async def _recusa_serie_do_produto(
     db: AsyncSession,
@@ -263,15 +288,18 @@ async def _recusa_serie_do_produto(
     `ignorando` tira o próprio equipamento da busca ao editar: sem isso,
     salvar sem mexer no serial esbarraria nele mesmo.
     """
-    if not serial:
+    if not serial or not _serie_normalizada(serial):
         return
     consulta = select(Equipment.id).where(
         Equipment.product_id == product_id,
-        Equipment.serial_number == serial,
+        _coluna_de_serie_normalizada()
+        == bindparam("serie_normalizada", _serie_normalizada(serial)),
     )
     if ignorando is not None:
         consulta = consulta.where(Equipment.id != ignorando)
-    if (await db.execute(consulta)).scalar_one_or_none() is not None:
+    # `limit(1)`: com a comparação normalizada, cadastros antigos podem ter
+    # duas grafias do mesmo aparelho — achar uma já basta para recusar.
+    if (await db.execute(consulta.limit(1))).scalar_one_or_none() is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_SERIE_DUPLICADA)
 
 
@@ -288,7 +316,8 @@ def _exige_serie_do_cliente(serial: str | None) -> None:
     técnico ficava com dois registros do mesmo equipamento. A equipe continua
     podendo cadastrar sem série (inventário antigo, aparelho sem etiqueta).
     """
-    if not serial:
+    # "---" ou só espaços não identificam aparelho nenhum.
+    if not serial or not _serie_normalizada(serial):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=_SERIE_OBRIGATORIA
         )
