@@ -54,6 +54,7 @@ from app.models.models import (
     GroupNote,
     KBArticle,
     LibraryFile,
+    NotificationType,
     SatisfactionSurvey,
     Ticket,
     TicketHistory,
@@ -81,6 +82,7 @@ from app.schemas.user import (
     UserUpdate,
 )
 from app.services import consentimento, exibicao_da_foto, storage
+from app.services.notifications import audiencia_operacional, notifica_audiencia
 from app.utils.avatar import (
     EXTENSOES_DO_AVATAR,
     chave_do_avatar,
@@ -997,6 +999,22 @@ async def complete_onboarding(
     user.updated_at = datetime.now(UTC)
 
     _audit(db, AuditAction.update, current_user.id, user.id)
+
+    # Cliente sem empresa vinculada vira uma solicitação em Grupos, e a equipe
+    # é avisada pelo sino na hora — sem isso ela só descobria abrindo a tela.
+    # O aviso vai na mesma transação do onboarding. Sem `settings`: só sino,
+    # nunca e-mail (staff não recebe e-mail de evento de sistema).
+    if user.role == UserRole.client and user.company_id is None:
+        await notifica_audiencia(
+            db,
+            await audiencia_operacional(db),
+            NotificationType.system,
+            "Cliente aguardando vínculo de empresa",
+            f'{user.name} informou a empresa "{body.company_name}". '
+            "Confira e vincule em Grupos › Solicitações.",
+            data={"rota": "/grupos?solicitacoes=1"},
+        )
+
     await db.commit()
     await db.refresh(user)
     return _to_response(user)

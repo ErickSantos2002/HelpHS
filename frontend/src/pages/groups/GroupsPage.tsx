@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
 import { toastApiError } from "../../lib/toastError";
+import { getApiError } from "../../lib/apiError";
 import { useAuth } from "../../contexts/AuthContext";
 import { cn } from "../../lib/utils";
 import { formatCnpj, onlyDigits } from "../../lib/documents";
 import {
+  Alert,
   Button,
   Icon,
   Input,
@@ -52,6 +54,11 @@ import {
   type CompanyNote,
 } from "../../services/groupService";
 import { listAllEquipments, type Equipment } from "../../services/productService";
+import {
+  avisaQueSolicitacoesMudaram,
+  useSolicitacoesPendentes,
+} from "../../lib/solicitacoesDeVinculo";
+import { SolicitacoesModal } from "./SolicitacoesModal";
 
 // ── Form schemas ──────────────────────────────────────────────
 
@@ -165,6 +172,7 @@ function AddCompanyModal({
           ? `Empresa criada e ${r.linked_clients.length} cliente(s) vinculado(s).`
           : `${r.linked_clients.length} cliente(s) vinculado(s) a "${r.company.name}", que já existia neste grupo.`,
       );
+      avisaQueSolicitacoesMudaram();
       onAdded(r.company);
       onClose();
     } catch (err) {
@@ -1055,6 +1063,29 @@ export default function GroupsPage() {
   const [deleteNoteTarget, setDeleteNoteTarget] = useState<GroupNote | null>(null);
   const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false);
   const [deleteCompanyTarget, setDeleteCompanyTarget] = useState<CompanyResponse | null>(null);
+  // O motivo da recusa (409/403) fica DENTRO do diálogo de exclusão, que troca
+  // "Excluir" por "Fechar". Antes o motivo ia para um toast e o diálogo seguia
+  // perguntando "Tem certeza?" com o botão de excluir ativo — repetir o clique
+  // só repetia a recusa.
+  const [deleteGroupError, setDeleteGroupError] = useState<string | null>(null);
+  const [deleteCompanyError, setDeleteCompanyError] = useState<string | null>(null);
+  const [deletingGroup, setDeletingGroup] = useState(false);
+  // Solicitações de vínculo (clientes que informaram a empresa no cadastro).
+  // Admin e técnico decidem — os dois veem o botão. `?solicitacoes=1` é o
+  // link da notificação do sino.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const showSolicitacoes = searchParams.get("solicitacoes") === "1";
+  const pendentes = useSolicitacoesPendentes(true);
+  const abrirSolicitacoes = () => {
+    const p = new URLSearchParams(searchParams);
+    p.set("solicitacoes", "1");
+    setSearchParams(p);
+  };
+  const fecharSolicitacoes = () => {
+    const p = new URLSearchParams(searchParams);
+    p.delete("solicitacoes");
+    setSearchParams(p, { replace: true });
+  };
 
   const loadGroups = async () => {
     setLoading(true);
@@ -1099,19 +1130,26 @@ export default function GroupsPage() {
     } finally { setNoteDeleting(null); }
   };
 
+  const abrirExclusaoDoGrupo = () => { setDeleteGroupError(null); setConfirmDeleteGroup(true); };
+  const fecharExclusaoDoGrupo = () => { setConfirmDeleteGroup(false); setDeleteGroupError(null); };
+  const abrirExclusaoDaEmpresa = (c: CompanyResponse) => { setDeleteCompanyError(null); setDeleteCompanyTarget(c); };
+  const fecharExclusaoDaEmpresa = () => { setDeleteCompanyTarget(null); setDeleteCompanyError(null); };
+
   const handleDeleteGroup = async () => {
     if (!selectedGroup) return;
+    setDeletingGroup(true);
     try {
       await deleteGroup(selectedGroup.id);
       setGroups((p) => p.filter((g) => g.id !== selectedGroup.id));
       setSelectedGroup(null);
       setGroupDetail(null);
-      setConfirmDeleteGroup(false);
-    } catch (err) { toastApiError(err, "Não foi possível excluir o grupo."); }
+      fecharExclusaoDoGrupo();
+    } catch (err) { setDeleteGroupError(getApiError(err, "Não foi possível excluir o grupo.")); }
+    finally { setDeletingGroup(false); }
   };
 
-  // O 409 traz no `detail` o que ainda prende a empresa; o diálogo fica aberto
-  // por baixo do aviso, como no grupo, para não perder de qual se trata.
+  // O 409 traz no `detail` o que ainda prende a empresa. O motivo aparece no
+  // próprio diálogo, que continua dizendo de qual empresa se trata.
   const handleDeleteCompany = async (company: CompanyResponse) => {
     if (!selectedGroup) return;
     setDeletingCompanyId(company.id);
@@ -1119,8 +1157,8 @@ export default function GroupsPage() {
       await deleteCompany(selectedGroup.id, company.id);
       setGroupDetail((p) => p ? { ...p, companies: p.companies.filter((c) => c.id !== company.id), company_count: p.company_count - 1 } : p);
       setGroups((p) => p.map((g) => g.id === selectedGroup.id ? { ...g, company_count: g.company_count - 1 } : g));
-      setDeleteCompanyTarget(null);
-    } catch (err) { toastApiError(err, "Não foi possível excluir a empresa."); }
+      fecharExclusaoDaEmpresa();
+    } catch (err) { setDeleteCompanyError(getApiError(err, "Não foi possível excluir a empresa.")); }
     finally { setDeletingCompanyId(null); }
   };
 
@@ -1148,6 +1186,27 @@ export default function GroupsPage() {
         <div className="flex items-center justify-between px-4 py-4 border-b border-borda">
           <h1 className="text-sm font-semibold text-conteudo">Grupos</h1>
           <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={abrirSolicitacoes}
+              title="Solicitações de vínculo"
+              aria-label={
+                pendentes > 0
+                  ? `Solicitações de vínculo, ${pendentes} pendente${pendentes !== 1 ? "s" : ""}`
+                  : "Solicitações de vínculo"
+              }
+              className="relative p-1.5 rounded-lg text-conteudo-muted hover:text-conteudo-link hover:bg-action-tint transition-colors cursor-pointer"
+            >
+              <Icon name="users" size={16} strokeWidth={2} />
+              {pendentes > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-1 -right-1 min-w-[1rem] h-4 px-1 rounded-full bg-action-danger text-on-danger text-[10px] font-semibold leading-4 text-center"
+                >
+                  {pendentes > 99 ? "99+" : pendentes}
+                </span>
+              )}
+            </button>
             <button
               onClick={() => setShowNewGroup(true)}
               title="Novo grupo"
@@ -1269,7 +1328,7 @@ export default function GroupsPage() {
               <div className="flex gap-2 shrink-0">
                 <Button size="sm" variant="ghost" onClick={() => setShowEditGroup(true)}><Icon name="edit" size={16} strokeWidth={2} />Editar</Button>
                 {souAdmin && (
-                  <Button size="sm" variant="ghost" className="text-on-tint-danger hover:bg-tint-danger" aria-label={`Excluir grupo ${selectedGroup.name}`} onClick={() => setConfirmDeleteGroup(true)}><Icon name="trash" size={16} strokeWidth={2} /></Button>
+                  <Button size="sm" variant="ghost" className="text-on-tint-danger hover:bg-tint-danger" aria-label={`Excluir grupo ${selectedGroup.name}`} onClick={abrirExclusaoDoGrupo}><Icon name="trash" size={16} strokeWidth={2} /></Button>
                 )}
               </div>
             </div>
@@ -1306,7 +1365,7 @@ export default function GroupsPage() {
                         <div className="flex gap-1 shrink-0">
                           <button onClick={() => setSelectedCompany(c)} title="Ver detalhes" className="p-1.5 rounded text-conteudo-muted hover:text-conteudo-link hover:bg-action-tint transition-colors cursor-pointer"><Icon name="chevronRight" size={16} strokeWidth={2} /></button>
                           {souAdmin && (
-                            <button onClick={() => setDeleteCompanyTarget(c)} disabled={deletingCompanyId === c.id} title="Deletar" aria-label={`Excluir empresa ${c.name}`} className="p-1.5 rounded text-conteudo-muted hover:text-on-tint-danger hover:bg-tint-danger transition-colors cursor-pointer disabled:opacity-50">
+                            <button onClick={() => abrirExclusaoDaEmpresa(c)} disabled={deletingCompanyId === c.id} title="Deletar" aria-label={`Excluir empresa ${c.name}`} className="p-1.5 rounded text-conteudo-muted hover:text-on-tint-danger hover:bg-tint-danger transition-colors cursor-pointer disabled:opacity-50">
                               {deletingCompanyId === c.id ? <Spinner size="sm" /> : <Icon name="trash" size={16} strokeWidth={2} />}
                             </button>
                           )}
@@ -1411,6 +1470,17 @@ export default function GroupsPage() {
           onClose={() => setShowAddCompany(false)}
         />
       )}
+      {showSolicitacoes && (
+        <SolicitacoesModal
+          grupos={groups}
+          onClose={fecharSolicitacoes}
+          onMudou={() => {
+            // Sem o spinner do `loadGroups`: a lista só ganha a contagem nova.
+            listGroups().then(setGroups).catch(() => {});
+            refreshDetail();
+          }}
+        />
+      )}
       {selectedCompany && selectedGroup && (
         <CompanyDetailModal
           groupId={selectedGroup.id}
@@ -1490,48 +1560,74 @@ export default function GroupsPage() {
 
       {/* Confirmação de exclusão do grupo — forma da frota (D9.3). */}
       {confirmDeleteGroup && selectedGroup && (
-        <Modal open onClose={() => setConfirmDeleteGroup(false)} size="sm" title="Excluir grupo">
+        <Modal open onClose={fecharExclusaoDoGrupo} size="sm" title="Excluir grupo">
           <p className="text-sm text-conteudo-muted">
             Tem certeza que deseja excluir o grupo{" "}
             <span className="font-medium text-conteudo">{selectedGroup.name}</span>? Só é
             possível excluir um grupo sem empresas, clientes vinculados nem notas.
             Esta ação não pode ser desfeita.
           </p>
+          {deleteGroupError && (
+            <Alert variant="danger" title="Não foi possível excluir o grupo." className="mt-4">
+              {deleteGroupError}
+            </Alert>
+          )}
           <ModalFooter>
-            <Button variant="secondary" onClick={() => setConfirmDeleteGroup(false)}>
-              Cancelar
-            </Button>
-            <Button variant="danger" onClick={handleDeleteGroup}>
-              Excluir
-            </Button>
+            {deleteGroupError ? (
+              <Button variant="secondary" onClick={fecharExclusaoDoGrupo}>
+                Fechar
+              </Button>
+            ) : (
+              <>
+                <Button variant="secondary" onClick={fecharExclusaoDoGrupo} disabled={deletingGroup}>
+                  Cancelar
+                </Button>
+                <Button variant="danger" onClick={handleDeleteGroup} loading={deletingGroup}>
+                  Excluir
+                </Button>
+              </>
+            )}
           </ModalFooter>
         </Modal>
       )}
 
       {/* Confirmação de exclusão da empresa — forma da frota (D9.3). */}
       {deleteCompanyTarget && (
-        <Modal open onClose={() => setDeleteCompanyTarget(null)} size="sm" title="Excluir empresa">
+        <Modal open onClose={fecharExclusaoDaEmpresa} size="sm" title="Excluir empresa">
           <p className="text-sm text-conteudo-muted">
             Tem certeza que deseja excluir a empresa{" "}
             <span className="font-medium text-conteudo">{deleteCompanyTarget.name}</span>? Só é
             possível excluir uma empresa sem clientes vinculados nem notas. Esta
             ação não pode ser desfeita.
           </p>
+          {deleteCompanyError && (
+            <Alert variant="danger" title="Não foi possível excluir a empresa." className="mt-4">
+              {deleteCompanyError}
+            </Alert>
+          )}
           <ModalFooter>
-            <Button
-              variant="secondary"
-              onClick={() => setDeleteCompanyTarget(null)}
-              disabled={deletingCompanyId === deleteCompanyTarget.id}
-            >
-              Cancelar
-            </Button>
-            <Button
-              variant="danger"
-              onClick={() => handleDeleteCompany(deleteCompanyTarget)}
-              loading={deletingCompanyId === deleteCompanyTarget.id}
-            >
-              Excluir
-            </Button>
+            {deleteCompanyError ? (
+              <Button variant="secondary" onClick={fecharExclusaoDaEmpresa}>
+                Fechar
+              </Button>
+            ) : (
+              <>
+                <Button
+                  variant="secondary"
+                  onClick={fecharExclusaoDaEmpresa}
+                  disabled={deletingCompanyId === deleteCompanyTarget.id}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  variant="danger"
+                  onClick={() => handleDeleteCompany(deleteCompanyTarget)}
+                  loading={deletingCompanyId === deleteCompanyTarget.id}
+                >
+                  Excluir
+                </Button>
+              </>
+            )}
           </ModalFooter>
         </Modal>
       )}

@@ -29,6 +29,9 @@ vi.mock("../../services/groupService", () => ({
   createCompany: vi.fn(),
   getCompanySuggestions: vi.fn(),
   createCompanyFromSuggestion: vi.fn(),
+  linkSuggestedClients: vi.fn(),
+  // O botão de solicitações conta pendências ao montar a página.
+  getSuggestionCount: vi.fn(() => Promise.resolve({ pending_clients: 0 })),
   listGroupNotes: vi.fn(),
   createGroupNote: vi.fn(),
   deleteGroupNote: vi.fn(),
@@ -53,6 +56,8 @@ import {
   deleteGroup,
   deleteGroupNote,
   getCompany,
+  getCompanySuggestions,
+  getSuggestionCount,
   unassignClient,
   getGroup,
   listCompanyNotes,
@@ -629,7 +634,7 @@ describe("GroupsPage — a lista de grupos", () => {
   });
 
   it("lista os grupos e pede que se escolha um", async () => {
-    render(<GroupsPage />);
+    render(<GroupsPage />, { wrapper: MemoryRouter });
 
     expect(await screen.findByText("Grupo Alfa")).toBeInTheDocument();
     expect(screen.getByText("Grupo Beta")).toBeInTheDocument();
@@ -639,7 +644,7 @@ describe("GroupsPage — a lista de grupos", () => {
   it("dá nome acessível ao campo de busca de grupos", async () => {
     // O campo só tinha `placeholder`, e placeholder some ao digitar: quem
     // volta ao campo depois não tem como saber o que ele filtra.
-    render(<GroupsPage />);
+    render(<GroupsPage />, { wrapper: MemoryRouter });
     await screen.findByText("Grupo Alfa");
 
     expect(
@@ -648,7 +653,7 @@ describe("GroupsPage — a lista de grupos", () => {
   });
 
   it("a busca esconde o grupo que não casa com o texto", async () => {
-    render(<GroupsPage />);
+    render(<GroupsPage />, { wrapper: MemoryRouter });
     await screen.findByText("Grupo Alfa");
 
     fireEvent.change(screen.getByRole("textbox", { name: "Pesquisar grupos" }), {
@@ -660,7 +665,7 @@ describe("GroupsPage — a lista de grupos", () => {
   });
 
   it("escolher um grupo traz as empresas dele", async () => {
-    render(<GroupsPage />);
+    render(<GroupsPage />, { wrapper: MemoryRouter });
 
     fireEvent.click(await screen.findByRole("button", { name: /Grupo Alfa/ }));
 
@@ -682,7 +687,7 @@ describe("GroupsPage — a lista de grupos", () => {
     // É a primeira coisa que o leitor de tela anuncia — e um título "Excluir"
     // seco deixaria quem não vê a tela sem saber o quê. O corpo também nomeia,
     // mas o corpo vem DEPOIS do nome, e só se a pessoa continuar.
-    render(<GroupsPage />);
+    render(<GroupsPage />, { wrapper: MemoryRouter });
 
     fireEvent.click(await screen.findByRole("button", { name: /Grupo Alfa/ }));
     await screen.findByText("Transportes Alfa");
@@ -708,7 +713,7 @@ describe("GroupsPage — a lista de grupos", () => {
 
   it("o diálogo da nota do grupo se anuncia nomeando o que some", async () => {
     vi.mocked(listGroupNotes).mockResolvedValue([NOTA_GRUPO]);
-    render(<GroupsPage />);
+    render(<GroupsPage />, { wrapper: MemoryRouter });
 
     fireEvent.click(await screen.findByRole("button", { name: /Grupo Alfa/ }));
     const botoes = await screen.findAllByRole("button", {
@@ -725,7 +730,7 @@ describe("GroupsPage — a lista de grupos", () => {
 
   it("excluir grupo abre diálogo que nomeia o grupo, e só apaga ao confirmar", async () => {
     vi.mocked(deleteGroup).mockResolvedValue(undefined);
-    render(<GroupsPage />);
+    render(<GroupsPage />, { wrapper: MemoryRouter });
 
     fireEvent.click(await screen.findByRole("button", { name: /Grupo Alfa/ }));
     await screen.findByText("Transportes Alfa");
@@ -754,7 +759,7 @@ describe("GroupsPage — a lista de grupos", () => {
 
   it("excluir empresa abre diálogo que nomeia a empresa, e só apaga ao confirmar", async () => {
     vi.mocked(deleteCompany).mockResolvedValue(undefined);
-    render(<GroupsPage />);
+    render(<GroupsPage />, { wrapper: MemoryRouter });
 
     fireEvent.click(await screen.findByRole("button", { name: /Grupo Alfa/ }));
     await screen.findByText("Transportes Alfa");
@@ -786,7 +791,7 @@ describe("GroupsPage — a lista de grupos", () => {
   it("deletar nota do grupo nomeia a nota, e só apaga ao confirmar", async () => {
     vi.mocked(listGroupNotes).mockResolvedValue([NOTA_GRUPO]);
     vi.mocked(deleteGroupNote).mockResolvedValue(undefined);
-    render(<GroupsPage />);
+    render(<GroupsPage />, { wrapper: MemoryRouter });
 
     fireEvent.click(await screen.findByRole("button", { name: /Grupo Alfa/ }));
     const botoes = await screen.findAllByRole("button", {
@@ -833,7 +838,7 @@ describe("GroupsPage — exclusão de grupo e de empresa (F1-D1)", () => {
   });
 
   async function abrirGrupoAlfa() {
-    render(<GroupsPage />);
+    render(<GroupsPage />, { wrapper: MemoryRouter });
     fireEvent.click(await screen.findByRole("button", { name: /Grupo Alfa/ }));
     await screen.findByText("Transportes Alfa");
   }
@@ -897,7 +902,7 @@ describe("GroupsPage — exclusão de grupo e de empresa (F1-D1)", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("409 no grupo: mostra o motivo do servidor e o grupo fica", async () => {
+  it("409 no grupo: mostra o motivo no diálogo, troca Excluir por Fechar, e o grupo fica", async () => {
     vi.mocked(deleteGroup).mockRejectedValue({
       response: { status: 409, data: { detail: RECUSA_GRUPO } },
     });
@@ -905,18 +910,27 @@ describe("GroupsPage — exclusão de grupo e de empresa (F1-D1)", () => {
 
     const dialogo = await confirmar("Excluir grupo Grupo Alfa", "Excluir grupo");
 
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("Não foi possível excluir o grupo.", {
-        description: RECUSA_GRUPO,
-      }),
-    );
+    // O motivo fica dentro do diálogo, que continua dizendo de qual grupo se trata.
+    const aviso = await within(dialogo).findByRole("alert");
+    expect(aviso).toHaveTextContent("Não foi possível excluir o grupo.");
+    expect(aviso).toHaveTextContent(RECUSA_GRUPO);
+    expect(toast.error).not.toHaveBeenCalled();
+    // Não sobra "Excluir" para repetir a recusa: só "Fechar".
+    expect(within(dialogo).queryByRole("button", { name: "Excluir" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Grupo Alfa" })).toBeInTheDocument();
     expect(screen.getByText("Transportes Alfa")).toBeInTheDocument();
-    // O diálogo continua aberto: quem lê o aviso ainda vê de qual grupo se trata.
-    expect(dialogo).toBeInTheDocument();
+
+    fireEvent.click(within(dialogo).getByText("Fechar", { selector: "button" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    // Reabrir começa limpo, sem o motivo da tentativa anterior.
+    fireEvent.click(screen.getByRole("button", { name: "Excluir grupo Grupo Alfa" }));
+    const denovo = await screen.findByRole("dialog", { name: "Excluir grupo" });
+    expect(within(denovo).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(denovo).getByRole("button", { name: "Excluir" })).toBeEnabled();
   });
 
-  it("409 na empresa: mostra o motivo do servidor e a empresa fica", async () => {
+  it("409 na empresa: mostra o motivo no diálogo, troca Excluir por Fechar, e a empresa fica", async () => {
     vi.mocked(deleteCompany).mockRejectedValue({
       response: { status: 409, data: { detail: RECUSA_EMPRESA } },
     });
@@ -927,17 +941,23 @@ describe("GroupsPage — exclusão de grupo e de empresa (F1-D1)", () => {
       "Excluir empresa",
     );
 
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("Não foi possível excluir a empresa.", {
-        description: RECUSA_EMPRESA,
-      }),
-    );
+    const aviso = await within(dialogo).findByRole("alert");
+    expect(aviso).toHaveTextContent("Não foi possível excluir a empresa.");
+    expect(aviso).toHaveTextContent(RECUSA_EMPRESA);
+    expect(toast.error).not.toHaveBeenCalled();
     // O cartão da empresa (`<p>`), não o nome citado no diálogo (`<span>`).
     expect(screen.getByText("Transportes Alfa", { selector: "p" })).toBeInTheDocument();
     expect(screen.getByText("Empresas (1)")).toBeInTheDocument();
-    expect(dialogo).toBeInTheDocument();
-    // E o botão volta a responder: o "excluindo" não fica preso.
-    expect(within(dialogo).getByRole("button", { name: "Excluir" })).toBeEnabled();
+    expect(within(dialogo).queryByRole("button", { name: "Excluir" })).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialogo).getByText("Fechar", { selector: "button" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    // Reabrir começa limpo, e o "excluindo" não ficou preso.
+    fireEvent.click(screen.getByRole("button", { name: "Excluir empresa Transportes Alfa" }));
+    const denovo = await screen.findByRole("dialog", { name: "Excluir empresa" });
+    expect(within(denovo).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(denovo).getByRole("button", { name: "Excluir" })).toBeEnabled();
   });
 
   it("403 na empresa: diz que falta permissão, sem tirar nada da tela", async () => {
@@ -946,12 +966,10 @@ describe("GroupsPage — exclusão de grupo e de empresa (F1-D1)", () => {
     });
     await abrirGrupoAlfa();
 
-    await confirmar("Excluir empresa Transportes Alfa", "Excluir empresa");
+    const dialogo = await confirmar("Excluir empresa Transportes Alfa", "Excluir empresa");
 
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("Não foi possível excluir a empresa.", {
-        description: "Você não tem permissão para realizar esta ação.",
-      }),
+    expect(await within(dialogo).findByRole("alert")).toHaveTextContent(
+      "Você não tem permissão para realizar esta ação.",
     );
     expect(screen.getByText("Transportes Alfa", { selector: "p" })).toBeInTheDocument();
   });
@@ -962,12 +980,10 @@ describe("GroupsPage — exclusão de grupo e de empresa (F1-D1)", () => {
     });
     await abrirGrupoAlfa();
 
-    await confirmar("Excluir grupo Grupo Alfa", "Excluir grupo");
+    const dialogo = await confirmar("Excluir grupo Grupo Alfa", "Excluir grupo");
 
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("Não foi possível excluir o grupo.", {
-        description: "Você não tem permissão para realizar esta ação.",
-      }),
+    expect(await within(dialogo).findByRole("alert")).toHaveTextContent(
+      "Você não tem permissão para realizar esta ação.",
     );
     expect(screen.getByRole("heading", { name: "Grupo Alfa" })).toBeInTheDocument();
   });
@@ -1124,5 +1140,45 @@ describe("CompanyDetailModal — somente leitura", () => {
     expect(within(modal).queryByRole("button", { name: /^Equipamentos/ })).toBeNull();
     expect(getCompany).toHaveBeenCalledWith("grupo-A", EMPRESA.id);
     expect(listAllEquipments).not.toHaveBeenCalled();
+  });
+});
+
+describe("GroupsPage — solicitações de vínculo", () => {
+  beforeEach(() => {
+    vi.mocked(listGroups).mockResolvedValue([GRUPO_ALFA, GRUPO_BETA]);
+    vi.mocked(getCompanySuggestions).mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("o botão do cabeçalho anuncia quantas estão pendentes", async () => {
+    vi.mocked(getSuggestionCount).mockResolvedValue({ pending_clients: 2 });
+    render(<GroupsPage />, { wrapper: MemoryRouter });
+
+    expect(
+      await screen.findByRole("button", { name: "Solicitações de vínculo, 2 pendentes" }),
+    ).toBeInTheDocument();
+  });
+
+  it("abre o painel pelo botão", async () => {
+    render(<GroupsPage />, { wrapper: MemoryRouter });
+
+    fireEvent.click(await screen.findByRole("button", { name: /^Solicitações de vínculo/ }));
+
+    expect(await screen.findByRole("dialog", { name: "Solicitações de vínculo" })).toBeInTheDocument();
+    expect(getCompanySuggestions).toHaveBeenCalled();
+  });
+
+  it("o link da notificação (?solicitacoes=1) já chega com o painel aberto", async () => {
+    render(
+      <MemoryRouter initialEntries={["/grupos?solicitacoes=1"]}>
+        <GroupsPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole("dialog", { name: "Solicitações de vínculo" })).toBeInTheDocument();
+    expect(await screen.findByText(/Nenhuma solicitação pendente/)).toBeInTheDocument();
   });
 });

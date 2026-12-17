@@ -57,13 +57,16 @@ from app.schemas.groups import (
     CompanySuggestion,
     CompanyUpdate,
     CreateCompanyFromSuggestion,
+    EmpresaJaCadastrada,
     GroupCreate,
     GroupDetail,
     GroupNoteCreate,
     GroupNoteResponse,
     GroupResponse,
     GroupUpdate,
+    SolicitacoesPendentes,
     UpdateClientNotesRequest,
+    VincularSugeridos,
 )
 from app.services.escopo_de_equipamento import compartilha_por_empresa
 
@@ -1068,7 +1071,51 @@ async def get_company_suggestions(db: _DBDep, _: _AdminDep) -> list[CompanySugge
         )
         sugestao.client_count += 1
 
+    # Empresas já cadastradas com o CNPJ declarado, em QUALQUER grupo. Uma
+    # consulta para todas as sugestões, não uma por sugestão.
+    cnpjs = {s.cnpj for s in agrupadas.values() if s.cnpj}
+    if cnpjs:
+        existentes = (
+            await db.execute(
+                select(Company.id, Company.name, Company.cnpj, Group.id, Group.name)
+                .join(Group, Group.id == Company.group_id)
+                .where(Company.cnpj.in_(cnpjs))
+                .order_by(Company.name)
+            )
+        ).all()
+        por_cnpj: dict[str, list[EmpresaJaCadastrada]] = {}
+        for cid, nome, cnpj, gid, gnome in existentes:
+            por_cnpj.setdefault(cnpj, []).append(
+                EmpresaJaCadastrada(id=cid, name=nome, group_id=gid, group_name=gnome)
+            )
+        for sugestao in agrupadas.values():
+            if sugestao.cnpj:
+                sugestao.existing_companies = por_cnpj.get(sugestao.cnpj, [])
+
     return list(agrupadas.values())
+
+
+@router.get("/companies/suggestions/count", response_model=SolicitacoesPendentes)
+async def count_company_suggestions(db: _DBDep, _: _AdminDep) -> SolicitacoesPendentes:
+    """
+    Quantos clientes esperam a equipe decidir a empresa: o número ao lado de
+    "Grupos" no menu. O MESMO critério de `get_company_suggestions` — cliente
+    ativo, com empresa declarada e sem vínculo —, num `COUNT`, porque o menu
+    pergunta isto a cada 30 segundos.
+    """
+    total = (
+        await db.execute(
+            select(func.count())
+            .select_from(User)
+            .where(
+                User.role == UserRole.client,
+                User.status == UserStatus.active,
+                User.company_name.is_not(None),
+                User.company_id.is_(None),
+            )
+        )
+    ).scalar_one()
+    return SolicitacoesPendentes(pending_clients=total)
 
 
 # ── Criar empresa a partir de uma sugestão ────────────────────
@@ -1202,6 +1249,107 @@ async def create_company_from_suggestion(
     return CompanyFromSuggestionResponse(
         company=await _company_to_response(db, empresa),
         company_created=criada,
+        linked_clients=[
+            ClientInCompany(
+                id=u.id, name=u.name, email=u.email, phone=u.phone, client_notes=u.client_notes
+            )
+            for u in alvos
+        ],
+    )
+
+
+# ── Vincular sugeridos a uma empresa já cadastrada ────────────
+
+
+@router.post(
+    "/groups/{group_id}/companies/{company_id}/link-suggested",
+    response_model=CompanyFromSuggestionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def link_suggested_clients(
+    group_id: uuid.UUID,
+    company_id: uuid.UUID,
+    body: VincularSugeridos,
+    db: _DBDep,
+    actor: _AdminDep,
+) -> CompanyFromSuggestionResponse:
+    """
+    O "Vincular" de um clique: clientes que declararam o CNPJ de uma empresa
+    que JÁ existe passam a pertencer a ela.
+
+    Existe ao lado do `from-suggestion` porque aquele recebe o GRUPO e procura
+    a empresa pelo CNPJ dentro dele — com duas empresas de mesmo CNPJ no grupo
+    (`companies.cnpj` não é único, DAT-06) a procura não tem resposta. Aqui a
+    tela diz QUAL empresa, pelo id.
+
+    Só vincula quem declarou o MESMO CNPJ da empresa: é o que a tela promete
+    ("empresa já cadastrada com este CNPJ"). Vincular outra pessoa continua
+    sendo pelo "Vincular cliente" do detalhe da empresa, que diz o que faz.
+
+    Mesmas recusas do `from-suggestion`, com o mesmo 409 e nada gravado:
+    cliente sumido, inativo, que não é cliente ou que já tem empresa. Travas na
+    ordem de "Client assignment" (ator → empresa → clientes por id).
+    """
+    await _trava_ator(db, actor)
+    empresa = (
+        await db.execute(
+            select(Company)
+            .where(Company.id == company_id, Company.group_id == group_id)
+            .with_for_update(read=True, key_share=True)
+        )
+    ).scalar_one_or_none()
+    if empresa is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Empresa não encontrada")
+
+    alvos = await _trava_clientes(db, list(body.client_ids))
+    encontrados = {u.id for u in alvos}
+    if faltando := set(body.client_ids) - encontrados:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{len(faltando)} cliente(s) não encontrado(s).",
+        )
+
+    indisponiveis = [
+        u
+        for u in alvos
+        if u.role != UserRole.client or u.status != UserStatus.active or u.company_id is not None
+    ]
+    if indisponiveis:
+        logger.warning(
+            "Vínculo de sugeridos recusado: empresa={} ator={} indisponiveis={}",
+            company_id,
+            actor.id,
+            sorted(str(u.id) for u in indisponiveis),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"{len(indisponiveis)} cliente(s) mudaram desde que a lista foi carregada "
+                "(já têm empresa ou não estão ativos). Recarregue as solicitações."
+            ),
+        )
+
+    outro_cnpj = [u for u in alvos if not empresa.cnpj or u.cnpj != empresa.cnpj]
+    if outro_cnpj:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"{len(outro_cnpj)} cliente(s) não declararam o CNPJ desta empresa. "
+                'Use "Vincular cliente" no detalhe da empresa.'
+            ),
+        )
+
+    for u in alvos:
+        u.company_id = empresa.id
+        _audita_vinculo(db, actor, u.id, None, empresa)
+    await _propaga_empresa_aos_aparelhos(db, actor, empresa, [u.id for u in alvos])
+
+    await db.commit()
+    await db.refresh(empresa)
+
+    return CompanyFromSuggestionResponse(
+        company=await _company_to_response(db, empresa),
+        company_created=False,
         linked_clients=[
             ClientInCompany(
                 id=u.id, name=u.name, email=u.email, phone=u.phone, client_notes=u.client_notes

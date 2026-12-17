@@ -8,6 +8,7 @@ import { APP_VERSION } from "../../data/changelog";
 import { ChangelogModal } from "./ChangelogModal";
 import { Icon } from "../ui";
 import type { IconName } from "../ui";
+import { useSolicitacoesPendentes } from "../../lib/solicitacoesDeVinculo";
 
 /**
  * Os treze desenhos que moravam aqui voltaram de onde vieram.
@@ -37,6 +38,8 @@ interface NavItem {
    */
   icon: IconName;
   roles: UserRole[];
+  /** Mostra ao lado o número de solicitações de vínculo pendentes. */
+  contaSolicitacoes?: boolean;
 }
 interface NavGroup {
   label: string;
@@ -61,7 +64,9 @@ const NAV_GROUPS: NavGroup[] = [
       // O parque de todos os clientes, só para consulta. O cliente tem o dele
       // em "Meus Equipamentos", e `GET /equipments` o recusa no backend.
       { label: "Equipamentos", path: "/equipamentos", icon: "cpu", roles: ["admin", "technician"] },
-      { label: "Grupos",     path: "/grupos",  icon: "groups",   roles: ["admin", "technician"] },
+      // O número ao lado são os clientes esperando a equipe decidir a empresa
+      // (Grupos › Solicitações).
+      { label: "Grupos",     path: "/grupos",  icon: "groups",   roles: ["admin", "technician"], contaSolicitacoes: true },
       // Consulta de todas as empresas; a manutenção continua em Grupos, logo
       // acima. `GET /companies` recusa cliente no backend.
       { label: "Empresas",   path: "/empresas", icon: "building", roles: ["admin", "technician"] },
@@ -98,6 +103,7 @@ export function Sidebar({ collapsed, mobileOpen, onMobileClose }: SidebarProps) 
   const { user } = useAuth();
   const role = user?.role ?? "client";
   const [changelogOpen, setChangelogOpen] = useState(false);
+  const solicitacoes = useSolicitacoesPendentes(role === "admin" || role === "technician");
 
   const visibleGroups = NAV_GROUPS.map((g) => ({
     ...g,
@@ -221,6 +227,27 @@ export function Sidebar({ collapsed, mobileOpen, onMobileClose }: SidebarProps) 
 
                     {/* Label — só no modo expandido */}
                     {!collapsed && <span className="truncate">{item.label}</span>}
+
+                    {/* Solicitações de vínculo pendentes. No modo recolhido
+                        vira um ponto com o número sobre o ícone. O texto
+                        escondido entra no nome do link: "Grupos, 3
+                        solicitações pendentes". */}
+                    {item.contaSolicitacoes && solicitacoes > 0 && (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            "min-w-[1.25rem] h-5 rounded-full bg-action-danger text-on-danger text-[11px] font-bold flex items-center justify-center px-1",
+                            collapsed ? "absolute top-0.5 right-1 min-w-[1rem] h-4 text-[10px]" : "ml-auto",
+                          )}
+                        >
+                          {solicitacoes > 99 ? "99+" : solicitacoes}
+                        </span>
+                        <span className="sr-only">
+                          {`, ${solicitacoes} solicitaç${solicitacoes === 1 ? "ão pendente" : "ões pendentes"}`}
+                        </span>
+                      </>
+                    )}
 
                     {/*
                       Dica — só no modo recolhido. O texto fica na árvore

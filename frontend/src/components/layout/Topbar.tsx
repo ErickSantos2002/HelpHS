@@ -11,6 +11,7 @@ import {
   markRead,
   type Notification,
 } from "../../services/notificationService";
+import { destinoDaNotificacao } from "../../lib/destinoDaNotificacao";
 
 /* O rótulo do papel vem de `lib/papel.ts`. Esta era uma das cinco cópias. */
 
@@ -74,9 +75,10 @@ function NotificationDropdown({ onClose }: NotificationDropdownProps) {
       );
       setUnread((u) => Math.max(0, u - 1));
     }
-    if (notif.data?.ticket_id) {
+    const destino = destinoDaNotificacao(notif);
+    if (destino) {
       onClose();
-      navigate(`/tickets/${notif.data.ticket_id}`);
+      navigate(destino);
     }
   }
 

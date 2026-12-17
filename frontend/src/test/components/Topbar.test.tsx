@@ -383,3 +383,44 @@ describe("Topbar — Escape fecha, e o foco volta ao gatilho", () => {
     expect(CODIGO).not.toMatch(/inert|focus-?trap|FocusTrap/i);
   });
 });
+
+describe("Topbar — clicar na notificação leva aonde ela aponta", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    SESSAO.usuario = { name: "Rita", email: "r@x.com", role: "technician", avatar_url: null };
+    vi.mocked(notificationService.markRead).mockResolvedValue(undefined as never);
+  });
+
+  it("a solicitação de vínculo abre Grupos com o painel aberto", async () => {
+    vi.mocked(notificationService.getNotifications).mockResolvedValue({
+      items: [
+        {
+          ...NAO_LIDA,
+          type: "system",
+          title: "Cliente aguardando vínculo de empresa",
+          data: { rota: "/grupos?solicitacoes=1" },
+        },
+      ],
+      unread: 1,
+      total: 1,
+    } as never);
+    montar();
+    await userEvent.click(await screen.findByRole("button", { name: /^Notificações/ }));
+    await userEvent.click(await screen.findByText("Cliente aguardando vínculo de empresa"));
+
+    await waitFor(() => expect(navegar).toHaveBeenCalledWith("/grupos?solicitacoes=1"));
+  });
+
+  it("a de chamado continua abrindo o chamado", async () => {
+    vi.mocked(notificationService.getNotifications).mockResolvedValue({
+      items: [NAO_LIDA],
+      unread: 1,
+      total: 1,
+    } as never);
+    montar();
+    await userEvent.click(await screen.findByRole("button", { name: /^Notificações/ }));
+    await userEvent.click(await screen.findByText("Chamado #42 atribuído a você"));
+
+    await waitFor(() => expect(navegar).toHaveBeenCalledWith("/tickets/t42"));
+  });
+});

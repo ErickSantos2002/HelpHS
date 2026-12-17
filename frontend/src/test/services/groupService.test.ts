@@ -30,6 +30,7 @@ const sugestao: CompanySuggestion = {
     { id: "u1", name: "Um", email: "um@x.com", phone: null, client_notes: null },
     { id: "u2", name: "Dois", email: "dois@x.com", phone: null, client_notes: null },
   ],
+  existing_companies: [],
 };
 
 describe("getCompanySuggestions", () => {

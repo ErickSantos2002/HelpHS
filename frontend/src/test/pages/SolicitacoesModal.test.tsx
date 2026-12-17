@@ -1,0 +1,216 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../services/groupService", () => ({
+  getCompanySuggestions: vi.fn(),
+  linkSuggestedClients: vi.fn(),
+  createCompanyFromSuggestion: vi.fn(),
+}));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+
+import { toast } from "sonner";
+import { SolicitacoesModal } from "../../pages/groups/SolicitacoesModal";
+import {
+  createCompanyFromSuggestion,
+  getCompanySuggestions,
+  linkSuggestedClients,
+  type CompanySuggestion,
+  type GroupResponse,
+} from "../../services/groupService";
+import { EVENTO_SOLICITACOES_MUDARAM } from "../../lib/solicitacoesDeVinculo";
+
+/** O `Selector` abre por um botão; a lista vem num painel com busca. */
+function escolherGrupo(nome: string) {
+  fireEvent.click(screen.getByRole("button", { name: /Grupo da empresa nova/ }));
+  fireEvent.click(screen.getByRole("option", { name: nome }));
+}
+
+/**
+ * O painel em que admin e técnico decidem a empresa de quem se cadastrou.
+ *
+ * O que se prende aqui é a decisão continuar sendo da equipe: a tela mostra a
+ * empresa que já existe com o CNPJ declarado, mas só liga alguém depois de a
+ * pessoa ver a lista e clicar. E que cada vínculo avisa o menu, para o número
+ * ao lado de "Grupos" baixar sem recarregar a página.
+ */
+
+const GRUPOS: GroupResponse[] = [
+  {
+    id: "g-rumo",
+    name: "Rumo",
+    description: null,
+    notes: null,
+    company_count: 1,
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+  },
+  {
+    id: "g-novo",
+    name: "Clientes novos",
+    description: null,
+    notes: null,
+    company_count: 0,
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+  },
+];
+
+const CLIENTE = { id: "c1", name: "Cliente Um", email: "um@x.com", phone: null, client_notes: null };
+
+const COM_EMPRESA: CompanySuggestion = {
+  company_name: "RUMO MALHA NORTE",
+  cnpj: "24962466000217",
+  city: "Cuiabá",
+  state: "MT",
+  address: null,
+  client_count: 1,
+  clients: [CLIENTE],
+  existing_companies: [
+    { id: "e-rumo", name: "Rumo Logística", group_id: "g-rumo", group_name: "Rumo" },
+  ],
+};
+
+const SEM_EMPRESA: CompanySuggestion = {
+  company_name: "Padaria Nova",
+  cnpj: "11222333000181",
+  city: null,
+  state: null,
+  address: null,
+  client_count: 1,
+  clients: [{ ...CLIENTE, id: "c2", name: "Cliente Dois", email: "dois@x.com" }],
+  existing_companies: [],
+};
+
+const RESULTADO = {
+  company: {
+    id: "e-rumo",
+    group_id: "g-rumo",
+    name: "Rumo Logística",
+    cnpj: "24962466000217",
+    phone: null,
+    address: null,
+    city: null,
+    state: null,
+    notes: null,
+    client_count: 1,
+    note_count: 0,
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+  },
+  company_created: false,
+  linked_clients: [CLIENTE],
+};
+
+function montar() {
+  const onMudou = vi.fn();
+  render(<SolicitacoesModal grupos={GRUPOS} onClose={() => {}} onMudou={onMudou} />);
+  return { onMudou };
+}
+
+describe("SolicitacoesModal", () => {
+  let avisos: number;
+  const contaAviso = () => { avisos += 1; };
+
+  beforeEach(() => {
+    avisos = 0;
+    window.addEventListener(EVENTO_SOLICITACOES_MUDARAM, contaAviso);
+  });
+
+  afterEach(() => {
+    window.removeEventListener(EVENTO_SOLICITACOES_MUDARAM, contaAviso);
+    vi.clearAllMocks();
+  });
+
+  it("mostra a empresa que já existe com o CNPJ declarado", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([COM_EMPRESA, SEM_EMPRESA]);
+    montar();
+    expect(
+      await screen.findByText("Empresa já cadastrada: Rumo Logística (grupo Rumo)"),
+    ).toBeTruthy();
+    expect(screen.getByText("Empresa ainda não cadastrada")).toBeTruthy();
+  });
+
+  it("sem pendência, explica de onde as solicitações vêm", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([]);
+    montar();
+    expect(await screen.findByText(/Nenhuma solicitação pendente/)).toBeTruthy();
+  });
+
+  it("vincula à empresa existente só depois de mostrar quem será vinculado", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([COM_EMPRESA]);
+    vi.mocked(linkSuggestedClients).mockResolvedValue(RESULTADO);
+    const { onMudou } = montar();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Vincular" }));
+    // Passo de conferência: a lista de clientes, e nada gravado ainda.
+    expect(screen.getByText("Cliente Um")).toBeTruthy();
+    expect(linkSuggestedClients).not.toHaveBeenCalled();
+
+    vi.mocked(getCompanySuggestions).mockResolvedValue([]);
+    fireEvent.click(screen.getByRole("button", { name: "Vincular" }));
+
+    await waitFor(() =>
+      expect(linkSuggestedClients).toHaveBeenCalledWith("g-rumo", "e-rumo", ["c1"]),
+    );
+    expect(createCompanyFromSuggestion).not.toHaveBeenCalled();
+    await waitFor(() => expect(onMudou).toHaveBeenCalledTimes(1));
+    expect(avisos).toBe(1);
+    expect(toast.success).toHaveBeenCalled();
+    expect(await screen.findByText(/Nenhuma solicitação pendente/)).toBeTruthy();
+  });
+
+  it("sem empresa cadastrada, exige o grupo antes de criar", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
+    vi.mocked(createCompanyFromSuggestion).mockResolvedValue({
+      ...RESULTADO,
+      company: { ...RESULTADO.company, id: "e-nova", group_id: "g-novo", name: "Padaria Nova" },
+      company_created: true,
+    });
+    montar();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Cadastrar e vincular" }));
+    fireEvent.click(screen.getByRole("button", { name: "Criar empresa e vincular" }));
+    expect(await screen.findByText("Escolha o grupo em que a empresa nova vai ficar.")).toBeTruthy();
+    expect(createCompanyFromSuggestion).not.toHaveBeenCalled();
+
+    escolherGrupo("Clientes novos");
+    fireEvent.click(screen.getByRole("button", { name: "Criar empresa e vincular" }));
+
+    await waitFor(() =>
+      expect(createCompanyFromSuggestion).toHaveBeenCalledWith("g-novo", SEM_EMPRESA, ["c2"]),
+    );
+    await waitFor(() => expect(avisos).toBe(1));
+  });
+
+  it("com empresa existente, ainda dá para cadastrar como nova", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([COM_EMPRESA]);
+    vi.mocked(createCompanyFromSuggestion).mockResolvedValue({ ...RESULTADO, company_created: true });
+    montar();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Vincular" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Cadastrar como empresa nova" }));
+    escolherGrupo("Clientes novos");
+    fireEvent.click(screen.getByRole("button", { name: "Criar empresa e vincular" }));
+
+    await waitFor(() =>
+      expect(createCompanyFromSuggestion).toHaveBeenCalledWith("g-novo", COM_EMPRESA, ["c1"]),
+    );
+    expect(linkSuggestedClients).not.toHaveBeenCalled();
+  });
+
+  it("a recusa do servidor fica no painel, e o menu não é avisado", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([COM_EMPRESA]);
+    vi.mocked(linkSuggestedClients).mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 409, data: { detail: "Cliente Um já está vinculado a uma empresa." } },
+    });
+    const { onMudou } = montar();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Vincular" }));
+    fireEvent.click(screen.getByRole("button", { name: "Vincular" }));
+
+    expect(await screen.findByText("Não foi possível vincular.")).toBeTruthy();
+    expect(onMudou).not.toHaveBeenCalled();
+    expect(avisos).toBe(0);
+  });
+});

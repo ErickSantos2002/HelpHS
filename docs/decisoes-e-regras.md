@@ -1741,6 +1741,30 @@ São duas informações diferentes, e as telas mostram as duas **separadas**:
 nem contagem, e não vira opção no seletor de empresa — as opções vêm de
 `GET /companies`. Nada aqui associa empresa automaticamente.
 
+### Solicitações de vínculo
+
+O CNPJ declarado é autodeclarado: digitar o CNPJ de uma empresa cadastrada
+**não** dá ao cliente acesso aos dados dela. Quem decide é a equipe — admin
+**ou técnico** —, mas a tela encurta o caminho:
+
+- Ao concluir o onboarding sem empresa vinculada, a equipe operacional (admin e
+  técnico ativos) recebe uma notificação no sino ("Cliente aguardando vínculo de
+  empresa"), só in-app, sem e-mail. O clique leva a `/grupos?solicitacoes=1`.
+- "Grupos" no menu mostra o número de clientes esperando vínculo
+  (`GET /companies/suggestions/count`). Atualiza a cada 30 s, ao voltar para a
+  aba e na hora em que a própria tela vincula alguém — não precisa recarregar.
+- Em Grupos › Solicitações, cada empresa declarada mostra se já existe empresa
+  cadastrada com o mesmo CNPJ ("Empresa já cadastrada: X (grupo Y)").
+  - Existe: "Vincular" liga os clientes a ela
+    (`POST /groups/{g}/companies/{c}/link-suggested`). O servidor recusa (409)
+    cliente que declarou outro CNPJ, que já tem empresa ou que não é cliente
+    ativo — a tela não pode ser usada para vincular qualquer um a qualquer
+    empresa.
+  - Não existe (ou a equipe prefere): escolhe o grupo e cria a empresa com os
+    dados declarados (`from-suggestion`).
+- Nos dois casos a pessoa vê a lista de clientes antes de confirmar, e o vínculo
+  fica na auditoria como qualquer outro.
+
 ### Contagens e busca
 
 - "Clientes vinculados" e "Equipamentos" da tela de Empresas contam o vínculo

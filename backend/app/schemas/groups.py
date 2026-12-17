@@ -93,12 +93,28 @@ class AssignClientRequest(AppBaseModel):
     user_id: uuid.UUID
 
 
+class EmpresaJaCadastrada(AppBaseModel):
+    """Empresa já cadastrada com o MESMO CNPJ que os clientes da sugestão declararam."""
+
+    id: uuid.UUID
+    name: str
+    group_id: uuid.UUID
+    group_name: str
+
+
 class CompanySuggestion(AppBaseModel):
     """
     Empresa candidata, montada a partir do onboarding de clientes sem vínculo.
 
     Traz os `clients` e não só a contagem: o admin precisa **ver quem** antes
     de confirmar um vínculo em massa, que é ação que ninguém desfaz.
+
+    `existing_companies` lista as empresas já cadastradas com o mesmo CNPJ, em
+    qualquer grupo. É o que permite à equipe vincular com um clique, sem
+    adivinhar em qual grupo a empresa está — e sem criar uma duplicata no grupo
+    errado. É lista, e não uma só, porque `companies.cnpj` não é único
+    (DAT-06). O vínculo continua sendo decisão da equipe: o CNPJ é digitado
+    pelo próprio cliente e não basta para dar acesso à empresa.
     """
 
     company_name: str
@@ -108,6 +124,24 @@ class CompanySuggestion(AppBaseModel):
     address: str | None
     client_count: int
     clients: list[ClientInCompany] = []
+    existing_companies: list[EmpresaJaCadastrada] = []
+
+
+class SolicitacoesPendentes(AppBaseModel):
+    """Quantos clientes esperam a equipe decidir a empresa — o número do menu."""
+
+    pending_clients: int
+
+
+class VincularSugeridos(AppBaseModel):
+    """
+    Vincula a uma empresa JÁ cadastrada os clientes que declararam o CNPJ dela.
+
+    Mesma regra do `CreateCompanyFromSuggestion`: a lista é a que a tela
+    mostrou, não um critério refeito no servidor.
+    """
+
+    client_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=200)
 
 
 class CreateCompanyFromSuggestion(AppBaseModel):

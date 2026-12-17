@@ -1,0 +1,256 @@
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
+import { getApiError } from "../../lib/apiError";
+import { formatCnpj } from "../../lib/documents";
+import { avisaQueSolicitacoesMudaram } from "../../lib/solicitacoesDeVinculo";
+import {
+  Alert,
+  Button,
+  Icon,
+  Modal,
+  RadioCards,
+  Selector,
+  Spinner,
+} from "../../components/ui";
+import {
+  createCompanyFromSuggestion,
+  getCompanySuggestions,
+  linkSuggestedClients,
+  type CompanySuggestion,
+  type GroupResponse,
+} from "../../services/groupService";
+
+/**
+ * Solicitações de vínculo — clientes que informaram a empresa no onboarding e
+ * esperam a equipe (admin OU técnico) dizer a qual empresa pertencem.
+ *
+ * O CNPJ que o cliente digita é autodeclarado: nada aqui liga ninguém sozinho.
+ * A tela só encurta o caminho — se já existe empresa com aquele CNPJ, ela
+ * aparece pronta para "Vincular"; se não existe, a equipe escolhe o grupo e
+ * cria. Em qualquer caso a pessoa confere a lista de clientes antes.
+ */
+
+const NOVA = "__nova__";
+
+function chave(s: CompanySuggestion): string {
+  return [s.company_name, s.cnpj, s.city, s.state, s.address].join("|");
+}
+
+function DetalheDaSolicitacao({
+  solicitacao,
+  grupos,
+  onVoltar,
+  onConcluido,
+}: {
+  solicitacao: CompanySuggestion;
+  grupos: GroupResponse[];
+  onVoltar: () => void;
+  onConcluido: () => void;
+}) {
+  const existentes = solicitacao.existing_companies;
+  const [destino, setDestino] = useState<string>(existentes[0]?.id ?? NOVA);
+  const [grupo, setGrupo] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  const ids = solicitacao.clients.map((c) => c.id);
+  const criandoNova = destino === NOVA;
+
+  const confirmar = async () => {
+    setErro(null);
+    if (criandoNova && !grupo) {
+      setErro("Escolha o grupo em que a empresa nova vai ficar.");
+      return;
+    }
+    setSalvando(true);
+    try {
+      if (criandoNova) {
+        const r = await createCompanyFromSuggestion(grupo!, solicitacao, ids);
+        toast.success(
+          r.company_created
+            ? `Empresa "${r.company.name}" criada e ${r.linked_clients.length} cliente(s) vinculado(s).`
+            : `${r.linked_clients.length} cliente(s) vinculado(s) a "${r.company.name}", que já existia neste grupo.`,
+        );
+      } else {
+        const empresa = existentes.find((e) => e.id === destino)!;
+        const r = await linkSuggestedClients(empresa.group_id, empresa.id, ids);
+        toast.success(`${r.linked_clients.length} cliente(s) vinculado(s) a "${r.company.name}".`);
+      }
+      avisaQueSolicitacoesMudaram();
+      onConcluido();
+    } catch (err) {
+      setErro(getApiError(err, "Não foi possível concluir o vínculo."));
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <p className="text-sm font-medium text-conteudo-heading">{solicitacao.company_name}</p>
+        <div className="flex flex-wrap gap-x-3 text-xs text-conteudo-muted mt-0.5">
+          {solicitacao.cnpj && <span>{formatCnpj(solicitacao.cnpj)}</span>}
+          {solicitacao.city && (
+            <span>{solicitacao.city}{solicitacao.state ? ` - ${solicitacao.state}` : ""}</span>
+          )}
+        </div>
+      </div>
+
+      <div>
+        <p className="text-xs text-conteudo-muted mb-1.5">
+          {solicitacao.clients.length === 1
+            ? "Cliente que informou esta empresa:"
+            : `${solicitacao.clients.length} clientes informaram esta empresa:`}
+        </p>
+        <ul className="max-h-40 overflow-y-auto divide-y divide-borda rounded border border-borda">
+          {solicitacao.clients.map((c) => (
+            <li key={c.id} className="px-3 py-2">
+              <p className="text-sm text-conteudo truncate">{c.name}</p>
+              <p className="text-xs text-conteudo-muted truncate">{c.email}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {existentes.length > 0 ? (
+        <RadioCards
+          name="destino-da-solicitacao"
+          label="Vincular a"
+          layout="linha"
+          value={destino}
+          onChange={setDestino}
+          options={[
+            ...existentes.map((e) => ({
+              value: e.id,
+              label: `${e.name} (grupo ${e.group_name})`,
+            })),
+            { value: NOVA, label: "Cadastrar como empresa nova" },
+          ]}
+        />
+      ) : (
+        <Alert variant="info" title="Nenhuma empresa cadastrada com este CNPJ.">
+          Escolha o grupo e a empresa será criada com os dados informados pelo cliente.
+        </Alert>
+      )}
+
+      {criandoNova && (
+        <Selector
+          variant="form"
+          label="Grupo da empresa nova"
+          value={grupo}
+          onChange={(v) => setGrupo(v)}
+          options={grupos.map((g) => ({ value: g.id, label: g.name }))}
+          placeholder="Escolha o grupo"
+          searchable
+        />
+      )}
+
+      {erro && (
+        <Alert variant="danger" title="Não foi possível vincular.">{erro}</Alert>
+      )}
+
+      <div className="flex justify-end gap-2">
+        <Button size="sm" variant="ghost" onClick={onVoltar} disabled={salvando}>
+          Voltar
+        </Button>
+        <Button size="sm" loading={salvando} onClick={confirmar}>
+          {criandoNova ? "Criar empresa e vincular" : "Vincular"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function SolicitacoesModal({
+  grupos,
+  onClose,
+  onMudou,
+}: {
+  grupos: GroupResponse[];
+  onClose: () => void;
+  /** Depois de cada vínculo — a página recarrega a contagem dos grupos. */
+  onMudou: () => void;
+}) {
+  const [solicitacoes, setSolicitacoes] = useState<CompanySuggestion[] | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [aberta, setAberta] = useState<CompanySuggestion | null>(null);
+
+  const carregar = useCallback(() => {
+    setErro(null);
+    getCompanySuggestions()
+      .then(setSolicitacoes)
+      .catch((err) => {
+        setSolicitacoes([]);
+        setErro(getApiError(err, "Não foi possível carregar as solicitações."));
+      });
+  }, []);
+
+  useEffect(() => { carregar(); }, [carregar]);
+
+  return (
+    <Modal open onClose={onClose} title="Solicitações de vínculo" size="2xl">
+      {aberta ? (
+        <DetalheDaSolicitacao
+          key={chave(aberta)}
+          solicitacao={aberta}
+          grupos={grupos}
+          onVoltar={() => setAberta(null)}
+          onConcluido={() => {
+            setAberta(null);
+            setSolicitacoes(null);
+            carregar();
+            onMudou();
+          }}
+        />
+      ) : solicitacoes === null ? (
+        <div className="flex justify-center py-8"><Spinner /></div>
+      ) : erro ? (
+        <Alert variant="danger" title="Erro">{erro}</Alert>
+      ) : solicitacoes.length === 0 ? (
+        <div className="text-center py-8 text-sm text-conteudo-muted">
+          Nenhuma solicitação pendente. Quando um cliente informar a empresa no
+          cadastro, ela aparece aqui.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <p className="text-sm text-conteudo-muted">
+            Clientes que informaram a empresa no cadastro e ainda não foram
+            vinculados. Confira e vincule — o cliente só passa a ver os dados da
+            empresa depois disso.
+          </p>
+          <ul className="divide-y divide-borda rounded-lg border border-borda overflow-hidden">
+            {solicitacoes.map((s) => {
+              const existente = s.existing_companies[0];
+              return (
+                <li
+                  key={chave(s)}
+                  className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 py-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-conteudo-heading truncate">{s.company_name}</p>
+                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-conteudo-muted mt-0.5">
+                      {s.cnpj && <span>{formatCnpj(s.cnpj)}</span>}
+                      <span className="flex items-center gap-1">
+                        <Icon name="users" size={14} />
+                        {s.client_count} cliente{s.client_count !== 1 ? "s" : ""}
+                      </span>
+                    </div>
+                    <p className="text-xs mt-1 text-conteudo-muted">
+                      {existente
+                        ? `Empresa já cadastrada: ${existente.name} (grupo ${existente.group_name})`
+                        : "Empresa ainda não cadastrada"}
+                    </p>
+                  </div>
+                  <Button size="sm" className="shrink-0" onClick={() => setAberta(s)}>
+                    {existente ? "Vincular" : "Cadastrar e vincular"}
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </Modal>
+  );
+}

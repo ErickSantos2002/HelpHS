@@ -20,6 +20,7 @@ import {
   type Notification,
   type NotificationType,
 } from "../../services/notificationService";
+import { destinoDaNotificacao } from "../../lib/destinoDaNotificacao";
 
 // ── Constants ─────────────────────────────────────────────────
 
@@ -214,7 +215,8 @@ export default function NotificationsPage() {
       setItems((prev) => prev.map((n) => (n.id === notif.id ? { ...n, read: true } : n)));
       setUnread((u) => Math.max(0, u - 1));
     }
-    if (notif.data?.ticket_id) navigate(`/tickets/${notif.data.ticket_id}`);
+    const destino = destinoDaNotificacao(notif);
+    if (destino) navigate(destino);
   }
 
   /**

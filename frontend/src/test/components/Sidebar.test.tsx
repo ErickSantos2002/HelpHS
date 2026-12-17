@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../contexts/AuthContext", () => ({
@@ -9,11 +9,18 @@ vi.mock("../../contexts/AuthContext", () => ({
 vi.mock("./../../components/layout/ChangelogModal", () => ({
   ChangelogModal: () => null,
 }));
+// O número de solicitações de vínculo ao lado de "Grupos". Zero por padrão,
+// para os casos que não falam disso verem o menu de sempre.
+vi.mock("../../services/groupService", () => ({
+  getSuggestionCount: vi.fn(() => Promise.resolve({ pending_clients: 0 })),
+}));
 
 import { MemoryRouter } from "react-router-dom";
 import { Sidebar } from "../../components/layout/Sidebar";
 import { ICON_PATHS } from "../../components/ui";
 import { AA, contraste } from "../helpers/contraste";
+import { getSuggestionCount } from "../../services/groupService";
+import { avisaQueSolicitacoesMudaram } from "../../lib/solicitacoesDeVinculo";
 
 /**
  * A barra lateral, e por que ela tem teste próprio.
@@ -348,3 +355,42 @@ describe("Sidebar — os termos de uso no rodapé", () => {
     },
   );
 });
+
+describe("Sidebar — solicitações de vínculo ao lado de Grupos", () => {
+  it("mostra o número e o anuncia no nome do link", async () => {
+    vi.mocked(getSuggestionCount).mockResolvedValue({ pending_clients: 3 });
+    montar({ papel: "technician" });
+    const link = await screen.findByRole("link", { name: /Grupos\s*, 3 solicitações pendentes/ });
+    expect(within(link).getByText("3")).toBeTruthy();
+  });
+
+  it("sem pendência, não desenha nada", async () => {
+    vi.mocked(getSuggestionCount).mockResolvedValue({ pending_clients: 0 });
+    montar();
+    await waitForCount();
+    expect(screen.getByRole("link", { name: /^Grupos/ }).textContent).not.toMatch(/\d/);
+  });
+
+  it("o cliente não consulta a contagem", () => {
+    vi.mocked(getSuggestionCount).mockClear();
+    montar({ papel: "client" });
+    expect(getSuggestionCount).not.toHaveBeenCalled();
+  });
+
+  it("reconta na hora quando a tela avisa que vinculou alguém", async () => {
+    vi.mocked(getSuggestionCount).mockResolvedValue({ pending_clients: 2 });
+    montar();
+    await screen.findByRole("link", { name: /Grupos\s*, 2 solicitações/ });
+    vi.mocked(getSuggestionCount).mockResolvedValue({ pending_clients: 1 });
+    act(() => avisaQueSolicitacoesMudaram());
+    expect(
+      await screen.findByRole("link", { name: /Grupos\s*, 1 solicitação pendente/ }),
+    ).toBeTruthy();
+  });
+});
+
+async function waitForCount() {
+  await act(async () => {
+    await Promise.resolve();
+  });
+}

@@ -239,6 +239,19 @@ export interface CompanySuggestion {
   client_count: number;
   /** Quem será vinculado. O admin confere os nomes antes de confirmar. */
   clients: ClientInCompany[];
+  /**
+   * Empresas JÁ cadastradas com o mesmo CNPJ, em qualquer grupo. Com uma
+   * delas, "Vincular" liga os clientes a ela sem criar nada. Lista porque o
+   * CNPJ de empresa não é único no banco.
+   */
+  existing_companies: EmpresaJaCadastrada[];
+}
+
+export interface EmpresaJaCadastrada {
+  id: string;
+  name: string;
+  group_id: string;
+  group_name: string;
 }
 
 export interface CompanyFromSuggestionResult {
@@ -250,6 +263,28 @@ export interface CompanyFromSuggestionResult {
 
 export async function getCompanySuggestions(): Promise<CompanySuggestion[]> {
   const { data } = await api.get<CompanySuggestion[]>("/companies/suggestions");
+  return data;
+}
+
+/** Quantos clientes esperam vínculo — o número ao lado de "Grupos" no menu. */
+export async function getSuggestionCount(): Promise<{ pending_clients: number }> {
+  const { data } = await api.get<{ pending_clients: number }>("/companies/suggestions/count");
+  return data;
+}
+
+/**
+ * Vincula a uma empresa JÁ cadastrada os clientes que declararam o CNPJ dela.
+ * O servidor recusa (409) quem declarou outro CNPJ ou já tem empresa.
+ */
+export async function linkSuggestedClients(
+  groupId: string,
+  companyId: string,
+  clientIds: string[],
+): Promise<CompanyFromSuggestionResult> {
+  const { data } = await api.post<CompanyFromSuggestionResult>(
+    `/groups/${groupId}/companies/${companyId}/link-suggested`,
+    { client_ids: clientIds },
+  );
   return data;
 }
 

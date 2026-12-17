@@ -884,6 +884,194 @@ async def test_sugestao_traz_os_clientes_para_o_admin_conferir(db, cliente_http)
     assert sorted(c["name"] for c in sugestao["clients"]) == ["Dois", "Um"]
 
 
+# ═══════════════════════════════════════════════════════════════
+# Solicitações de vínculo: empresa já cadastrada, contagem, um clique
+# ═══════════════════════════════════════════════════════════════
+#
+# O cliente declara o CNPJ no onboarding e vira uma solicitação; quem decide o
+# vínculo é a equipe (o CNPJ é digitado pelo cliente e é público). O que
+# mudou foi o caminho: a sugestão diz se a empresa JÁ EXISTE, e em qual grupo,
+# e o "Vincular" liga os clientes a ELA, pelo id — sem a equipe precisar
+# adivinhar o grupo e sem criar duplicata no grupo errado.
+
+
+@pytest.mark.asyncio
+async def test_sugestao_aponta_a_empresa_ja_cadastrada_com_o_mesmo_cnpj(db, cliente_http):
+    g = await _grupo(db, "RUMO")
+    existente = await _empresa(db, g, name="Rumo Logística", cnpj=CNPJ_DIGITOS)
+    await _empresa(db, g, name="Outra", cnpj="11444777000161")
+    await _cliente(db, company_name="RUMO MALHA NORTE", cnpj=CNPJ_DIGITOS)
+
+    sugestao = (await cliente_http.get("/api/v1/companies/suggestions")).json()[0]
+
+    assert sugestao["existing_companies"] == [
+        {
+            "id": str(existente.id),
+            "name": "Rumo Logística",
+            "group_id": str(g.id),
+            "group_name": "RUMO",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_sugestao_sem_empresa_cadastrada_traz_lista_vazia(db, cliente_http):
+    await _cliente(db, company_name="Acme", cnpj=CNPJ_DIGITOS)
+    await _cliente(db, name="Sem CNPJ", company_name="Beta")
+
+    sugestoes = (await cliente_http.get("/api/v1/companies/suggestions")).json()
+
+    assert [s["existing_companies"] for s in sugestoes] == [[], []]
+
+
+@pytest.mark.asyncio
+async def test_contagem_de_solicitacoes_usa_o_criterio_das_sugestoes(db, cliente_http):
+    g = await _grupo(db)
+    empresa = await _empresa(db, g)
+    await _cliente(db, company_name="Acme", cnpj=CNPJ_DIGITOS)
+    await _cliente(db, company_name="Acme", cnpj=CNPJ_DIGITOS)
+    await _cliente(db, company_name="Beta")
+    # Não contam: já vinculado, inativo, sem empresa declarada.
+    await _cliente(db, company_name="Acme", cnpj=CNPJ_DIGITOS, company_id=empresa.id)
+    await _cliente(db, company_name="Acme", status=UserStatus.inactive)
+    await _cliente(db)
+
+    resp = await cliente_http.get("/api/v1/companies/suggestions/count")
+
+    assert resp.status_code == 200
+    assert resp.json() == {"pending_clients": 3}
+    sugestoes = (await cliente_http.get("/api/v1/companies/suggestions")).json()
+    assert sum(s["client_count"] for s in sugestoes) == 3, "o número do menu e a lista concordam"
+
+
+@pytest.mark.asyncio
+async def test_vincular_sugeridos_liga_os_clientes_a_empresa_existente(db, cliente_http):
+    g = await _grupo(db)
+    existente = await _empresa(db, g, name="Rumo Logística", cnpj=CNPJ_DIGITOS)
+    u1 = await _cliente(db, name="Um", company_name="RUMO MALHA NORTE", cnpj=CNPJ_DIGITOS)
+    u2 = await _cliente(db, name="Dois", company_name="Rumo", cnpj=CNPJ_DIGITOS)
+
+    resp = await cliente_http.post(
+        f"/api/v1/groups/{g.id}/companies/{existente.id}/link-suggested",
+        json={"client_ids": [str(u1.id), str(u2.id)]},
+    )
+
+    assert resp.status_code == 201
+    corpo = resp.json()
+    assert corpo["company_created"] is False
+    assert corpo["company"]["id"] == str(existente.id)
+    for u in (u1, u2):
+        await db.refresh(u)
+        assert u.company_id == existente.id
+    registros = await _auditorias(db)
+    assert {(r.action, r.entity_id) for r in registros} == {
+        (AuditAction.assign, u1.id),
+        (AuditAction.assign, u2.id),
+    }
+    assert (await cliente_http.get("/api/v1/companies/suggestions/count")).json() == {
+        "pending_clients": 0
+    }
+    empresas = (await db.execute(select(Company))).scalars().all()
+    assert len(empresas) == 1, "vincular não cria empresa"
+
+
+@pytest.mark.asyncio
+async def test_vincular_sugeridos_recusa_quem_declarou_outro_cnpj(db, cliente_http):
+    """O botão promete "empresa já cadastrada com este CNPJ" — e só isso."""
+    g = await _grupo(db)
+    existente = await _empresa(db, g, name="Acme", cnpj=CNPJ_DIGITOS)
+    certo = await _cliente(db, company_name="Acme", cnpj=CNPJ_DIGITOS)
+    errado = await _cliente(db, company_name="Outra", cnpj="11444777000161")
+
+    resp = await cliente_http.post(
+        f"/api/v1/groups/{g.id}/companies/{existente.id}/link-suggested",
+        json={"client_ids": [str(certo.id), str(errado.id)]},
+    )
+
+    assert resp.status_code == 409
+    for u in (certo, errado):
+        await db.refresh(u)
+        assert u.company_id is None, "recusa é de tudo"
+    assert await _auditorias(db) == []
+
+
+@pytest.mark.asyncio
+async def test_vincular_sugeridos_recusa_cliente_que_ja_tem_empresa(db, cliente_http):
+    g = await _grupo(db)
+    existente = await _empresa(db, g, name="Acme", cnpj=CNPJ_DIGITOS)
+    outra = await _empresa(db, g, name="Outra")
+    u = await _cliente(db, company_name="Acme", cnpj=CNPJ_DIGITOS, company_id=outra.id)
+
+    resp = await cliente_http.post(
+        f"/api/v1/groups/{g.id}/companies/{existente.id}/link-suggested",
+        json={"client_ids": [str(u.id)]},
+    )
+
+    assert resp.status_code == 409
+    await db.refresh(u)
+    assert u.company_id == outra.id
+
+
+@pytest.mark.asyncio
+async def test_vincular_sugeridos_com_empresa_de_outro_grupo_da_404(db, cliente_http):
+    g1 = await _grupo(db, "G1")
+    g2 = await _grupo(db, "G2")
+    existente = await _empresa(db, g1, name="Acme", cnpj=CNPJ_DIGITOS)
+    u = await _cliente(db, company_name="Acme", cnpj=CNPJ_DIGITOS)
+
+    resp = await cliente_http.post(
+        f"/api/v1/groups/{g2.id}/companies/{existente.id}/link-suggested",
+        json={"client_ids": [str(u.id)]},
+    )
+
+    assert resp.status_code == 404
+    await db.refresh(u)
+    assert u.company_id is None
+
+
+@pytest.mark.asyncio
+async def test_tecnico_tambem_ve_e_vincula_as_solicitacoes(db):
+    """Quem mais usa a tela de Grupos é o técnico: as solicitações são dele também."""
+    tecnico = User(
+        name="Tec",
+        email=f"tec-{uuid.uuid4()}@x.com",
+        password="x",
+        role=UserRole.technician,
+        status=UserStatus.active,
+    )
+    db.add(tecnico)
+    await db.commit()
+    await db.refresh(tecnico)
+    g = await _grupo(db)
+    existente = await _empresa(db, g, name="Acme", cnpj=CNPJ_DIGITOS)
+    u = await _cliente(db, company_name="Acme", cnpj=CNPJ_DIGITOS)
+
+    async def _get_db():
+        yield db
+
+    async def _eu():
+        return tecnico
+
+    app.dependency_overrides[get_db] = _get_db
+    app.dependency_overrides[get_current_user] = _eu
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            assert (await c.get("/api/v1/companies/suggestions/count")).json() == {
+                "pending_clients": 1
+            }
+            assert (await c.get("/api/v1/companies/suggestions")).status_code == 200
+            resp = await c.post(
+                f"/api/v1/groups/{g.id}/companies/{existente.id}/link-suggested",
+                json={"client_ids": [str(u.id)]},
+            )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert resp.status_code == 201
+    await db.refresh(u)
+    assert u.company_id == existente.id
+
+
 # ── Limpar campo opcional do grupo ────────────────────────────
 #
 # Mesmo defeito que a agenda tinha (`f8e9554`): `is not None` não distingue

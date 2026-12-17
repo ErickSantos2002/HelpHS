@@ -830,6 +830,55 @@ async def test_onboarding_completo_salva_dados(patch_redis):
 
 
 @pytest.mark.asyncio
+async def test_onboarding_de_cliente_sem_empresa_avisa_a_equipe_pelo_sino(patch_redis):
+    """
+    Cliente sem empresa vinculada vira solicitação em Grupos, e a equipe é
+    avisada na hora, só pelo sino: sem `settings` não sai e-mail nenhum.
+    """
+    from app.core.database import get_db
+    from app.models.models import NotificationType
+
+    client_user = _user(UserRole.client)
+    client_user.company_id = None
+    app.dependency_overrides[get_db] = _simple_db(client_user)
+    _override_client(client_user)
+    equipe = [_user(UserRole.admin), _user(UserRole.technician)]
+
+    with (
+        patch("app.routers.users.audiencia_operacional", AsyncMock(return_value=equipe)),
+        patch("app.routers.users.notifica_audiencia", AsyncMock()) as notifica,
+    ):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            resp = await c.patch("/api/v1/users/me/onboarding", json=_onboarding_body())
+
+    assert resp.status_code == 200
+    notifica.assert_awaited_once()
+    args, kwargs = notifica.await_args
+    assert args[1] == equipe
+    assert args[2] == NotificationType.system
+    assert "Health & Safety LTDA" in args[4]
+    assert kwargs["data"] == {"rota": "/grupos?solicitacoes=1"}
+    assert "settings" not in kwargs, "sem settings: só sino, nunca e-mail"
+
+
+@pytest.mark.asyncio
+async def test_onboarding_de_cliente_ja_vinculado_nao_avisa_ninguem(patch_redis):
+    from app.core.database import get_db
+
+    client_user = _user(UserRole.client)
+    client_user.company_id = uuid.uuid4()
+    app.dependency_overrides[get_db] = _simple_db(client_user)
+    _override_client(client_user)
+
+    with patch("app.routers.users.notifica_audiencia", AsyncMock()) as notifica:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            resp = await c.patch("/api/v1/users/me/onboarding", json=_onboarding_body())
+
+    assert resp.status_code == 200
+    notifica.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_onboarding_sem_cnpj_e_rejeitado(patch_redis):
     from app.core.database import get_db
 
