@@ -1653,6 +1653,20 @@ A chave mudou duas vezes:
 - **Desde 26/08 é por produto** (migration `x4s5t6u7v8w9`), decidido com o
   cliente: a mesma série do mesmo produto é o mesmo aparelho físico.
 
+**A comparação ignora caixa e separadores** (desde 17/12/2026): "WATFR01-12453",
+"watfr01 12453" e "WATFR0112453" são a mesma série. Antes era exata, e na
+homologação "homo-teste-0001" passou ao lado de "HOMO-TESTE-0001". A checagem
+do router (`_recusa_serie_do_produto`) normaliza; a série gravada continua como
+foi digitada, e o índice do banco segue exato — ele é a rede de segurança, não a
+regra.
+
+**O cliente é obrigado a informar a série** (desde 17/12/2026), no onboarding e
+em "Meus equipamentos": sem série a regra acima não alcança o aparelho, e o
+cliente conseguia cadastrar de novo um equipamento que a empresa já tinha. Na
+edição ele não pode apagá-la; aparelho antigo sem série continua editável. A
+equipe segue podendo cadastrar sem série (inventário antigo, aparelho sem
+etiqueta).
+
 ### O cliente não se associa a aparelho que já existe
 
 Cadastrar pelo `POST /equipment/my` uma série que já existe naquele produto é
