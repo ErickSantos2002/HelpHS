@@ -1,4 +1,4 @@
-export const APP_VERSION = "v1.26.0";
+export const APP_VERSION = "v1.27.0";
 
 export type EntryType = "novidade" | "corrigido" | "melhoria";
 
@@ -14,6 +14,28 @@ export interface ChangelogVersion {
 }
 
 export const CHANGELOG: ChangelogVersion[] = [
+  {
+    version: "v1.27.0",
+    date: "18/12/2026",
+    entries: [
+      {
+        type: "novidade",
+        text: "Manual em PDF na Base de Conhecimento: os artigos dos aparelhos trazem o manual de instruções, que pode ser aberto no navegador ou baixado. Entram guias de uso e suporte do Phoebus, Mark-X, Mercury, Deimos, EBS-010, iBlow10 Pro, Titan e AlcoTorch V11, além de um guia de como usar o portal.",
+      },
+      {
+        type: "melhoria",
+        text: "Artigos mais fáceis de ler: títulos, listas e tabelas aparecem formatados, e um botão no canto do texto abre o artigo em tela cheia, com letra maior.",
+      },
+      {
+        type: "melhoria",
+        text: "A Helô passa a informar as senhas de configuração que estão nos manuais dos aparelhos, e encaminha para um técnico os assuntos de calibração, envio do aparelho, garantia e defeito.",
+      },
+      {
+        type: "corrigido",
+        text: "Criar um artigo da Base de Conhecimento ligado a um produto dava erro e o artigo não era salvo.",
+      },
+    ],
+  },
   {
     version: "v1.26.0",
     date: "17/12/2026",
