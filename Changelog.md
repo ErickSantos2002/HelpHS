@@ -22,6 +22,38 @@ Nada por enquanto.
   mergeada**. Até entrar, um `library_file_id` mandado pelo WebSocket segue
   sumindo em silêncio; não morde hoje porque a tela não manda anexo por ali.
 
+## [v1.27.1] — 18/12/2026
+
+Ajustes visuais pedidos pelo Welton com prints da produção: conversa do
+chamado, cartão do quadro e o modal de solicitações de vínculo. Sem migration.
+
+### Conversa do chamado (`07e1398`)
+
+- `lib/nome.ts`: `nomeCurto` (primeiro + segundo nome, pulando da/das/de/do/dos/e;
+  "Usuário Anonimizado …" fica inteiro) e `primeiroNome`. O nome completo vai
+  no `title`.
+- O `space-y-0` da lista zerava as margens dos itens e colava os avisos de
+  anexo; a lista passa a `space-y-3`.
+- A hora sai do rodapé da bolha e vai para o cabeçalho; a coluna da bolha é um
+  item flex com `max-w-[75%]`, então a largura é a maior entre cabeçalho e texto.
+
+### Modal e Selector (`07e1398`, `0933ed2`)
+
+- `Modal`: o conteúdo ganha padding embaixo (`pb-4 sm:pb-6`); o `ModalFooter`
+  compensa com margem negativa.
+- `Selector` `variant="form"`: o painel passa a abrir num portal com
+  `position: fixed` (antes `absolute`, cortado pelo overflow do modal), abre
+  para cima quando falta espaço embaixo e se reposiciona no scroll.
+- Escape com a lista aberta fechava a modal junto (a Modal escuta no
+  `document`). O Selector agora para a propagação, inclusive a nativa.
+  Defeito anterior a esta versão.
+
+### Nome de quem abriu no cartão (`6398fc4`)
+
+- `TicketListItemResponse` (subclasse de `TicketResponse`, só na listagem)
+  com `creator_name`, vindo da mesma consulta de nomes do responsável.
+- O cartão mostra "HS-2026-00XX · Primeiro nome".
+
 ## [v1.27.0] — 18/12/2026
 
 Base de Conhecimento como fonte da Helô e do cliente: os manuais dos aparelhos
@@ -702,11 +734,28 @@ entre parênteses.
 
 | Data | Serviço | Versão / ramo | SHA | No ar |
 |---|---|---|---|---|
+| 18/12/2026 | `helphs-api` | v1.27.1, `main` | `1062da3e20dd000c122eb4bbe643422e03e19309` | 14h47:38 (17:47:38 GMT) |
+| 18/12/2026 | `helphs-sistema` | v1.27.1, `main` | `1062da3e20dd000c122eb4bbe643422e03e19309` | 14h48:48 (17:48:48 GMT), bundle `index-BHnCaLbu.js` |
 | 18/12/2026 | `helphs-api` | v1.27.0, `main` | `59a9aa6497a662c80e7f5d26c4fd0a318d2348b5` | 12h16:55 (15:16:55 GMT) |
 | 18/12/2026 | `helphs-sistema` | v1.27.0, `main` | `59a9aa6497a662c80e7f5d26c4fd0a318d2348b5` | 12h21:38 (15:21:38 GMT), bundle `index-C1B6QHw0.js` |
 
-Estado ao fim de 18/12/2026: API e frontend em `59a9aa6`, Alembic em
+Estado ao fim de 18/12/2026: API e frontend em `1062da3`, Alembic em
 `w1m2a3n4u5a6`. Nenhuma variável de ambiente foi alterada.
+
+### v1.27.1 — ajustes visuais do chat, do quadro e do modal de vínculo
+
+- **Homologação antes:** `erick-homo` com API e front em `1062da3`; conferidos
+  na tela o chat do HS-2026-0023, o cartão do quadro e o modal de vínculo (lista
+  de grupos aberta e Escape).
+- **Backup:** manual, do `helphs-banco`, às 14h47:22 (17:47:22 GMT), arquivo
+  `erick/helphs-banco/2026-12-18T17:47:22.477Z.sql.gz`. Não há migration.
+- **Ordem:** API primeiro (o campo `creator_name` é aditivo; o front antigo o
+  ignora), depois o front.
+- **Verificação:** `/api/v1/health` com banco e Redis `ok`; rota protegida sem
+  token dá 401; o bundle contém `v1.27.1`; na tela, o rodapé mostra
+  "HelpHS v1.27.1" e os 22 cartões do quadro trazem o nome de quem abriu.
+- **Recuperação:** reimplantar `59a9aa6` nos dois serviços; sem migration,
+  não há downgrade. Não acionada.
 
 ### v1.27.0 — Base de Conhecimento com os manuais
 
