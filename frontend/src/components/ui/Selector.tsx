@@ -350,6 +350,11 @@ export function Selector({
 
     if (e.key === "Escape") {
       e.preventDefault();
+      // Com a lista aberta, o Escape é dela: fecha a lista e para aqui. Sem
+      // isto o evento chegava ao `document`, onde a Modal escuta o Escape, e
+      // fechava a modal inteira junto com a lista.
+      e.stopPropagation();
+      e.nativeEvent.stopPropagation();
       setAberto(false);
       gatilhoRef.current?.focus();
       return;

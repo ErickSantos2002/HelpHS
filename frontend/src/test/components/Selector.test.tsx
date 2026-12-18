@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { Modal } from "../../components/ui/Modal";
 import { Selector } from "../../components/ui/Selector";
 import { AA, contraste } from "../helpers/contraste";
 
@@ -460,5 +461,27 @@ describe("Selector — o painel do formulário não fica preso no modal", () => 
     await userEvent.click(screen.getByRole("button"));
     await userEvent.click(screen.getByRole("option", { name: "Fechado" }));
     expect(onChange.mock.calls[0][0]).toBe("closed");
+  });
+});
+
+describe("Selector — o Escape dentro de uma modal", () => {
+  it("fecha só a lista, e a modal continua aberta", async () => {
+    const onClose = vi.fn();
+    render(
+      <Modal open onClose={onClose} title="Solicitações de vínculo">
+        <Selector label="Grupo" variant="form" options={SITUACOES} value={null} onChange={() => {}} />
+      </Modal>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Grupo/ }));
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Com a lista fechada, o Escape volta a ser da modal.
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
