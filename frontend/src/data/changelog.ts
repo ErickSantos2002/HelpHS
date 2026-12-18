@@ -1,4 +1,4 @@
-export const APP_VERSION = "v1.27.0";
+export const APP_VERSION = "v1.27.1";
 
 export type EntryType = "novidade" | "corrigido" | "melhoria";
 
@@ -14,6 +14,24 @@ export interface ChangelogVersion {
 }
 
 export const CHANGELOG: ChangelogVersion[] = [
+  {
+    version: "v1.27.1",
+    date: "18/12/2026",
+    entries: [
+      {
+        type: "melhoria",
+        text: "No quadro de chamados, o cartão mostra o primeiro nome de quem abriu o chamado ao lado do número do protocolo.",
+      },
+      {
+        type: "melhoria",
+        text: "Conversa do chamado mais limpa: o nome de quem fala aparece com o primeiro e o segundo nome, a data e a hora ficam no topo do balão, o balão acompanha o tamanho da mensagem e os avisos de anexo não ficam mais colados.",
+      },
+      {
+        type: "corrigido",
+        text: "Na tela de solicitações de vínculo, a lista de grupos ficava cortada e escondia o botão de criar a empresa e vincular. Apertar Esc com a lista aberta também fechava a janela inteira.",
+      },
+    ],
+  },
   {
     version: "v1.27.0",
     date: "18/12/2026",
