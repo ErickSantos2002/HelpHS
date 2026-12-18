@@ -306,3 +306,20 @@ describe("TicketListPage", () => {
     });
   });
 });
+
+describe("TicketListPage — o primeiro nome de quem abriu no cartão", () => {
+  it("mostra o protocolo e o primeiro nome do cliente, com o nome inteiro no title", async () => {
+    await montar([
+      { ...BASE, creator_name: "Emanuele Stefane Rodrigues Sant'Ana" } as Ticket,
+    ]);
+    const nome = screen.getByText(/· Emanuele$/);
+    expect(nome).toHaveAttribute("title", "Emanuele Stefane Rodrigues Sant'Ana");
+    expect(screen.queryByText(/Rodrigues/)).not.toBeInTheDocument();
+  });
+
+  it("sem criador conhecido, fica só o protocolo", async () => {
+    await montar([{ ...BASE, creator_name: null } as Ticket]);
+    expect(screen.getByText("HS-2026-0001")).toBeInTheDocument();
+    expect(screen.queryByText(/^ · /)).not.toBeInTheDocument();
+  });
+});

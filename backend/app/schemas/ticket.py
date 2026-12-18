@@ -342,8 +342,23 @@ class TicketDetailResponse(TicketResponse):
     assignee_avatar_url: str | None = None
 
 
+class TicketListItemResponse(TicketResponse):
+    """O chamado como a LISTA o mostra: o de sempre, mais o nome de quem abriu.
+
+    O cartão do quadro mostra o primeiro nome do cliente ao lado do protocolo.
+
+    Modelo separado, e não campo no `TicketResponse`, pelo mesmo motivo do
+    `TicketDetailResponse`: lá todo campo é lido do objeto do ORM pelo
+    `model_validate(ticket)`, e as mutações não sabem o nome do criador. O nome
+    vem da mesma consulta em lote que já busca o nome do técnico — uma para a
+    página inteira, não uma por chamado.
+    """
+
+    creator_name: str | None = None
+
+
 class TicketListResponse(AppBaseModel):
-    items: list[TicketResponse]
+    items: list[TicketListItemResponse]
     total: int
     limit: int
     offset: int

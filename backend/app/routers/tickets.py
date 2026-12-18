@@ -62,6 +62,7 @@ from app.schemas.ticket import (
     TicketDetailResponse,
     TicketHistoryListResponse,
     TicketHistoryResponse,
+    TicketListItemResponse,
     TicketListResponse,
     TicketNoteCreate,
     TicketNoteResponse,
@@ -916,11 +917,12 @@ async def list_tickets(
     rows = await db.execute(base.order_by(order).offset(offset).limit(limit))
     tickets = rows.scalars().all()
 
-    # Batch-fetch assignee names (single query)
+    # Nomes do técnico e de quem abriu, numa consulta só para a página.
     assignee_ids = {t.assignee_id for t in tickets if t.assignee_id}
+    user_ids = assignee_ids | {t.creator_id for t in tickets if t.creator_id}
     name_map: dict[uuid.UUID, str] = {}
-    if assignee_ids:
-        user_rows = await db.execute(select(User.id, User.name).where(User.id.in_(assignee_ids)))
+    if user_ids:
+        user_rows = await db.execute(select(User.id, User.name).where(User.id.in_(user_ids)))
         name_map = {row.id: row.name for row in user_rows}
 
     # Produtos em lote — uma consulta só, não uma por ticket. Entram também os
@@ -947,13 +949,16 @@ async def list_tickets(
     # relógios ligeiramente diferentes dariam restantes que não somam.
     agora = datetime.now(UTC)
 
-    def _serialize(t: Ticket) -> TicketResponse:
+    def _serialize(t: Ticket) -> TicketListItemResponse:
         r = _serialize_ticket(t, agora, actor=actor, limiares=limiares, com_expediente=False)
         r.assignee_name = name_map.get(t.assignee_id) if t.assignee_id else None
         r.product_name = product_map.get(t.product_id) if t.product_id else None
         if not r.product_name and t.equipments and t.equipments[0].product_id:
             r.product_name = product_map.get(t.equipments[0].product_id)
-        return r
+        return TicketListItemResponse(
+            **r.model_dump(),
+            creator_name=name_map.get(t.creator_id) if t.creator_id else None,
+        )
 
     return TicketListResponse(
         items=[_serialize(t) for t in tickets],

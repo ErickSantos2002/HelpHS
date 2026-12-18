@@ -51,6 +51,8 @@ export interface Ticket {
   priority: "critical" | "high" | "medium" | "low" | null;
   category: string;
   creator_id: string;
+  /** Nome de quem abriu. Só a LISTA traz (`GET /tickets`); as mutações não. */
+  creator_name?: string | null;
   assignee_id: string | null;
   created_at: string;
   updated_at: string;

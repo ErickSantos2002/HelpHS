@@ -25,6 +25,7 @@ import {
 } from "../../lib/status";
 import { getSlaVisualState } from "../../lib/slaVisual";
 import { cn } from "../../lib/utils";
+import { primeiroNome } from "../../lib/nome";
 import { formataUtil, restanteUtil, type Expediente } from "../../lib/tempoUtil";
 import { getTickets, type Ticket } from "../../services/ticketService";
 
@@ -278,8 +279,13 @@ function TicketCard({
       )}
     >
       <div className="mb-2 flex items-center justify-between gap-1">
-        <span className="truncate font-mono text-[11px] text-conteudo-muted">
-          {ticket.protocol}
+        {/* O primeiro nome de quem abriu, ao lado do protocolo: diz de quem é o
+            chamado sem abrir. A empresa ficou de fora — o nome dela não cabe. */}
+        <span className="min-w-0 truncate text-[11px] text-conteudo-muted">
+          <span className="font-mono">{ticket.protocol}</span>
+          {ticket.creator_name && (
+            <span title={ticket.creator_name}> · {primeiroNome(ticket.creator_name)}</span>
+          )}
         </span>
         <div className="flex shrink-0 items-center gap-1">
           {hasBreach && (
