@@ -401,6 +401,11 @@ async def create_article(
         not_helpful=0,
         created_at=now,
         updated_at=now,
+        # A coleção nasce CARREGADA (vazia). Sem isto, a consulta de produtos
+        # do `_set_article_products` dá autoflush, o artigo vira persistente com
+        # a coleção não carregada, e a atribuição tenta carregá-la de forma
+        # síncrona: `MissingGreenlet`, 500 em todo artigo criado com produto.
+        products=[],
     )
     db.add(article)
     await _set_article_products(article, body.product_ids, db)
