@@ -7,7 +7,8 @@ Produção está em `l8g9h0i1j2k3`: o próximo boot aplica `m9h0i1j2k3l4` e
 Desde a ECE-01 a mesma transação leva também a `o1j2k3l4m5n6` (empresa do
 equipamento): ela entra nos rastros abaixo, e desistir desfaz as três.
 Desde a reconciliação com o TICKET-CLOSE-01 a mesma transação leva ainda a
-`t1c2l3o4s5e6` (pausa de SLA em BIGINT) e o merge vazio `u9m8e7r6g5e4`, que é o
+`t1c2l3o4s5e6` (pausa de SLA em BIGINT) e o merge vazio `u9m8e7r6g5e4`; desde
+18/12/2026, também a `v0s1e2n3h4a5` (tira uma coluna de `helo_chunks`), que é o
 head. A `t1c2` não cria coluna, só troca o tipo de uma; desistir a desfaz junto,
 e o tipo de volta a INTEGER é provado em `test_sla_pausa_bigint_migracao_postgres`.
 O que se prende aqui:
@@ -48,7 +49,7 @@ servidor = _mig.servidor
 banco = _mig.banco
 
 _PRODUCAO = "l8g9h0i1j2k3"
-_HEAD = "u9m8e7r6g5e4"
+_HEAD = "v0s1e2n3h4a5"
 # O que cada uma das revisions pendentes cria; nada disso pode sobrar de uma falha.
 _RASTROS = (
     ("chat_messages", "client_message_id"),

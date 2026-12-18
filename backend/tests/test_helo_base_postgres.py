@@ -159,7 +159,6 @@ async def _trecho(
     produtos=(),
     status=KBArticleStatus.published,
     pode=True,
-    credencial=False,
 ):
     """
     Um trecho sob o artigo `titulo` — criado na primeira vez, com o estado e os
@@ -202,7 +201,6 @@ async def _trecho(
         secao=secao,
         ordem=ordem,
         conteudo=conteudo,
-        exige_credencial_admin=credencial,
         embedding=_vetor(marca),
     )
     db.add(chunk)
@@ -453,27 +451,26 @@ async def test_o_bloco_leva_a_fonte_de_cada_trecho(db):
 
 
 @pytest.mark.asyncio
-async def test_o_bloco_avisa_quando_o_procedimento_exige_senha(db):
+async def test_a_senha_do_manual_chega_ao_modelo_sem_aviso_de_escalada(db):
     """
-    A marca precisa chegar ao modelo em TEXTO — o que ele lê é o que obedece.
+    Desde 18/12/2026 as senhas dos manuais são públicas e a Helô as passa.
 
-    Sem a linha, ele entregaria o procedimento redigido e a escalada seria
-    cega: nem ele nem o técnico saberiam por que o cliente não conseguiu.
+    O bloco não pode mais mandar o modelo escalar por causa de senha: com o
+    aviso antigo ele leria a senha e seria proibido de dizê-la.
     """
     cliente, _, titan = await _monta_corpus(db)
     await _trecho(
         db,
         titulo=_MANUAL_TITAN,
         secao="8.5 Configuração Avançada",
-        conteudo="Digite a senha: [REDIGIDO — senha de administrador]",
+        conteudo="Digite a senha 246810 e confirme com OK.",
         marca=0.0,
-        credencial=True,
     )
 
     bloco = monta_base_tecnica(await busca_trechos(db, _chamado(cliente, titan.id), _vetor(0.0)))
 
-    assert "exige senha de administrador" in bloco
-    assert "NÃO possui" in bloco
+    assert "246810" in bloco
+    assert "ATENÇÃO" not in bloco
 
 
 # ── O teto de distância ───────────────────────────────────────

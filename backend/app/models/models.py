@@ -1634,13 +1634,9 @@ class HeloChunk(Base):
     # "8.9", e ordenar por `secao` como string colocaria "8.10" antes de "8.2".
     ordem: Mapped[int] = mapped_column(Integer, nullable=False)
     conteudo: Mapped[str] = mapped_column(Text, nullable=False)
-    # O trecho ensina um procedimento que só roda com senha de administrador.
-    # O valor da senha é REDIGIDO na importação do manual e o procedimento
-    # fica — as duas metades da mesma decisão. Excluir o trecho pareceria mais
-    # seguro e é pior: a busca não acharia nada, a Helô escalaria por NADA
-    # ENCONTRADO, e nem ela nem o técnico saberiam o motivo. Com a marca ela
-    # escala dizendo o motivo exato.
-    exige_credencial_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Não há mais marca de "exige senha de administrador" (saiu em 18/12/2026,
+    # migration v0s1e2n3h4a5): as senhas dos manuais são públicas e a Helô as
+    # passa ao cliente. Ver o cabeçalho de `app/services/helo_texto.py`.
     # Nulo só por um instante: a indexação embute antes de gravar, e com o
     # serviço de embedding fora ela não grava nada — o trecho velho fica no
     # lugar e a próxima varredura tenta de novo.

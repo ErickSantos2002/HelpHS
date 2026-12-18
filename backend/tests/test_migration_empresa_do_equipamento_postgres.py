@@ -29,8 +29,9 @@ from tests.test_dashboard_postgres import _sobe_postgres
 from tests.test_migrations_postgres import _BACKEND, _alembic
 
 _BANCO = "ece01_migracao_testes"
-# Desde a reconciliação com o TICKET-CLOSE-01 o head é a revision de merge
-# `u9m8e7r6g5e4`, que junta esta com a `t1c2l3o4s5e6`. Os testes daqui sobem até
+# Desde a reconciliação com o TICKET-CLOSE-01 a revision de merge
+# `u9m8e7r6g5e4` junta esta com a `t1c2l3o4s5e6`; o head fica acima do merge
+# (a ponta presa está em `test_cadeia_apos_colisao_postgres`). Os testes daqui sobem até
 # ESTA revision, e não até o head, para descer e subir só por ela; a convergência
 # no merge é provada em `test_reconciliacao_sla_ece01_postgres`.
 _ESTA = "o1j2k3l4m5n6"
@@ -142,8 +143,17 @@ def test_a_cadeia_tem_um_head_so_e_ele_junta_esta_revision():
     assert resultado.returncode == 0, resultado.stderr
     linhas = resultado.stdout.splitlines()
     heads = [linha for linha in linhas if linha.startswith("Rev:")]
-    assert heads == [f"Rev: {_MERGE} (head) (mergepoint)"], resultado.stdout
-    assert f"Merges: {_ESTA}, t1c2l3o4s5e6" in linhas, resultado.stdout
+    assert len(heads) == 1, resultado.stdout
+
+    merge = subprocess.run(  # noqa: S603
+        [sys.executable, "-m", "alembic", "show", _MERGE],
+        cwd=_BACKEND,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert merge.returncode == 0, merge.stderr
+    assert f"Merges: {_ESTA}, t1c2l3o4s5e6" in merge.stdout.splitlines(), merge.stdout
 
 
 @pytest.mark.asyncio

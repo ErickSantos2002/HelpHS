@@ -10,7 +10,11 @@ junta as duas. O que se prende aqui:
 - nenhuma revision já aplicada roda de novo, e os valores da pausa sobrevivem;
 - `downgrade -1` no merge é RECUSADO (o caminho é ambíguo) e não muda nada;
 - o downgrade nomeado até a `o1j2` deixa as duas pontas no banco, a coluna
-  continua BIGINT, e o `upgrade head` seguinte volta ao merge.
+  continua BIGINT, e o upgrade seguinte volta ao merge.
+
+Os upgrades daqui vão até o MERGE, e não até o head: desde 18/12/2026 há
+revision acima dele (`v0s1e2n3h4a5`), e o que se prova aqui é a convergência
+no merge.
 
 Banco recriado do zero a cada teste, migration como subprocesso, igual ao `start.sh`.
 """
@@ -64,7 +68,7 @@ async def test_cada_ponto_de_partida_converge_no_merge(banco, partida, esperadas
     _ok(_alembic(banco, "upgrade", partida))
     valores = await _chamados_com(banco, [0, 1, INT32_MAX])
 
-    proc = _alembic(banco, "upgrade", "head")
+    proc = _alembic(banco, "upgrade", _MERGE)
 
     _ok(proc)
     aplicadas = _aplicadas(proc)
@@ -77,7 +81,7 @@ async def test_cada_ponto_de_partida_converge_no_merge(banco, partida, esperadas
 
 
 async def test_downgrade_menos_um_no_merge_e_recusado_e_nao_muda_nada(banco):
-    _ok(_alembic(banco, "upgrade", "head"))
+    _ok(_alembic(banco, "upgrade", _MERGE))
     valores = await _chamados_com(banco, [INT32_MAX])
 
     proc = _alembic(banco, "downgrade", "-1")
@@ -90,7 +94,7 @@ async def test_downgrade_menos_um_no_merge_e_recusado_e_nao_muda_nada(banco):
 
 
 async def test_downgrade_nomeado_ate_a_ece_deixa_as_duas_pontas_e_o_upgrade_volta(banco):
-    _ok(_alembic(banco, "upgrade", "head"))
+    _ok(_alembic(banco, "upgrade", _MERGE))
     valores = await _chamados_com(banco, [INT32_MAX + 1])
 
     _ok(_alembic(banco, "downgrade", _ECE))
@@ -99,7 +103,7 @@ async def test_downgrade_nomeado_ate_a_ece_deixa_as_duas_pontas_e_o_upgrade_volt
     assert (await _coluna(banco))[0] == "bigint", "a t1c2 continua aplicada"
     assert await _valores(banco) == valores
 
-    _ok(_alembic(banco, "upgrade", "head"))
+    _ok(_alembic(banco, "upgrade", _MERGE))
 
     assert await _versoes(banco) == [_MERGE]
     assert await _valores(banco) == valores

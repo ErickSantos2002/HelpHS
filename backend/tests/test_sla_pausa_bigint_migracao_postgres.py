@@ -8,8 +8,8 @@ O que se prende aqui:
 - o downgrade RECUSA, sem mudar nada, quando algum valor não cabe em INTEGER;
 - o downgrade passa e preserva tudo quando os valores cabem, e o upgrade
   seguinte volta a funcionar;
-- a cadeia continua com um único head (o merge `u9m8e7r6g5e4`, que junta esta
-  revision com a ECE-01; a convergência nele está em
+- a cadeia continua com um único head, e o merge `u9m8e7r6g5e4` junta esta
+  revision com a ECE-01 (a convergência nele está em
   `test_reconciliacao_sla_ece01_postgres`).
 
 Banco recriado do zero a cada teste, migration como subprocesso, igual ao `start.sh`.
@@ -185,6 +185,8 @@ async def test_cadeia_tem_um_head_so(banco):
     _ok(proc)
     linhas = proc.stdout.splitlines()
     heads = [linha for linha in linhas if linha.startswith("Rev:")]
-    # Na main o head é o merge vazio que junta esta revision com a ECE-01.
-    assert heads == ["Rev: u9m8e7r6g5e4 (head) (mergepoint)"], proc.stdout
-    assert f"Merges: o1j2k3l4m5n6, {_REVISION}" in linhas, proc.stdout
+    assert len(heads) == 1, proc.stdout
+    # O merge vazio junta esta revision com a ECE-01.
+    merge = _alembic(banco, "show", "u9m8e7r6g5e4")
+    _ok(merge)
+    assert f"Merges: o1j2k3l4m5n6, {_REVISION}" in merge.stdout.splitlines(), merge.stdout

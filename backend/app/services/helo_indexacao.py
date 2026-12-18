@@ -44,7 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.models.models import HeloChunk, HeloIndexacao, KBArticle, KBArticleStatus
 from app.services.helo_embedding import embute
-from app.services.helo_texto import CredencialNaoRedigidaError, Trecho, corta_artigo
+from app.services.helo_texto import Trecho, corta_artigo
 
 _LOCK_KEY = "helphs:lock:helo-indexacao"
 
@@ -64,11 +64,13 @@ def hash_do_corte(trechos: list[Trecho]) -> str:
     Hashear o `content` do artigo parecia natural e repetiria o defeito que a
     ingestão por arquivo já pagou: consertar o corte ou a redação com o texto
     igual deixaria a base com o corte velho, porque nada teria "mudado". O hash
-    do resultado muda sozinho com qualquer mudança de receita.
+    do resultado muda sozinho com qualquer mudança de receita — foi assim que
+    a saída da marca de credencial (18/12/2026) reindexou a base inteira uma
+    vez, sem ninguém rodar nada.
     """
     h = hashlib.sha256()
     for t in trechos:
-        h.update(f"{t.ordem}\x00{t.secao}\x00{t.exige_credencial}\x00{t.conteudo}\x00".encode())
+        h.update(f"{t.ordem}\x00{t.secao}\x00{t.conteudo}\x00".encode())
     return h.hexdigest()
 
 
@@ -86,9 +88,6 @@ async def indexa_artigo(
     serviço de embedding não responder: o trecho velho fica no lugar, o hash
     fica o velho, e a próxima rodada tenta de novo. Trecho sem vetor seria
     invisível para a busca e ainda marcaria o artigo como indexado.
-
-    Levanta `CredencialNaoRedigidaError` quando o detector largo vê algo com
-    cara de senha que o redator não redigiu.
     """
     trechos, _descartes = corta_artigo(titulo, conteudo)
     novo = hash_do_corte(trechos)
@@ -115,7 +114,6 @@ async def indexa_artigo(
                 secao=t.secao,
                 ordem=t.ordem,
                 conteudo=t.conteudo,
-                exige_credencial_admin=t.exige_credencial,
                 embedding=vetor,
             )
         )
@@ -140,7 +138,7 @@ async def varre(db: AsyncSession) -> dict[str, int]:
     Serviço de embedding fora encerra a rodada no primeiro artigo que precisava
     dele. Seguir seria pagar um timeout por artigo para chegar ao mesmo lugar.
     """
-    contagem = {"indexado": 0, "inalterado": 0, "sem_embedding": 0, "credencial": 0, "limpos": 0}
+    contagem = {"indexado": 0, "inalterado": 0, "sem_embedding": 0, "limpos": 0}
 
     elegiveis = (
         await db.execute(
@@ -154,21 +152,7 @@ async def varre(db: AsyncSession) -> dict[str, int]:
     ).all()
 
     for artigo_id, titulo, conteudo in elegiveis:
-        try:
-            resultado = await indexa_artigo(db, artigo_id, titulo, conteudo)
-        except CredencialNaoRedigidaError as exc:
-            await db.rollback()
-            contagem["credencial"] += 1
-            # ERRO, e toda rodada, até alguém mexer no artigo. É o único jeito de
-            # uma senha na tela da Base de Conhecimento não passar calada: a
-            # página é da KB e não é desta varredura protegê-la, mas quem ler o
-            # log fica sabendo que ela está lá.
-            logger.error(
-                f"Artigo {artigo_id} ('{titulo}') NÃO foi indexado para a Helô: parece "
-                f"conter credencial não redigida — e, se está publicado, ela está "
-                f"visível na Base de Conhecimento. {exc}"
-            )
-            continue
+        resultado = await indexa_artigo(db, artigo_id, titulo, conteudo)
 
         if resultado == "sem_embedding":
             await db.rollback()
@@ -223,7 +207,7 @@ async def _rodada() -> None:
     async with AsyncSessionLocal() as db:
         contagem = await varre(db)
 
-    if contagem["indexado"] or contagem["limpos"] or contagem["credencial"]:
+    if contagem["indexado"] or contagem["limpos"]:
         logger.info(f"Indexação da Helô: {contagem}")
 
 
@@ -262,7 +246,6 @@ def start_helo_indexacao_worker() -> asyncio.Task | None:
         return None
 
     logger.info(
-        f"Indexação da Helô ativa, varrendo a cada "
-        f"{settings.helo_indexacao_intervalo_segundos}s"
+        f"Indexação da Helô ativa, varrendo a cada {settings.helo_indexacao_intervalo_segundos}s"
     )
     return asyncio.create_task(helo_indexacao_loop(), name="helo-indexacao")

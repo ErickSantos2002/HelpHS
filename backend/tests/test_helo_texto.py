@@ -1,181 +1,16 @@
 """
-O texto da base da Helô: o corte em trechos, a redação e o detector.
+O texto da base da Helô: o corte do artigo da Base de Conhecimento em trechos.
 
-Todo texto daqui é SINTÉTICO. Nenhum trecho de manual real entra neste
-arquivo, e a senha usada nos testes é inventada — o repositório é público, e
-copiar o manual do Phoebus para cá seria publicar exatamente o que a redação
-existe para esconder.
+Todo texto daqui é SINTÉTICO. Nenhum trecho de manual real entra neste arquivo.
 
-A primeira metade veio de `test_ingestao_manuais.py`, que morreu junto com a
-ingestão por arquivo em 10/09/2026: são as mesmas funções, agora compartilhadas
-pela importação dos manuais e pela indexação dos artigos. A segunda metade é o
-corte de ARTIGO em markdown, que é o que a Helô lê desde então.
+Até 18/12/2026 este arquivo também testava a redação de senha, o detector largo
+e o corte dos manuais em TXT numerado. As senhas dos manuais passaram a ser
+públicas e a fonte passou a ser um artigo em markdown por aparelho; as duas
+coisas saíram, e os testes de regressão no fim deste arquivo garantem que a
+senha e o link do manual chegam inteiros à Helô.
 """
 
-import pytest
-
-from app.services.helo_texto import (
-    MARCA_DE_SENHA_REDIGIDA,
-    CredencialNaoRedigidaError,
-    Trecho,
-    _corta_numerada,
-    confere_redacao,
-    corta_artigo,
-    descarta,
-    redige,
-    suspeitas,
-)
-
-# ── O contador crescente ─────────────────────────────────────
-
-
-def test_o_contador_crescente_ignora_passo_de_procedimento():
-    """
-    A armadilha do corpus: passo de procedimento tem a mesma forma de título.
-
-    Uma regex de `^N.` casa "3. Aperte o botão" dentro da seção 2 e cria um
-    trecho que começa no meio de uma instrução. No Phoebus são quarenta e sete
-    falsos positivos contra doze títulos reais. O que separa os dois é a
-    sequência: seção 3 vem depois da 2; passo 3 aparece dentro dela.
-    """
-    texto = [
-        "1. Introdução",
-        "corpo da introdução",
-        "2. Passo a Passo",
-        "1. Ligue o aparelho",
-        "2. Aguarde o aquecimento",
-        "3. Sopre por cinco segundos",
-        "3. Especificações",
-        "corpo das especificações",
-    ]
-
-    titulos = [t for t, _ in _corta_numerada(texto)]
-
-    assert titulos == ["1. Introdução", "2. Passo a Passo", "3. Especificações"]
-
-
-def test_a_secao_leva_os_passos_dela_junto():
-    """O passo não vira título, mas continua dentro do trecho da seção."""
-    texto = [
-        "1. Introdução",
-        "corpo",
-        "2. Passo a Passo",
-        "1. Ligue o aparelho",
-        "2. Sopre",
-    ]
-
-    corpo = dict(_corta_numerada(texto))["2. Passo a Passo"]
-
-    assert "1. Ligue o aparelho" in corpo
-    assert "2. Sopre" in corpo
-
-
-def test_numeracao_fora_de_ordem_nao_abre_secao():
-    """Documento que pula do 1 para o 7 não ganha uma seção 7 por engano."""
-    texto = ["1. Introdução", "corpo", "7. Coisa Solta", "mais corpo"]
-
-    assert [t for t, _ in _corta_numerada(texto)] == ["1. Introdução"]
-
-
-# ── Subdivisão ───────────────────────────────────────────────
-
-
-def test_secao_com_subsecoes_e_quebrada():
-    """
-    A seção 7 do Phoebus reúne seis procedimentos e 3,4 mil caracteres.
-
-    Um vetor só para seis assuntos não se parece com nenhuma das seis
-    perguntas que o cliente faria — e as duas senhas caem no mesmo trecho,
-    fazendo a marca de credencial deixar de dizer QUAL procedimento a exige.
-    """
-    corpo = "x" * 200
-    texto = [
-        "1. Configurações",
-        "preâmbulo da seção " + corpo,
-        "8.1 Ajustar Data",
-        corpo,
-        "8.2 Alterar Idioma",
-        corpo,
-    ]
-
-    titulos = [t for t, _ in _corta_numerada(texto)]
-
-    assert titulos == [
-        "1. Configurações",
-        "1. Configurações → 8.1 Ajustar Data",
-        "1. Configurações → 8.2 Alterar Idioma",
-    ]
-
-
-def test_secao_com_uma_subsecao_so_nao_e_quebrada():
-    """Quebrar por um título só troca um trecho bom por dois pedaços."""
-    texto = ["1. Configurações", "corpo", "8.1 Ajustar Data", "mais corpo"]
-
-    assert [t for t, _ in _corta_numerada(texto)] == ["1. Configurações"]
-
-
-# ── Redação ──────────────────────────────────────────────────
-
-
-def test_a_senha_sai_e_o_procedimento_fica():
-    """
-    Nem excluir nem só redigir: as duas metades da mesma decisão.
-
-    Excluir o trecho jogaria fora o procedimento e produziria escalada cega —
-    a busca não acha nada, a Helô escala por NADA ENCONTRADO e ninguém sabe
-    por quê. Redigir sem marcar entregaria o procedimento sem avisar que ele
-    depende de uma senha que a Helô não pode dar.
-    """
-    texto = "Acesse o menu avançado.\nSenha de configuração: 246810\nEscolha a opção 3."
-
-    limpo, exigia = redige(texto)
-
-    assert exigia is True
-    assert "246810" not in limpo
-    assert "REDIGIDO" in limpo
-    assert "Acesse o menu avançado." in limpo
-    assert "Escolha a opção 3." in limpo
-
-
-def test_texto_sem_senha_nao_e_marcado():
-    """Marcar por engano faz a Helô escalar pergunta que ela sabia responder."""
-    limpo, exigia = redige("Aperte o botão azul por três segundos.")
-
-    assert exigia is False
-    assert limpo == "Aperte o botão azul por três segundos."
-
-
-def test_o_link_do_drive_sai_sem_marcar_credencial():
-    """
-    Link privado mandado a cliente externo é vazamento com a nossa assinatura.
-
-    Sai da base até alguém confirmar que é público — mas não é senha, então
-    não escala.
-    """
-    limpo, exigia = redige("Baixe em https://drive.google.com/file/d/abc123/view aqui.")
-
-    assert "drive.google.com" not in limpo
-    assert exigia is False
-
-
-@pytest.mark.parametrize(
-    "linha",
-    [
-        "Senha: 1234",
-        "senha do menu: 12345678",
-        "Código de acesso: 4321",
-        "CÓDIGO: 987654",
-    ],
-)
-def test_formas_de_escrever_senha_que_precisam_casar(linha):
-    """A lista é generosa de propósito: deixar passar é publicar a senha."""
-    limpo, exigia = redige(linha)
-
-    assert exigia is True
-    assert not any(c.isdigit() for c in limpo.split("REDIGIDO")[0])
-
-
-# ── Forma, não tamanho ───────────────────────────────────────
+from app.services.helo_texto import corta_artigo, descarta
 
 
 def test_bloco_curto_com_corpo_fica():
@@ -204,74 +39,12 @@ def test_bloco_que_e_so_titulo_e_descartado_com_motivo():
     assert "abaixo de" in descarta("💸 Preço", "💸 Preço\nR$ 1,00")
 
 
-# ── Detector largo, redator preciso ──────────────────────────
-
-
-def test_o_detector_pega_a_forma_que_o_redator_perde():
-    """
-    A razão de detector e redator serem funções diferentes.
-
-    O redator é preciso: conhece a forma exata do manual do Phoebus. Padrão
-    preciso erra por omissão, e a omissão aqui é MUDA — senha que escapa não é
-    redigida e também não marca o trecho, então o resultado fica
-    indistinguível de "não havia senha".
-    """
-    sem_dois_pontos = "3. Digite a senha 987654 e confirme."
-
-    assert redige(sem_dois_pontos)[1] is False, "o redator perde esta forma, e é esperado"
-    assert suspeitas(sem_dois_pontos), "o detector NÃO pode perder"
-
-
-def test_o_detector_nao_dispara_em_numero_formatado():
-    """
-    Largo não é indiscriminado — falso positivo aqui PARA a ingestão.
-
-    "8.000 testes" e "R$ 4.900,00" aparecem no corpus inteiro. Senha vem crua;
-    número de catálogo vem com separador.
-    """
-    assert not suspeitas("Memória: até 8.000 testes por carga")
-    assert not suspeitas("Preço do Aparelho: R$ 4.900,00")
-    assert not suspeitas("Calibração a cada 12 meses ou 5.000 testes")
-
-
-def test_detector_disparou_e_redator_nao_redigiu_e_erro_fatal():
-    """
-    O contrato entre os dois: discordância PARA a ingestão.
-
-    É o controle de segurança do pior conteúdo do corpus. Ele não pode falhar
-    em silêncio — falso positivo custa alguém olhar uma linha; falso negativo
-    custa uma senha de administrador publicada na base que responde cliente.
-    """
-    bruto = "1. Menu\nDigite a senha 987654 para entrar."
-    # O trecho vai para o banco com os dígitos intactos: é o cenário do defeito.
-    trechos = [Trecho(secao="1. Menu", conteudo=bruto, exige_credencial=False, ordem=0)]
-
-    with pytest.raises(CredencialNaoRedigidaError) as erro:
-        confere_redacao("Fake.txt", bruto, trechos)
-
-    assert "Fake.txt:2" in str(erro.value), "a mensagem precisa dizer arquivo e LINHA"
-    assert "987654" not in str(erro.value), "a mensagem não transcreve a senha"
-
-
-def test_quando_o_redator_fez_o_trabalho_nao_ha_erro():
-    """A conferência é sobre os dígitos sobreviverem, não sobre quem rodou."""
-    bruto = "1. Menu\nSenha: 987654"
-    limpo, _ = redige(bruto)
-    trechos = [Trecho(secao="1. Menu", conteudo=limpo, exige_credencial=True, ordem=0)]
-
-    confere_redacao("Fake.txt", bruto, trechos)  # não levanta
-
-
-# ── O artigo da Base de Conhecimento ──────────────────────────
-
-
 def test_o_artigo_corta_por_secao_e_a_subsecao_leva_o_nome_do_pai():
     """
     Sozinho, "1. Resultado" é ambíguo num manual que também tem "1. Introdução".
 
     O nome da seção é o que a Helô cita como fonte, e fonte ambígua não se
-    confere. É a hierarquia que o `_subdivide` reconstruía nos manuais
-    numerados, agora declarada pelo próprio markdown.
+    confere.
     """
     artigo = (
         "## 1. Introdução\n"
@@ -360,52 +133,25 @@ def test_secao_sem_corpo_e_descartada_com_o_motivo():
     assert descartes[0][2] == "só o título, sem corpo"
 
 
-def test_a_marca_de_redacao_acende_a_credencial_no_trecho():
+# ── Senha e link do manual chegam inteiros (decisão de 18/12/2026) ──
+
+
+def test_a_senha_do_manual_chega_inteira_ao_trecho():
     """
-    A importação redige a senha ANTES de o artigo existir e deixa a marca; a
-    indexação lê a marca para acender `exige_credencial_admin`. Sem isso, o
-    trecho que ensina o menu protegido perderia o aviso — e a Helô entregaria o
-    procedimento sem dizer que ele depende de uma senha que ela não pode dar.
-    """
-    artigo = (
-        "## 7. Menu avançado\n"
-        f"Entre no menu avançado. Senha de configuração: {MARCA_DE_SENHA_REDIGIDA}\n"
-        "Escolha a opção de exibição do resultado.\n"
-    )
-
-    trechos, _ = corta_artigo("X", artigo)
-
-    assert trechos[0].exige_credencial is True
-
-
-def test_a_marca_e_exatamente_o_que_o_redator_escreve():
-    """
-    O acoplamento entre dois momentos, preso num teste só.
-
-    Se alguém mudar o texto da redação e não a constante, a importação passaria
-    a escrever uma marca que a indexação não reconhece — e todo trecho de menu
-    protegido perderia o aviso, em silêncio.
-    """
-    limpo, _ = redige("Senha: 1234")
-
-    assert MARCA_DE_SENHA_REDIGIDA in limpo
-
-
-def test_senha_digitada_na_tela_e_redigida_na_indexacao():
-    """
-    A rede embaixo da porta. A porta é a importação; isto pega quem digitou uma
-    senha depois, direto na tela. A página continua mostrando — ela é da Base
-    de Conhecimento —, mas a Helô não repete.
+    As senhas de configuração dos manuais são públicas e a Helô as passa ao
+    cliente. Se alguém religar uma redação, a Helô voltaria a ler o
+    procedimento sem a senha e a mandar o cliente esperar um técnico à toa.
     """
     trechos, _ = corta_artigo(
-        "X", "## Menu\nPara entrar, use o código de acesso: 4321 e confirme.\n"
+        "X", "## Menu avançado\nPara entrar, digite a senha 246810 e confirme com OK.\n"
     )
 
-    assert "4321" not in trechos[0].conteudo
-    assert trechos[0].exige_credencial is True
+    assert "246810" in trechos[0].conteudo
 
 
-def test_senha_que_o_redator_perde_levanta_na_indexacao():
-    """O detector largo continua fatal aqui; quem chama decide o que fazer com isso."""
-    with pytest.raises(CredencialNaoRedigidaError):
-        corta_artigo("Artigo X", "## Menu\nDigite a senha 987654 e confirme a entrada no menu.\n")
+def test_o_link_do_drive_do_manual_chega_inteiro_ao_trecho():
+    """Os links do Google Drive que estão nos manuais em PDF são públicos."""
+    link = "https://drive.google.com/file/d/abc123/view?usp=sharing"
+    trechos, _ = corta_artigo("X", f"## Troca do bocal\nVeja o vídeo da troca em {link} .\n")
+
+    assert link in trechos[0].conteudo

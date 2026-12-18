@@ -30,8 +30,9 @@ A inversão é a mudança mais perigosa da mudança de fonte, e está escrita aq
 para ninguém esquecer o preço: um procedimento que só serve ao Phoebus,
 publicado sem vínculo, alcança quem tem um Titan na mão. Todos os manuais
 falam de sopro, LED e calibração, e é justamente onde os textos se parecem que
-a busca mais erra. Quem protege isso é quem publica — e a importação dos três
-manuais, que exige o vínculo (ver `scripts/importa_manuais_para_kb.py`).
+a busca mais erra. Quem protege isso é quem publica — e a importação dos
+manuais por aparelho, que é feita pela API com o produto de cada artigo
+declarado e conferido antes de gravar.
 
 **O filtro de tipo morreu**, e com ele uma proteção que precisa ser dita: as
 fichas comerciais (com preço) não entram na Base de Conhecimento, então não há
@@ -145,7 +146,6 @@ class TrechoRecuperado:
     secao: str
     conteudo: str
     documento: str
-    exige_credencial_admin: bool
     distancia: float
 
 
@@ -207,7 +207,6 @@ async def busca_trechos(
             HeloChunk.secao,
             HeloChunk.conteudo,
             KBArticle.title,
-            HeloChunk.exige_credencial_admin,
             HeloChunk.embedding.cosine_distance(vetor).label("distancia"),
         )
         .join(KBArticle, KBArticle.id == HeloChunk.article_id)
@@ -237,10 +236,9 @@ async def busca_trechos(
             secao=secao,
             conteudo=conteudo,
             documento=documento,
-            exige_credencial_admin=exige,
             distancia=float(distancia),
         )
-        for secao, conteudo, documento, exige, distancia in (await db.execute(consulta)).all()
+        for secao, conteudo, documento, distancia in (await db.execute(consulta)).all()
     ]
 
 
@@ -259,14 +257,6 @@ def monta_base_tecnica(trechos: list[TrechoRecuperado]) -> str:
     for numero, t in enumerate(trechos, start=1):
         partes.append(f"--- trecho {numero} ---")
         partes.append(f"Fonte: {t.documento}, {t.secao}")
-        if t.exige_credencial_admin:
-            # A marca viaja para o modelo em texto, e não como metadado: o que
-            # ele lê é o que ele obedece. Sem a linha, ele entregaria o
-            # procedimento e a escalada seria cega.
-            partes.append(
-                "ATENÇÃO: este procedimento exige senha de administrador, que você NÃO possui "
-                "e NÃO pode fornecer. Escale dizendo exatamente isso."
-            )
         partes.append(t.conteudo)
         partes.append("")
     return "\n".join(partes).strip()

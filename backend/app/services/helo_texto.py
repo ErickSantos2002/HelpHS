@@ -1,216 +1,26 @@
 """
-O texto da base da Helô: como um documento vira trecho, e como a senha sai dele.
+O texto da base da Helô: como um artigo da Base de Conhecimento vira trecho.
 
-Funções puras — texto entra, texto sai — e por isso num módulo próprio. Moravam
-em `scripts/ingere_manuais.py` enquanto a fonte da Helô era uma pasta de
-manuais. Com a fonte passando a ser a Base de Conhecimento, dois caminhos
-passam a precisar delas e não podem divergir: a IMPORTAÇÃO dos manuais para a
-Base, que redige a senha antes de o artigo existir — artigo publicado é
-visível para o cliente —, e a INDEXAÇÃO dos artigos para a busca.
+Funções puras — texto entra, texto sai — e por isso num módulo próprio.
 
-Duas cópias do redator seriam o pior defeito possível aqui: uma aprende uma
-forma nova de escrever senha e a outra não, e a senha escapa pelo caminho que
-ficou para trás, sem erro nenhum.
+SEM REDAÇÃO DE SENHA, DESDE 18/12/2026. Até ali este módulo escondia as senhas
+de configuração dos aparelhos, um detector recusava indexar artigo com senha
+visível e o trecho que falava de senha fazia a Helô escalar. O dono do produto
+decidiu o contrário: as senhas que estão nos manuais são PÚBLICAS — são a trava
+de configuração do aparelho, que a Health & Safety entrega ao cliente — e a
+Helô precisa consultá-las e passá-las. As três travas saíram juntas; deixar
+uma delas seria a Helô ler a senha e ser proibida de dizê-la, ou o artigo
+publicado nunca chegar à base dela.
+
+Pelo mesmo motivo saiu a remoção dos links do Google Drive: os que estão nos
+manuais em PDF foram confirmados como públicos.
+
+Quem precisar de volta de uma proteção de credencial: o que protege a base
+agora é quem publica o artigo, e a marcação `helo_pode_ler`.
 """
 
 import re
 from dataclasses import dataclass
-
-# ── Redação: o que sai do texto antes de virar trecho ─────────
-
-# As senhas de configuração avançada do Phoebus. O padrão casa o RÓTULO e
-# captura o valor para substituir — a senha em si nunca aparece aqui, nem no
-# relatório, nem no banco.
-_SENHA = re.compile(
-    r"((?:senha|c[óo]digo)[^:\n]{0,40}:\s*)([0-9]{4,8})\b",
-    re.IGNORECASE,
-)
-# A marca que a redação deixa no lugar da senha. É CONTRATO entre dois
-# momentos: a importação escreve, a indexação lê para acender
-# `exige_credencial_admin`. Se os dois divergissem, o trecho perderia a marca
-# em silêncio — e a Helô entregaria o procedimento sem avisar que ele depende
-# de uma senha que ela não pode dar.
-MARCA_DE_SENHA_REDIGIDA = "[REDIGIDO — senha de administrador]"
-_REDIGIDO = r"\1" + MARCA_DE_SENHA_REDIGIDA
-
-# Os seis links do Google Drive do manual do Phoebus. Saem até alguém
-# confirmar que são públicos: a Helô mandando um link privado para um cliente
-# externo é vazamento com a nossa assinatura.
-_DRIVE = re.compile(r"https?://(?:drive|docs)\.google\.com/\S+")
-
-
-def redige(texto: str) -> tuple[str, bool]:
-    """Devolve (texto redigido, exigia credencial)."""
-    limpo, quantas = _SENHA.subn(_REDIGIDO, texto)
-    limpo = _DRIVE.sub("[link removido até confirmarem que é público]", limpo)
-    return limpo, quantas > 0
-
-
-# ── Detecção: larga de propósito, e separada da redação ───────
-#
-# O `_SENHA` acima é PRECISO: ele conhece a forma exata que o manual do Phoebus
-# usa e substitui exatamente aquilo. Um padrão preciso erra por omissão, e a
-# omissão aqui é muda — senha que escapa não é redigida E não marca o trecho,
-# então o resultado fica indistinguível de "não havia senha nenhuma". É o
-# controle de segurança do pior conteúdo do corpus falhando sem ruído.
-#
-# Por isso a detecção é outra função, e é exagerada de propósito. Ela não
-# redige nada: ela só levanta a mão. Quando ela levanta a mão e a redação não
-# fez nada, a ingestão PARA, dizendo arquivo e linha.
-#
-# A assimetria é o ponto. Falso positivo custa alguém olhar uma linha e ou
-# ajustar o redator ou estreitar o detector — barato e visível. Falso negativo
-# custa uma senha de administrador publicada na base que responde cliente.
-
-_PALAVRA_DE_CREDENCIAL = re.compile(
-    r"senha|senhas|c[óo]digo|pin\b|password|chave\s+de\s+acesso|credencial",
-    re.IGNORECASE,
-)
-_DIGITOS = re.compile(r"\d{3,}")
-# Número com separador de milhar, de decimal ou de moeda não é credencial: é
-# "8.000 testes", "R$ 4.900,00", "12 meses". Senha vem crua.
-_NUMERO_FORMATADO = re.compile(r"\d[.,]\d|R\$")
-
-
-def suspeitas(bruto: str) -> list[tuple[int, str]]:
-    """
-    Linhas que PARECEM carregar credencial, com o número da linha no arquivo.
-
-    Larga por desenho: basta a linha falar de senha/código/PIN e trazer três
-    dígitos seguidos que não sejam número formatado. Não tenta entender a
-    frase, não exige dois-pontos, não exige posição.
-    """
-    achadas: list[tuple[int, str]] = []
-    for numero, linha in enumerate(bruto.splitlines(), start=1):
-        if not _PALAVRA_DE_CREDENCIAL.search(linha):
-            continue
-        cruzinhos = [d for d in _DIGITOS.findall(linha) if not _NUMERO_FORMATADO.search(linha)]
-        if cruzinhos:
-            achadas.append((numero, linha.strip()))
-    return achadas
-
-
-class CredencialNaoRedigidaError(RuntimeError):
-    """O detector viu e o redator não redigiu. Não se grava assim."""
-
-
-def confere_redacao(rotulo: str, bruto: str, trechos: list["Trecho"]) -> None:
-    """
-    Cruza o que o detector viu com o que sobrou no texto que iria para o banco.
-
-    O teste não é "o redator rodou": é se os DÍGITOS da linha suspeita ainda
-    existem no conteúdo final. É a única pergunta que importa, e ela não
-    depende de o detector e o redator concordarem sobre a forma.
-    """
-    if not (achadas := suspeitas(bruto)):
-        return
-
-    final = "\n".join(t.conteudo for t in trechos)
-    sobreviventes: list[str] = []
-    for numero, linha in achadas:
-        for digitos in _DIGITOS.findall(linha):
-            if digitos in final:
-                # A linha NÃO é transcrita: ela contém a senha.
-                sobreviventes.append(f"    {rotulo}:{numero} — {len(digitos)} dígitos")
-                break
-
-    if sobreviventes:
-        raise CredencialNaoRedigidaError(
-            f"{rotulo}: o detector encontrou {len(achadas)} linha(s) com aparência de "
-            f"credencial, e {len(sobreviventes)} continua(m) com os dígitos no texto que iria "
-            "para o banco:\n" + "\n".join(sobreviventes) + "\n\n"
-            "Isto para a ingestão de propósito. Ou o redator precisa aprender essa forma "
-            "(`_SENHA`), ou a linha não é credencial e o detector precisa estreitar "
-            "(`_PALAVRA_DE_CREDENCIAL`). O que não pode é a base receber o texto e ninguém "
-            "ficar sabendo — senha que escapa também não marca o trecho, e o resultado fica "
-            "igual a 'não havia senha'."
-        )
-
-
-# ── Os cortes ─────────────────────────────────────────────────
-
-
-def _corta_numerada(linhas: list[str]) -> list[tuple[str, list[str]]]:
-    """
-    Título é `N. Texto` **com N na sequência esperada**.
-
-    O contador crescente é o que separa título de passo de procedimento: a
-    seção 9 vem depois da 8, mas o passo "3." de um procedimento aparece
-    dentro da seção 7 e quebraria a sequência. Sem essa regra entram dez
-    trechos-lixo no Titan e quarenta e sete no Phoebus.
-    """
-    padrao = re.compile(r"^(\d+)\.\s+(\S.*)$")
-    esperado = 1
-    passo_esperado: int | None = None
-    inicios: list[tuple[int, str]] = []
-    for i, linha in enumerate(linhas):
-        m = padrao.match(linha.strip())
-        if not m:
-            continue
-        n = int(m.group(1))
-
-        # Um `1.` depois de a numeração já ter passado do 1 é REINÍCIO, e
-        # reinício é enumeração nova: são os passos de um procedimento. A
-        # partir dele, os números que continuam a contagem são passos, não
-        # seções — mesmo quando calham de bater com a seção esperada.
-        if n == 1 and esperado > 1:
-            passo_esperado = 2
-            continue
-        if passo_esperado is not None and n == passo_esperado:
-            passo_esperado += 1
-            continue
-
-        if n == esperado:
-            inicios.append((i, _titulo_limpo(f"{n}. {m.group(2)}")))
-            esperado += 1
-            passo_esperado = None
-
-    saida: list[tuple[str, list[str]]] = []
-    for titulo, bloco in _fatia(linhas, inicios):
-        saida.extend(_subdivide(titulo, bloco))
-    return saida
-
-
-# Uma subseção começa por `8.2 Alterar Idioma` (Titan) ou por um símbolo
-# seguido de número, como no Phoebus. Os dois casos existem no corpus.
-_SUB_NUMERADA = re.compile(r"^(\d+\.\d+)\.?\s+(\S.*)$")
-_SUB_SIMBOLO = re.compile(r"^[^\w\s]\s*(\d+)\.\s+(\S.*)$")
-
-
-def _subdivide(titulo: str, bloco: list[str]) -> list[tuple[str, list[str]]]:
-    """
-    Quebra a seção nas subseções dela, quando existirem.
-
-    Existe por dois motivos que se somam. O primeiro é recuperação: a seção 7
-    do Phoebus tem 3.4 mil caracteres e reúne SEIS procedimentos diferentes —
-    ajustar resultado, conectar à internet, data e hora, idioma, áudio e
-    confiança facial. Um vetor só para tudo isso não se parece com nenhuma das
-    seis perguntas que o cliente faria.
-
-    O segundo é a marca de credencial. As duas senhas do Phoebus estão em
-    sub-blocos DIFERENTES da mesma seção; sem quebrar, um trecho só carrega as
-    duas e a marca deixa de dizer QUAL procedimento exige senha — a Helô
-    escalaria em perguntas que não precisavam.
-
-    Sem subseção, a seção volta inteira: é o caso das doze do Titan e das onze
-    do iBlow, que já são do tamanho certo.
-    """
-    inicios: list[tuple[int, str]] = []
-    for i, linha in enumerate(bloco):
-        t = linha.strip()
-        m = _SUB_NUMERADA.match(t) or _SUB_SIMBOLO.match(t)
-        if m:
-            numero = m.group(1)
-            rotulo = numero if "." in numero else f"{numero}."
-            inicios.append((i, f"{titulo} → {_titulo_limpo(rotulo + chr(32) + m.group(2))}"))
-
-    if len(inicios) < 2:
-        return [(titulo, bloco)]
-
-    # O preâmbulo (o que vem antes da primeira subseção) sai pelo `_fatia`,
-    # que trata isso uniformemente para todos os cortes.
-    return _fatia(bloco, inicios, titulo_do_preambulo=titulo)
-
 
 _REGUA = re.compile(r"^-{3,}\s*$")
 
@@ -282,17 +92,15 @@ def descarta(titulo: str, conteudo: str) -> str | None:
 class Trecho:
     secao: str
     conteudo: str
-    exige_credencial: bool
     ordem: int
 
 
 # ── O artigo da Base de Conhecimento ──────────────────────────
 #
 # Desde 10/09/2026 a Helô lê artigo, não arquivo. Artigo é markdown — o que o
-# suporte escreve na tela, e o que a importação dos manuais produz —, então um
+# suporte escreve na tela, e o formato dos manuais por aparelho —, então um
 # corte só serve para todos: título `##` abre seção, `###` abre subseção DENTRO
-# da seção corrente. É a mesma hierarquia que o `_subdivide` reconstruía nos
-# manuais numerados, agora declarada pelo próprio texto.
+# da seção corrente.
 
 _TITULO_MD = re.compile(r"^(#{1,6})\s+(\S.*?)\s*#*\s*$")
 
@@ -323,11 +131,6 @@ def corta_artigo(titulo: str, conteudo: str) -> tuple[list[Trecho], list[tuple[s
     Artigo sem título nenhum vira UM trecho, com o título do artigo. Sem isso,
     um artigo curto escrito na tela sem `##` seria invisível para a Helô, sem
     erro em lugar algum.
-
-    A redação roda aqui também, e é rede, não porta: a porta é a importação,
-    que redige ANTES de o artigo existir, porque artigo publicado é visível para
-    o cliente. Aqui ela pega o que alguém tenha digitado depois, na tela. E o
-    detector largo continua fatal — quem chama decide o que fazer com isso.
     """
     linhas = conteudo.splitlines()
 
@@ -370,15 +173,6 @@ def corta_artigo(titulo: str, conteudo: str) -> tuple[list[Trecho], list[tuple[s
             descartes.append((secao, len(texto), motivo))
             continue
 
-        limpo, exigia = redige(texto)
-        trechos.append(
-            Trecho(
-                secao=secao[:255],
-                conteudo=limpo,
-                exige_credencial=exigia or MARCA_DE_SENHA_REDIGIDA in limpo,
-                ordem=len(trechos),
-            )
-        )
+        trechos.append(Trecho(secao=secao[:255], conteudo=texto, ordem=len(trechos)))
 
-    confere_redacao(titulo, conteudo, trechos)
     return trechos, descartes

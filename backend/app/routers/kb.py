@@ -101,8 +101,8 @@ async def _set_article_products(
     alimenta as respostas dela em chamado de QUALQUER aparelho. Aqui a lista
     vazia é escolha de quem escreveu, e por isso é permitida.
 
-    A importação dos manuais (`scripts/importa_manuais_para_kb.py`) faz o
-    contrário, e de propósito: lá quem cria o artigo é máquina, e vínculo
+    A importação dos manuais por aparelho (feita pela API, um artigo por
+    aparelho) faz o contrário, e de propósito: lá quem cria o artigo é máquina, e vínculo
     ausente é erro fatal — ninguém escolheu nada, e o passo a passo do Phoebus
     viraria universal por um casamento frustrado. Duas regras, dois lugares.
     Quem unificar as duas achando que achou inconsistência reabre esse caminho.

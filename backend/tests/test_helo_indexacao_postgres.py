@@ -38,7 +38,6 @@ from app.models.models import (
     UserStatus,
 )
 from app.services import helo_indexacao
-from app.services.helo_texto import MARCA_DE_SENHA_REDIGIDA
 from tests.test_dashboard_postgres import _sobe_postgres
 
 _DIM = 1024
@@ -343,43 +342,21 @@ async def test_servico_fora_encerra_a_rodada_no_primeiro_artigo(db, embedding):
 
 
 @pytest.mark.asyncio
-async def test_senha_nao_redigida_nao_e_indexada_e_nao_derruba_os_outros(db, embedding):
+async def test_artigo_com_senha_e_indexado_com_a_senha(db, embedding):
     """
-    Numa varredura de fundo não há quem parar: o artigo com cara de senha fica
-    de fora, com ERRO no log a cada rodada até alguém mexer nele, e os outros
-    seguem. Parar a rodada inteira deixaria a base toda desatualizada por causa
-    de um artigo.
+    Até 18/12/2026 um artigo com cara de senha ficava FORA da base. As senhas
+    dos manuais passaram a ser públicas: o artigo entra, e a senha vai junto.
     """
-    autor = await _autor(db)
-    ruim = await _artigo(
-        db, autor, conteudo="## Menu\nDigite a senha 987654 e confirme a entrada.\n"
-    )
-    bom = await _artigo(db, autor)
-    ruim_id, bom_id = ruim.id, bom.id
-
-    with patch.object(helo_indexacao, "logger") as log:
-        contagem = await helo_indexacao.varre(db)
-
-    assert await _trechos(db, ruim_id) == []
-    assert len(await _trechos(db, bom_id)) == 2
-    assert contagem["credencial"] == 1
-    log.error.assert_called_once()
-    assert "987654" not in str(log.error.call_args), "o log não transcreve a senha"
-
-
-@pytest.mark.asyncio
-async def test_a_marca_da_importacao_vira_aviso_no_trecho(db, embedding):
     artigo = await _artigo(
-        db,
-        await _autor(db),
-        conteudo=f"## 7. Menu avançado\nSenha de configuração: {MARCA_DE_SENHA_REDIGIDA}\n"
-        "Escolha a opção de exibição do resultado e confirme.\n",
+        db, await _autor(db), conteudo="## Menu\nDigite a senha 246810 e confirme a entrada.\n"
     )
     artigo_id = artigo.id
 
-    await helo_indexacao.varre(db)
+    contagem = await helo_indexacao.varre(db)
 
-    assert (await _trechos(db, artigo_id))[0].exige_credencial_admin is True
+    trechos = await _trechos(db, artigo_id)
+    assert contagem["indexado"] == 1
+    assert "246810" in trechos[0].conteudo
 
 
 # ── O laço ────────────────────────────────────────────────────

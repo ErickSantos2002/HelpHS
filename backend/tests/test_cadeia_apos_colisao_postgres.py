@@ -58,7 +58,9 @@ _ECE = "o1j2k3l4m5n6"  # empresa do equipamento (ECE-01, 17/11/2026)
 _SLA_BIGINT = "t1c2l3o4s5e6"  # pausa de SLA em BIGINT (TICKET-CLOSE-01, 07/12/2026)
 # Merge vazio das duas acima: a `t1c2` nasceu sobre a `n0i1` porque é ali que a API
 # de produção está, e a `o1j2` também. O merge é o ÚNICO ponto da cadeia com dois pais.
-_HEAD = "u9m8e7r6g5e4"
+_MERGE = "u9m8e7r6g5e4"
+_HELO_SEM_CREDENCIAL = "v0s1e2n3h4a5"  # helo_chunks sem a marca de credencial (18/12/2026)
+_HEAD = _HELO_SEM_CREDENCIAL
 
 
 async def _versao(conn) -> str:
@@ -214,7 +216,7 @@ def test_a_cadeia_tem_um_head_so_e_um_merge_so():
     heads = [r for r in pai if r not in filhos]
     assert heads == [_HEAD], f"heads: {heads}"
     merges = [r for r, pais in pai.items() if len(pais) > 1]
-    assert merges == [_HEAD], f"merges: {merges}"
+    assert merges == [_MERGE], f"merges: {merges}"
 
     # E a ordem que importa: LGPD antes do ramal, ramal antes do dispatching, o
     # aviso de SLA depois dele, a outbox de e-mail (Fase 3A) depois do aviso de
@@ -224,11 +226,12 @@ def test_a_cadeia_tem_um_head_so_e_um_merge_so():
     # idempotência do chat (D4) depois dela, a sequência do chat por chamado
     # (F1-B-04c) depois dela; sobre ela, lado a lado, a empresa do equipamento
     # (ECE-01) e a pausa de SLA em BIGINT (TICKET-CLOSE-01), e o merge das duas
-    # depois de tudo.
+    # depois delas; e a retirada da marca de credencial da Helô sobre o merge.
     # Cada elo é uma afirmação separada de propósito:
     # "tem um head só" não diz NADA sobre a ordem, e foi a ordem que a colisão
     # embaralhou.
-    assert pai[_HEAD] == (_ECE, _SLA_BIGINT)
+    assert pai[_HELO_SEM_CREDENCIAL] == (_MERGE,)
+    assert pai[_MERGE] == (_ECE, _SLA_BIGINT)
     assert pai[_ECE] == (_SEQUENCIA_CHAT,)
     assert pai[_SLA_BIGINT] == (_SEQUENCIA_CHAT,)
     assert pai[_SEQUENCIA_CHAT] == (_IDEMPOTENCIA_CHAT,)
