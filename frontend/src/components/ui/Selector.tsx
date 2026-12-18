@@ -19,7 +19,12 @@ import { Icon } from "./Icon";
  *   coordenadas calculadas do gatilho. É carga, não enfeite — os filtros vivem
  *   dentro de contêineres com `overflow`, e um painel `absolute` seria cortado.
  *   Fecha ao rolar e ao redimensionar, porque as coordenadas envelhecem.
- * - `"form"` usa `absolute` sob o campo, com rótulo em cima e erro embaixo.
+ * - `"form"` também vai para o portal, com a largura do campo, rótulo em cima
+ *   e erro embaixo. Era `absolute` sob o campo, e dentro de uma modal (que
+ *   rola sozinha) a lista aberta empurrava o conteúdo e escondia os botões de
+ *   baixo — o "Criar empresa e vincular" das Solicitações de vínculo sumia ao
+ *   abrir a lista de grupos. Acompanha o campo ao rolar, em vez de fechar, e
+ *   abre para cima quando não cabe embaixo.
  *
  * `searchable` decide **de onde vêm as opções**: `options` (lista pronta) ou
  * `onSearch` (busca no servidor, com debounce e guarda de corrida). Um seletor
@@ -99,6 +104,8 @@ export interface SelectorProps {
 }
 
 const LARGURA_MIN = 160;
+/** Altura do painel de formulário com a busca e a lista cheia (`max-h-60`). */
+const ALTURA_FORM = 300;
 
 /**
  * Tira acento e caixa para comparar. Em portugues isto nao e refinamento:
@@ -140,7 +147,13 @@ export function Selector({
   const [buscando, setBuscando] = useState(false);
   const [falhou, setFalhou] = useState(false);
   const [ativo, setAtivo] = useState(0);
-  const [pos, setPos] = useState<{ top: number; left?: number; right?: number }>({
+  const [pos, setPos] = useState<{
+    top?: number;
+    bottom?: number;
+    left?: number;
+    right?: number;
+    width?: number;
+  }>({
     top: 0,
     left: 0,
   });
@@ -225,18 +238,22 @@ export function Selector({
     return () => document.removeEventListener("mousedown", foraDoComponente);
   }, []);
 
-  // Só a variante de filtro fecha ao rolar: as coordenadas do portal são
-  // calculadas no momento da abertura e envelhecem com o scroll. A de
-  // formulário é `absolute` e acompanha o campo sozinha.
+  // As coordenadas do portal são calculadas na abertura e envelhecem com o
+  // scroll. O filtro fecha; o formulário recalcula e acompanha o campo — num
+  // formulário, a lista fechar sozinha enquanto se rola a modal seria perder o
+  // que se estava escolhendo.
   useEffect(() => {
-    if (!aberto || !filtro) return;
-    const fechar = () => setAberto(false);
-    window.addEventListener("scroll", fechar, true);
-    window.addEventListener("resize", fechar);
+    if (!aberto) return;
+    const reagir = filtro ? () => setAberto(false) : () => posicionar();
+    window.addEventListener("scroll", reagir, true);
+    window.addEventListener("resize", reagir);
     return () => {
-      window.removeEventListener("scroll", fechar, true);
-      window.removeEventListener("resize", fechar);
+      window.removeEventListener("scroll", reagir, true);
+      window.removeEventListener("resize", reagir);
     };
+    // `posicionar` só lê refs e o `filtro`; entrar nas dependências
+    // reinscreveria os ouvintes a cada render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aberto, filtro]);
 
   useEffect(() => {
@@ -285,9 +302,21 @@ export function Selector({
   }, [termo, aberto, debounceMs, searchable, searchOnOpen]);
 
   function posicionar() {
-    if (!filtro || !gatilhoRef.current) return;
+    if (!gatilhoRef.current) return;
     const r = gatilhoRef.current.getBoundingClientRect();
     const vw = window.innerWidth;
+    if (!filtro) {
+      // Mesma largura do campo. Abre para cima só quando embaixo não cabe e
+      // em cima cabe mais — o campo perto do fim da modal ou da tela.
+      const vh = window.innerHeight;
+      const embaixo = vh - r.bottom;
+      if (embaixo < ALTURA_FORM && r.top > embaixo) {
+        setPos({ bottom: vh - r.top + 6, left: r.left, width: r.width });
+      } else {
+        setPos({ top: r.bottom + 6, left: r.left, width: r.width });
+      }
+      return;
+    }
     // Se o painel estourasse a borda direita, ancora pela direita do gatilho.
     if (r.left + LARGURA_MIN > vw - 8) {
       setPos({ top: r.bottom + 6, right: vw - r.right });
@@ -492,12 +521,23 @@ export function Selector({
       document.body,
     )
   ) : (
-    <div
-      ref={painelRef}
-      className="absolute left-0 top-full z-50 mt-1.5 w-full overflow-hidden rounded-xl border border-borda bg-surface shadow-xl"
-    >
-      {conteudoPainel}
-    </div>
+    createPortal(
+      <div
+        ref={painelRef}
+        style={{
+          position: "fixed",
+          top: pos.top,
+          bottom: pos.bottom,
+          left: pos.left,
+          width: pos.width,
+          zIndex: 9999,
+        }}
+        className="overflow-hidden rounded-xl border border-borda bg-surface shadow-xl"
+      >
+        {conteudoPainel}
+      </div>,
+      document.body,
+    )
   );
 
   return (

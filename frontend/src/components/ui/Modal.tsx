@@ -203,7 +203,12 @@ export function Modal({
             <Icon name="close" size={20} strokeWidth={2} />
           </button>
         </div>
-        <div className="px-4 pt-4 sm:px-6 overflow-y-auto flex-1 min-h-0">{children}</div>
+        {/* O respiro de baixo mora aqui, e não em cada tela. Sem ele, toda modal
+            SEM rodapé de botões encostava o conteúdo na borda — Solicitações de
+            vínculo, "O que há de novo?", Detalhes do log, Anexar da biblioteca.
+            O `ModalFooter` devolve esse espaço com a margem negativa, e por isso
+            as modais com rodapé continuam exatamente como estavam. */}
+        <div className="px-4 pt-4 pb-4 sm:px-6 sm:pb-6 overflow-y-auto flex-1 min-h-0">{children}</div>
       </div>
     </div>,
     document.body,
@@ -219,7 +224,7 @@ export function ModalFooter({ children, className }: ModalFooterProps) {
   return (
     <div
       className={cn(
-        "flex items-center justify-end gap-3 border-t border-borda px-4 sm:px-6 py-4 -mx-4 sm:-mx-6 mt-4",
+        "flex items-center justify-end gap-3 border-t border-borda px-4 sm:px-6 py-4 -mx-4 sm:-mx-6 -mb-4 sm:-mb-6 mt-4",
         className,
       )}
     >

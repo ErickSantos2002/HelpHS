@@ -750,9 +750,7 @@ export default function KBArticlePage() {
         title={article.title}
         size="3xl"
       >
-        <div className="pb-6">
-          <ArtigoMarkdown content={article.content} tamanho="leitura" />
-        </div>
+        <ArtigoMarkdown content={article.content} tamanho="leitura" />
       </Modal>
     </div>
   );

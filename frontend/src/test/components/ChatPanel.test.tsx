@@ -1778,3 +1778,74 @@ describe("ChatPanel — data e hora completas e separadores de dia (#2747)", () 
     });
   });
 });
+
+describe("ChatPanel — cabeçalho da bolha com nome curto e hora", () => {
+  preparaOPainel();
+
+  it("mostra só primeiro e segundo nome, com o nome inteiro no title", async () => {
+    await montar({
+      historico: [
+        mensagem({
+          sender_id: "cliente-1",
+          sender_name: "Emanuele Stefane Rodrigues Sant'Ana",
+          sender_role: "client",
+          content: "segue o comprovante",
+        }),
+      ],
+    });
+    const nome = await screen.findByText("Emanuele Stefane");
+    expect(nome).toHaveAttribute("title", "Emanuele Stefane Rodrigues Sant'Ana");
+    expect(screen.queryByText(/Rodrigues/)).not.toBeInTheDocument();
+  });
+
+  it("pula a partícula no nome curto", async () => {
+    await montar({
+      historico: [mensagem({ sender_name: "Maria da Silva Costa", content: "oi" })],
+    });
+    expect(await screen.findByText("Maria Silva")).toBeInTheDocument();
+  });
+
+  it("a hora vem no cabeçalho, antes do texto da bolha", async () => {
+    await montar({
+      historico: [
+        mensagem({ content: "do colega", created_at: "2026-11-30T14:35:00Z" }),
+        mensagem({ sender_id: "eu", content: "minha", created_at: "2026-11-30T14:36:00Z" }),
+      ],
+    });
+    const textos = ["do colega", "minha"];
+    const horas = [...document.querySelectorAll("time")].filter((t) =>
+      /\d{2}\/\d{2}\/\d{4} às/.test(t.textContent ?? ""),
+    );
+    expect(horas).toHaveLength(2);
+    for (const [i, texto] of textos.entries()) {
+      const conteudo = await screen.findByText(texto);
+      expect(
+        horas[i].compareDocumentPosition(conteudo) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+  });
+
+  it("o anexo adicionado também usa o nome curto", async () => {
+    vi.mocked(getChatMessages).mockResolvedValue({
+      items: [],
+    } as unknown as Awaited<ReturnType<typeof getChatMessages>>);
+    render(
+      <ChatPanel
+        ticketId="t-1"
+        currentUserId="eu"
+        currentUserRole="admin"
+        eventosDeAnexo={[
+          {
+            id: "ev-1",
+            created_at: "2026-11-30T14:35:00Z",
+            autor: "Emanuele Stefane Rodrigues Sant'Ana",
+            papel: "client",
+            anexo: null,
+          },
+        ]}
+      />,
+    );
+    await act(async () => {});
+    expect(screen.getByText(/Anexo adicionado por Emanuele Stefane \(/)).toBeInTheDocument();
+  });
+});

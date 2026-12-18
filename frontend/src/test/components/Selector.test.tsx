@@ -431,3 +431,34 @@ describe("Selector — o erro no modo filtro", () => {
     expect(id === null || document.getElementById(id) !== null).toBe(true);
   });
 });
+
+describe("Selector — o painel do formulário não fica preso no modal", () => {
+  it("abre num portal no body, para o overflow de quem o contém não cortar", async () => {
+    const { container } = render(
+      <div style={{ overflow: "hidden", height: 40 }} data-testid="caixa">
+        <Selector
+          label="Grupo"
+          variant="form"
+          options={SITUACOES}
+          value={null}
+          onChange={() => {}}
+        />
+      </div>,
+    );
+    await userEvent.click(screen.getByRole("button"));
+
+    const painel = screen.getByRole("listbox");
+    expect(container.contains(painel)).toBe(false);
+    expect(document.body.contains(painel)).toBe(true);
+  });
+
+  it("escolher no painel em portal ainda avisa o onChange", async () => {
+    const onChange = vi.fn();
+    render(
+      <Selector label="Grupo" variant="form" options={SITUACOES} value={null} onChange={onChange} />,
+    );
+    await userEvent.click(screen.getByRole("button"));
+    await userEvent.click(screen.getByRole("option", { name: "Fechado" }));
+    expect(onChange.mock.calls[0][0]).toBe("closed");
+  });
+});
