@@ -22,6 +22,58 @@ Nada por enquanto.
   mergeada**. Até entrar, um `library_file_id` mandado pelo WebSocket segue
   sumindo em silêncio; não morde hoje porque a tela não manda anexo por ali.
 
+## [v1.27.0] — 18/12/2026
+
+Base de Conhecimento como fonte da Helô e do cliente: os manuais dos aparelhos
+viram artigos publicados, cada um com o PDF original para visualizar e baixar.
+Os horários e a verificação estão em "Registro de implantações — 18/12/2026".
+
+### Helô sem redação de senha (`309f353`)
+
+- As senhas dos manuais são públicas (decisão do Welton, 18/12/2026) e a Helô
+  passa a informá-las. Saem as três travas: a redação em `helo_texto.py`
+  (`redige`, `suspeitas`, `confere_redacao`), o detector que recusava indexar
+  artigo com senha (`CredencialNaoRedigidaError`) e a marca que fazia a Helô
+  escalar.
+- Migration `v0s1e2n3h4a5`: remove `helo_chunks.exige_credencial_admin`. O
+  downgrade recria a coluna com `server_default false`; o valor não tem o que
+  restaurar, porque a reindexação recalcula os trechos.
+- Prompt: a lista de escalada passa a ter calibração (certificado, gás,
+  RBC/INMETRO), envio do aparelho, conserto, defeito, garantia, RMA, troca,
+  devolução, nota fiscal, preço, orçamento e prazo. A Helô não informa endereço
+  da empresa nem como enviar o aparelho.
+- Sai o `scripts/importa_manuais_para_kb.py` (e o teste dele): a carga passa a
+  ser pela API, pelos mesmos endpoints da tela.
+
+### Manual em PDF no artigo (`a1d5265`)
+
+- Migration `w1m2a3n4u5a6`: `kb_articles.library_file_id`, FK para
+  `library_files.id` com `ON DELETE SET NULL`.
+- A API só aceita arquivo da Biblioteca aberto para o cliente (422 para interno
+  ou inexistente). Um manual fechado depois some do artigo para o cliente e
+  continua visível para a equipe.
+- No front, o card "Manual em PDF" com Visualizar e Baixar; o link é pedido na
+  hora do clique. O formulário do artigo ganha o campo "Manual em PDF".
+
+### Criar artigo com produto dava 500 (`30b9ac2`)
+
+- Defeito anterior a esta versão, também na produção. A consulta dos produtos
+  dava autoflush, o artigo novo virava persistente sem a coleção carregada, e a
+  atribuição tentava carregá-la de forma síncrona (`MissingGreenlet`). A coleção
+  agora nasce vazia no construtor. Teste novo contra PostgreSQL de verdade
+  (`test_kb_postgres.py`), que falha sem a correção.
+
+### Artigo formatado e tela cheia (`bbcbc5d`)
+
+- O `@tailwindcss/typography` nunca tinha sido instalado: as classes `prose-*`
+  não geravam CSS e o corpo dos artigos saía sem estilo. Entra o plugin, com as
+  cores apontadas para os tokens de texto (que já trocam de tema), sem
+  `prose-invert`.
+- `ArtigoMarkdown`: um componente para o corpo do artigo, usado na página, na
+  tela cheia e na prévia do editor.
+- Botão de tela cheia no canto do artigo (Modal `3xl`, `max-w-5xl`). O ícone
+  `expand` entra como emenda E25 do pacote de ícones.
+
 ## [v1.26.0] — 17/12/2026
 
 Primeira versão publicada a partir da `main` inteira. Os horários, a
@@ -642,6 +694,49 @@ Política de Privacidade (minuta em `docs/proposta-politica-foto-para-outras-pes
 - **Front:** o `Avatar` da casa na conversa, no responsável (de 20 para 24 px)
   e no nome do solicitante; o link passa por `resolveFileUrl` também no frame
   do WebSocket.
+
+## Registro de implantações — 18/12/2026
+
+Mesmo formato dos registros anteriores. Horários em Recife (GMT−3), com o GMT
+entre parênteses.
+
+| Data | Serviço | Versão / ramo | SHA | No ar |
+|---|---|---|---|---|
+| 18/12/2026 | `helphs-api` | v1.27.0, `main` | `59a9aa6497a662c80e7f5d26c4fd0a318d2348b5` | 12h16:55 (15:16:55 GMT) |
+| 18/12/2026 | `helphs-sistema` | v1.27.0, `main` | `59a9aa6497a662c80e7f5d26c4fd0a318d2348b5` | 12h21:38 (15:21:38 GMT), bundle `index-C1B6QHw0.js` |
+
+Estado ao fim de 18/12/2026: API e frontend em `59a9aa6`, Alembic em
+`w1m2a3n4u5a6`. Nenhuma variável de ambiente foi alterada.
+
+### v1.27.0 — Base de Conhecimento com os manuais
+
+- **Homologação antes:** tudo rodou no `erick-homo` (API e front em `59a9aa6`),
+  com a mesma carga de dados.
+- **Backup antes das migrations:** backup manual do `helphs-banco` às
+  12h16:28 (15:16:28 GMT), arquivo `erick/helphs-banco/2026-12-18T15:16:28.365Z.sql.gz`,
+  no mesmo destino do backup diário.
+- **Ordem:** API primeiro (as duas migrations rodam no boot; o front antigo não
+  usa nenhuma das colunas), depois o front.
+- **Verificação:** `/health` 200; `/api/v1/health` com banco e Redis `ok`; o
+  bundle publicado contém `v1.27.0`; três PDFs baixados pelo link do artigo
+  (200, `application/pdf`, tamanho igual ao gravado); a página do artigo
+  aparece formatada, com o card do PDF e o botão de tela cheia.
+- **Carga de dados, logo após o deploy**, com a sessão de administrador e pelos
+  mesmos endpoints da tela:
+  - produto **AlcoTorch V11**;
+  - 13 arquivos na Biblioteca: os 8 manuais dos aparelhos, o Manual do HelpHS
+    2026 e a instrução de rede genérica do Phoebus (Rev3.1) abertos ao
+    cliente; as instruções de rede CSN, GERDAU e RUMO só para a equipe;
+  - 9 artigos publicados, lidos pela Helô, cada um com o seu produto e o seu
+    PDF (o do portal vale para todos os produtos);
+  - os 3 rascunhos antigos "Manual Técnico" (Phoebus, Titan, iBlow 10 Pro)
+    foram arquivados.
+- Os textos dos artigos ficam fora do repositório, que é público.
+- **Recuperação:** só reimplantar a v1.26.0 (`ee7d0be`) não basta, porque as
+  migrations já rodaram e o código antigo ainda lê a coluna que saiu. O caminho
+  é rodar `alembic downgrade u9m8e7r6g5e4` (recria a coluna da Helô e tira o
+  vínculo do PDF) e depois reimplantar `ee7d0be`. O backup acima cobre o dado.
+  Não acionada.
 
 ## Registro de implantações — 17/12/2026
 
