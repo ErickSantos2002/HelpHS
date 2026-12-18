@@ -26,9 +26,11 @@ Nada por enquanto.
 
 Primeira versão publicada a partir da `main` inteira. Os horários, a
 verificação e o mutirão de vínculo estão em "Registro de implantações —
-17/12/2026". Reúne tudo o que estava em *[Não publicado]*: parte já estava
-em produção antes, por releases montadas com cherry-pick, e o quadro abaixo
-diz o quê.
+17/12/2026". Reúne o que estava em *[Não publicado]*: parte já estava em
+produção antes, por releases montadas com cherry-pick, e o quadro abaixo diz
+o quê. Os itens antigos de setembro e outubro foram redistribuídos para a
+[v1.15.0], a [v1.18.0] e a [v1.22.0]; onde a prova é só de piso ("no mais
+tardar"), a própria entrada diz.
 
 ### O que já estava no ar antes da v1.26.0
 
@@ -68,8 +70,8 @@ de grupos e empresas) e as telas da ECE-01 em Produtos, Grupos, Equipamentos e
 Onboarding. A F2-A1 e a SEC-12 são só de backend e estão no ar.
 
 As seções antigas mais abaixo (Infraestrutura, Alterado, Adicionado...) ficam
-fora deste quadro: são a dívida de reconciliação v1.15.0 a v1.18.0 registrada
-no fim desta seção.
+fora deste quadro: foram redistribuídas em 17/12/2026 entre a [v1.15.0], a
+[v1.18.0] e a [v1.22.0].
 
 ### Solicitações de vínculo, série obrigatória e primeiro acesso (17/12/2026)
 
@@ -641,301 +643,6 @@ Política de Privacidade (minuta em `docs/proposta-politica-foto-para-outras-pes
   e no nome do solicitante; o link passa por `resolveFileUrl` também no frame
   do WebSocket.
 
-### Infraestrutura
-
-- **Links de arquivo ~20× mais baratos de emitir, sem mudança visível.** Cada
-  link de foto, anexo ou biblioteca reinterpretava a chave PEM (~60 ms medidos
-  fora de produção); agora a chave interpretada fica em cache por processo e a
-  assinatura cai para o custo do RS256. O link é estável dentro de uma janela de
-  300 s — mesma assinatura memorizada, mesma URL — sem nunca passar da validade
-  configurada, e leva a versão do arquivo (`st_mtime_ns`) para que conteúdo
-  novo saia com URL nova. `/files` passa a responder
-  `Cache-Control: private, max-age` limitado à validade restante do link e a
-  `FILE_URL_EXPIRES_SECONDS`; `nosniff`, `no-referrer` e a CSP `sandbox`
-  continuam. Nenhuma tela, permissão ou contrato de resposta muda; sem migration
-  e sem dependência nova. Tokens de login e de conta (`core/security.py`,
-  `account_tokens.py`) **não** foram tocados. Cobertura em
-  `tests/test_assinatura_de_arquivos.py`. Regras em `docs/decisoes-e-regras.md`,
-  "O custo de assinar, e o link estável por janela".
-
-- **A Helô ganha um modo, e o padrão é a recepcionista da Fase 1.** Os manuais
-  técnicos dos sete aparelhos estão sendo reescritos, e a Fase 2 com a base
-  vazia escala toda pergunta. Em `triagem` ela saúda, encerra ou escala, sem
-  embedding e sem LLM; em `completa` ela é a Fase 2 como está. Nada da Fase 2
-  foi removido.
-
-  | | |
-  |---|---|
-  | Variável NA API | `HELO_MODO` |
-  | Valores | `triagem` ou `completa` (sem diferença de maiúscula ou espaço) |
-  | Padrão | `triagem` — **ausente ou valor desconhecido também é `triagem`**, com aviso no log quando o valor está preenchido e não se reconhece (ex.: `completo`) |
-  | Estado hoje | não configurar: fica em `triagem` |
-  | Para virar | `HELO_MODO=completa`, **só com os sete manuais publicados na Base de Conhecimento** — o gatilho e a conferência antes de virar estão em `docs/decisoes-e-regras.md`, "O modo da Helô" |
-
-  - ⚠️ **Virar para `completa` sem manual publicado devolve escalada em toda
-    pergunta.** Ela saúda, o cliente responde às três perguntas, e em vez do
-    encerramento ele é transferido para um atendente, turno após turno.
-  - **O modo não liga nada.** Ele é ortogonal ao `HELO_ENABLED`: desligada é
-    desligada em qualquer modo. E em `triagem` a chave da DeepSeek preenchida
-    não a acorda — o modo, e não a falta de configuração, é o que segura a
-    Fase 2.
-  - **Corrige, para o modo `triagem`, a tabela da v1.14.0.** Lá, "para ligar"
-    pede `HELO_ENABLED=true` **e** `DEEPSEEK_API_KEY`, sem chave "toda
-    pergunta cai na escalada", e o teto é de seis trocas. Tudo isso passa a
-    valer só em `completa`. Em `triagem`, ligar é só `HELO_ENABLED=true`: a
-    chave não é usada, a resposta do cliente recebe o encerramento (e não a
-    escalada), e o teto é de duas falas.
-  - **O pedido de humano passa por cima do teto, nos dois modos.** Na Fase 1,
-    passadas as duas falas, "quero falar com um atendente" recebia silêncio;
-    agora escala, grava a saída, derruba o `ai_enabled` e chama a equipe com
-    "Cliente pediu atendimento humano". Resposta comum passado o teto continua
-    em silêncio.
-  - **O encerramento volta, e volta chamando a equipe** com "Triagem
-    concluída", como na Fase 1. Ele grava `helo_saiu`: um chamado triado não
-    ganha conversa nova quando o modo virar.
-  - A varredura de indexação continua rodando em `triagem` (texto de artigo,
-    não de cliente), para a base estar pronta no dia de virar.
-  - **Limitação conhecida:** voltar de `completa` para `triagem` com conversa
-    em andamento a deixa calada nesses chamados para resposta comum, sem aviso
-    à equipe. Só importa com `HELO_ENABLED=true`.
-
-### Alterado
-
-- **A prioridade do chamado passa a ser definida na triagem, não na abertura.**
-  Quem abre descreve o problema; quem classifica a urgência é técnico ou
-  administrador, pelo `PATCH /tickets/{id}/priority` — os dois com a **mesma**
-  permissão, e o cliente com 403. O chamado nasce com `priority = NULL` e a
-  tela diz "Sem prioridade" até alguém triar.
-  - ⚠️ **Dois indicadores se mexem no dia do deploy, e é a intenção.** A
-    distribuição por prioridade ganha um quinto balde ("Sem prioridade", no
-    campo `by_priority_none`), e os cinco somam o total de chamados. E a
-    **conformidade de SLA piora quando a triagem demora**: o prazo conta da
-    ABERTURA (RN-013), então um chamado triado como crítico no dia seguinte
-    nasce vencido e é marcado na hora. Antes ele nascia "Média" com 720
-    minutos, e a demora não aparecia em lugar nenhum. O porquê está em
-    `docs/superpowers/specs/2026-09-22-prioridade-definida-na-triagem-design.md`.
-  - **"Média" deixa de querer dizer duas coisas.** O formulário vinha com ela
-    pré-marcada, então o nível escolhido de propósito e o chamado que ninguém
-    olhou ficavam idênticos no painel.
-  - **Chamado sem triagem não tem prazo de SLA**, e por isso não mostra
-    relógio nem entra no denominador da conformidade — não se cobra prazo que
-    ainda não existe. O total de chamados continua contando com eles.
-  - **Na ordenação por prioridade, o não triado vem PRIMEIRO** — sem
-    prioridade → crítica → alta → média → baixa —, tanto no `sort_by=priority`
-    da API quanto no quadro de chamados. Ele é o que precisa de ação inicial, e
-    o prazo de resolução dele já corre desde a abertura: no fim da fila ficaria
-    escondido justamente enquanto o relógio anda. É ordem operacional e não faz
-    dele um quinto nível — segue fora do denominador da conformidade.
-  - **`priority` saiu do `PATCH /tickets/{id}` genérico.** Um caminho só: o
-    genérico gravaria o campo sem recalcular o SLA, e o chamado ficaria crítico
-    com o prazo de quando era baixo.
-  - **Resposta dada antes da triagem não vira violação retroativa.** O motor já
-    guardava a violação de resposta atrás de `sla_first_response`, e a regra
-    virou teste.
-  - **Chamado encerrado não tem o SLA recalculado** ao corrigir a prioridade:
-    grava o campo e o histórico, e deixa os prazos como estavam — uma
-    justificativa de violação já escrita se apoia neles.
-  - **Migration `h4c5d6e7f8a9`** (`tickets.priority` aceita `NULL`), sem
-    backfill: chamado antigo mantém a prioridade que tem. O downgrade carimba
-    `medium` no que for nulo, porque `NOT NULL` não volta de outro jeito.
-
-### Adicionado
-
-- **A pessoa pode remover a própria foto de perfil.** `DELETE /users/me/avatar`,
-  com confirmação na tela de perfil; sem foto, responde 204 do mesmo jeito. A
-  foto continua opcional, e sem ela — ou com uma imagem que não carrega — o
-  `Avatar` e o retrato do perfil mostram as iniciais, sem insistir na mesma URL
-  quebrada. A troca de `.png` por `.jpg` passa a apagar o arquivo anterior, e a
-  anonimização apaga o arquivo da foto; nos três casos o arquivo só sai **depois**
-  do commit, e só a chave legítima da própria conta é tocada. A gravação em disco
-  ficou atômica (temporário + `os.replace`), para uma falha não truncar a foto
-  sobrescrita. Corrige também dois defeitos anteriores do front: o
-  `getMeApi` não resolvia a URL da foto (o Topbar perdia a foto ao recarregar
-  com front e API em domínios diferentes), e salvar o perfil trocava a foto da
-  tela pela chave crua da resposta do `PATCH /users/me`. Sem migration. Foto de
-  terceiros continua fora. Cobertura em
-  `tests/test_foto_perfil_remocao_e_higiene.py` e nos testes de `Avatar`,
-  `ProfilePage`, `authService` e `userService`.
-
-- **Biblioteca de arquivos frequentes, e o anexo deles na conversa.** O acervo
-  fica em `/biblioteca`, no grupo Gestão do menu, e é **só para staff** — o
-  cliente não o vê, recebe o arquivo pelo que o técnico anexa. O técnico escolhe
-  um item pelo seletor do chat, e ele aparece na bolha com nome e tamanho.
-  (`98e10fc` — service, `LibraryPage` e modal de envio, PR #11;
-  `d652f43` e `9a70098` — rota, menu, seletor e bolha, PR #14.)
-  - **Item INTERNO não entra em conversa**, e a recusa é da API, com a razão
-    escrita, antes de gravar. O default de visibilidade é `internal`: abrir para
-    o cliente é ato explícito de quem envia, e o esquecimento falha do lado
-    seguro.
-  - **O link é emitido no clique, e não gravado na bolha.** Ele tem validade, e
-    o `/library/{id}/download` confere a visibilidade ao emitir — um item que o
-    admin fechar depois do envio para de abrir para o cliente. Um `href` gravado
-    continuaria valendo para sempre.
-  - Mensagem com anexo sai pelo **REST**, e não pelo WebSocket: o manipulador do
-    socket lê só `content` e descarta o resto do payload, então o
-    `library_file_id` sumiria em silêncio. Texto puro continua saindo pelo
-    socket.
-  - `content` é `min_length=1`: **não existe mensagem só com arquivo**.
-- **O relatório de SLA passa a mostrar o motivo do atraso**, ao lado da
-  contagem (`7e77012`, PR #12). Ele dizia *quantos* estouraram e nunca *por
-  quê* — e cinco atrasos por peça em falta e cinco por chamado aberto na sexta
-  às 17h dão o mesmo número e pedem providências opostas. O campo já vinha na
-  resposta e no CSV; só a tela não o mostrava.
-
-### Adicionado
-
-- **Técnico e administrador podem estender o prazo de resolução**, em 1, 3, 5,
-  15 ou 30 **dias úteis**, com justificativa obrigatória que o cliente lê. A
-  ação fica na seção SLA do chamado; o cliente nunca vê o botão, mas vê o
-  resultado.
-  - **O prazo original não é sobrescrito.** `sla_resolve_due_at` continua sendo
-    o da prioridade; a extensão vive num acumulador separado, e por isso
-    sobrevive a uma troca de prioridade.
-  - **Só antes de vencer.** A recusa compara o relógio com o prazo efetivo do
-    motor, não com a flag de violação — que é velha por construção. A extensão
-    evita o atraso, não o desfaz. E prorrogar **não apaga** violação já marcada.
-  - Cada concessão vira uma linha própria em `ticket_sla_extensions`, com quem,
-    quantos dias, de que prazo para qual e por quê. **Reabrir zera a extensão do
-    ciclo novo** e não apaga os registros do anterior.
-  - O cliente é **notificado** com o prazo novo e a justificativa, e vê a
-    prorrogação na Atividade. A seção SLA mostra `SLA estendido · +N dias úteis`
-    para todo mundo.
-  - O novo prazo mostrado no modal vem do **backend**: dia útil, jornada e
-    feriado continuam com uma fonte só.
-
-### Corrigido
-
-- ⚠️ **O protocolo de chamado não é mais reutilizado depois de exclusão.**
-  O próximo número era `max()+1` sobre os chamados que ainda existiam: zerar
-  `tickets` voltava a `HS-AAAA-0001`, e apagar o mais recente devolvia o número
-  dele. Passou a existir `ticket_protocol_counters`, com o último número
-  emitido por ano, alocado de forma atômica na transação do chamado.
-  - **Tem migration** (`0a17fd87823c`), que semeia cada ano com o maior
-    protocolo existente. Ela precisa rodar **antes** de qualquer limpeza de
-    chamados em produção.
-  - Também fecha a corrida entre aberturas simultâneas, que antes gastava
-    retentativas e podia terminar em 500 (medido: 3 de 10 simultâneas).
-    Duplicata nunca houve.
-  - Spec: `docs/superpowers/specs/2026-10-07-protocolo-duravel-design.md`.
-
-- ⚠️ **O painel e os relatórios passaram a medir o MESMO prazo que o chamado.**
-  Eles decidiam violação comparando a coluna crua `sla_resolve_due_at` contra
-  `now()`, o que **ignorava a pausa acumulada** — um chamado pausado contava
-  violação no painel que não contava na tela. Ninguém tinha medido essa
-  divergência.
-  - Passou a existir `sla_resolve_effective_due_at`, o prazo efetivo
-    materializado, e o SQL compara essa coluna.
-  - **A conformidade de SLA muda no deploy por causa disto**, inclusive para
-    chamados que só tiveram pausa e nunca extensão. Foi decisão consciente: a
-    alternativa era manter duas definições de prazo. Ver
-    `docs/decisoes-e-regras.md`.
-  - Afeta cinco números: o card do painel, a conformidade por prioridade, a
-    comparação com o período anterior e as violações por técnico.
-  - A ordenação por prazo de resolução também passa a usar o prazo efetivo —
-    senão um chamado prorrogado continuaria aparecendo como se vencesse hoje.
-
-- **O relógio de prazo da tela passa a contar horas ÚTEIS.** Ele subtraía
-  `vencimento - agora` em tempo corrido, então um prazo de 12h úteis carimbado
-  às 09:11 aparecia como **27h** — a conta incluía as 15 horas entre 17:00 e
-  08:00, em que ninguém atende.
-  - O contador **congela fora do expediente** (com o rótulo `· fora do
-    expediente`) e volta a andar quando a jornada seguinte começa. Feriado,
-    fim de semana e noite param o relógio, com a mesma régua do backend.
-  - **A barra do cartão na lista tinha o mesmo defeito, em três lugares**: o
-    texto, o percentual — que enchia sozinha durante a noite e o fim de
-    semana — e a decisão de pintar de vermelho.
-  - **O chip passa a usar o prazo EFETIVO**, com `sla_total_paused_ms` somado.
-    Num chamado pausado por três horas ele escrevia "Vencido" três horas antes
-    de o backend concordar.
-  - O detalhe do vencimento aparece ao passar o mouse: `Vence em 24/09/2026 às
-    12:11`, no fuso em que a jornada é definida — o fuso vem do backend, não é
-    literal do frontend.
-  - **Nenhum prazo mudou, e nenhuma migration foi necessária.** A conformidade
-    de SLA não se mexe: ela sempre leu as flags do backend, que estavam certas.
-    O que muda é a tela passar a dizer a mesma coisa que o motor.
-  - ⚠️ Fica registrada uma dívida que esta entrega **não** conserta:
-    `sla_total_paused_ms` é tempo corrido somado a um prazo em horas úteis, e
-    uma pausa noturna alarga o prazo muito além do que ela custou. Virou frente
-    separada — ver `docs/decisoes-e-regras.md`.
-
-- **A violação de prazo de resolução passa a ser marcada no instante de
-  resolver** (`f16cf0e`, PR #10). O `check_breaches` só testa esse prazo quando
-  o chamado **não** está em estado terminal, e os dois caminhos que resolvem já
-  puseram o status em `resolved` quando o chamam. Chamado que passou do prazo e
-  ficou **quieto** até ser resolvido chegava com a marca em `False`, e o
-  indicador agregado o dava como cumprido.
-  ⚠️ **O indicador de conformidade vai cair a partir desta versão**, e o número
-  novo é o certo: ele passa a contar atrasos que antes passavam calados.
-- **O cache do dashboard deixa de falhar em silêncio** (`e931950`, PR #9,
-  alerta #28 do CodeQL). Engolir a exceção está certo — derrubar o
-  `/dashboard/stats` porque o cache não gravou trocaria degradação por
-  indisponibilidade. O defeito era a mudez, não a política.
-- **Botão que leva a outra tela deixa de sumir no hover** (`eb0fc1c`). Visto
-  na v1.15.0 em "Abrir chamado" e "Novo artigo". O `Button` com `to` vira
-  `<a>`, e o `a:hover` do `base.css` do pacote (0,1,1) vencia a cor da
-  variante (0,1,0). No primário, o `--text-link-hover` é o mesmo degrau do
-  `--action-hover` do fundo, com contraste 1,00 nos dois temas. Nas outras
-  variantes o texto virava azul-link sublinhado. O pacote não foi editado.
-- **A página inteira deixa de rolar no quadro de chamados** (`62cd312`). Os
-  `sr-only` são absolutos e, sem ancestral posicionado, escapavam de todo
-  `overflow` e esticavam o documento: a sidebar terminava no meio da tela e
-  sobrava uma faixa vazia. `relative` no `<main>` da `AppLayout` e nos três
-  contêineres aninhados que rolam com `sr-only` dentro (lista da coluna,
-  quadro e lista do painel do técnico). Medido antes: 1114 × 574 px no
-  quadro, 973 px no painel do técnico e 3213 px na KB com 40 artigos.
-
-### Segurança
-
-- **O `testa_smtp` parava de vazar a chave na saída** (`e931950`, PR #9).
-- **A foto de perfil deixa de aceitar referência escrita à mão.** `avatar_url`
-  era campo livre do `UserUpdate`, então `PATCH /users/me` e
-  `PATCH /users/{id}` gravavam qualquer texto: URL externa (que o
-  `resolveFileUrl` do front deixa passar intacta para o `<img>`) ou a chave da
-  foto de **outra conta**, que o `GET /users/me` assinava e entregava. O campo
-  saiu do schema — o PATCH responde 200 e o descarta, como já fazia com
-  `status`, `email` e `password` —, e a foto só muda por
-  `POST /users/me/avatar`. Na leitura, toda resposta de usuário só devolve a
-  referência se ela for **exatamente** `avatars/{id-do-próprio}.{jpg,png,gif,webp}`;
-  qualquer outra vira `null` e a tela mostra as iniciais. O que já estiver
-  gravado no banco **não** foi corrigido nem apagado — só deixa de ser usado.
-  Sem migration e sem mudança de contrato além de `null` no lugar do valor
-  indevido. Cobertura em `tests/test_avatar_url_so_pelo_upload.py`.
-
-### Testes
-
-- O tipo `ChatMessage` do front passou a declarar os quatro campos
-  `library_file_*` que o backend já mandava desde o PR #6. O tipo honesto
-  apontou **duas fixtures** que descreviam respostas que o servidor não manda
-  mais.
-- Nove casos novos no `ChatPanel`, provados por mutação: mandar tudo pelo
-  socket mata 2, tudo pelo REST mata 1, tirar o filtro `visibility: "client"`
-  mata 1, desenhar a caixa do anexo sempre mata 1.
-- **`e2e/rolagem-da-casca.spec.ts`**, que não depende de backend: as telas
-  reais com a API interceptada e a rede barrada. Mede todo contêiner que
-  rola, com e sem os `sr-only`, e exige diferença zero. Cada um dos quatro
-  `relative`, tirado sozinho, derruba o teste da sua tela.
-- A galeria ganha o bloco "Button como link", e o `galeria.spec.ts` compara
-  no hover o par botão/link das cinco variantes, nos dois temas. Provado por
-  mutação no `no-underline` e na cor do `ghost`.
-
-### ⚠️ Dívida de reconciliação: v1.15.0 a v1.18.0
-
-Este arquivo salta de **v1.14.0 (11/09)** para **v1.19.0 (07/10)**, mas o
-changelog do produto publicou v1.15.0, v1.16.0, v1.17.0 e v1.18.0 nesse
-intervalo. Parte das seções desta v1.26.0 (sobretudo as sem data, de
-Infraestrutura a Testes) **já estava em produção** sob essas quatro versões:
-elas ficaram acumuladas em *[Não publicado]* até 17/12 e entraram aqui porque
-a v1.26.0 é o ponto a partir do qual tudo isso está garantidamente no ar.
-
-Dizer em qual das versões v1.15.0 a v1.18.0 cada item saiu pela primeira vez
-exige cruzar cada entrada com `changelog.ts` e com o histórico do git, e
-atribuir um item à versão errada é pior que deixá-lo aqui. Fica registrado
-como tarefa própria, **não feita**, em vez de silenciosamente arrumada.
-
-Sinais úteis para quem for fazer: a extensão de prazo (`Prorrogar`) **não**
-está no bundle em 07/10, logo não saiu; o botão-link e a rolagem do quadro
-entraram pelos PRs #32 e #34 e **estão** no ar.
-
 ## Registro de implantações — 17/12/2026
 
 Mesmo formato do registro de 09/12 e 16/12 (logo abaixo). Horários em Recife
@@ -1126,6 +833,209 @@ não é o mesmo da `main` desta data.
   comprovado por testes unitários e por mutação.
 - Recuperação disponível: `release/v1.25.1`. Não acionada.
 
+## [v1.22.0] — 16/10/2026
+
+Entrada reconstruída em 17/12/2026, com o que o changelog do produto da
+v1.22.0 anuncia ("Remover a própria foto de perfil" e "Fotos e anexos abrem
+mais rápido") e o git confirma: os dois commits estão na `main` antes do
+fechamento da versão (`e7dbbbb`). Os outros itens da v1.22.0 têm seções
+próprias dentro da [v1.26.0] (anexos e remoção de foto pelo administrador).
+No fim desta entrada estão cinco itens antigos que estão no ar no mais tardar
+com ela.
+
+### Adicionado
+
+- **A pessoa pode remover a própria foto de perfil.** `DELETE /users/me/avatar`,
+  com confirmação na tela de perfil; sem foto, responde 204 do mesmo jeito. A
+  foto continua opcional, e sem ela — ou com uma imagem que não carrega — o
+  `Avatar` e o retrato do perfil mostram as iniciais, sem insistir na mesma URL
+  quebrada. A troca de `.png` por `.jpg` passa a apagar o arquivo anterior, e a
+  anonimização apaga o arquivo da foto; nos três casos o arquivo só sai **depois**
+  do commit, e só a chave legítima da própria conta é tocada. A gravação em disco
+  ficou atômica (temporário + `os.replace`), para uma falha não truncar a foto
+  sobrescrita. Corrige também dois defeitos anteriores do front: o
+  `getMeApi` não resolvia a URL da foto (o Topbar perdia a foto ao recarregar
+  com front e API em domínios diferentes), e salvar o perfil trocava a foto da
+  tela pela chave crua da resposta do `PATCH /users/me`. Sem migration. Foto de
+  terceiros continua fora. Cobertura em
+  `tests/test_foto_perfil_remocao_e_higiene.py` e nos testes de `Avatar`,
+  `ProfilePage`, `authService` e `userService`.
+
+### Infraestrutura
+
+- **Links de arquivo ~20× mais baratos de emitir, sem mudança visível.** Cada
+  link de foto, anexo ou biblioteca reinterpretava a chave PEM (~60 ms medidos
+  fora de produção); agora a chave interpretada fica em cache por processo e a
+  assinatura cai para o custo do RS256. O link é estável dentro de uma janela de
+  300 s — mesma assinatura memorizada, mesma URL — sem nunca passar da validade
+  configurada, e leva a versão do arquivo (`st_mtime_ns`) para que conteúdo
+  novo saia com URL nova. `/files` passa a responder
+  `Cache-Control: private, max-age` limitado à validade restante do link e a
+  `FILE_URL_EXPIRES_SECONDS`; `nosniff`, `no-referrer` e a CSP `sandbox`
+  continuam. Nenhuma tela, permissão ou contrato de resposta muda; sem migration
+  e sem dependência nova. Tokens de login e de conta (`core/security.py`,
+  `account_tokens.py`) **não** foram tocados. Cobertura em
+  `tests/test_assinatura_de_arquivos.py`. Regras em `docs/decisoes-e-regras.md`,
+  "O custo de assinar, e o link estável por janela".
+
+### No ar no mais tardar com esta versão
+
+Cinco itens que ficaram acumulados em *[Não publicado]* desde setembro e
+outubro e que nenhum changelog do produto anunciou. Redistribuídos para cá em
+17/12/2026. **A prova é de piso, não de data exata:** a branch
+`release/v1.22.0` é idêntica ao commit de fechamento desta versão (`e7dbbbb`)
+e contém os cinco, e o guia de transição (`mudanças.md`) a lista entre as
+referências históricas de produção.
+
+⚠️ **Ressalvas.** Não há registro de deploy dizendo, com todas as letras, que
+a v1.22.0 foi publicada a partir dessa branch, e o backend daquela época não
+era medível de fora (ver [v1.19.0]). Se essa prova não valer, o piso garantido
+passa a ser a `release/v1.23.3`, no ar em 09/12/2026. E podem ter ido ao ar
+antes, mas não dá para atribuí-los à versão em que entraram na `main`: a
+extensão de prazo, por exemplo, estava na `main` desde 23/09 e **não** estava
+no site em 07/10.
+
+| Item | Na `main` desde | Observação |
+|---|---|---|
+| Prioridade definida na triagem | v1.17.0 (`ba6543a`, 22/09) | tem migration |
+| Estender o prazo de resolução | v1.17.0 (`b256992`, 23/09) | **não** estava no site em 07/10 |
+| Painel e relatórios com o prazo efetivo | v1.17.0 (`b256992`, 23/09) | veio junto com a extensão de prazo |
+| Relógio de prazo em horas úteis | v1.17.0 (`ab056cd`, 23/09) | — |
+| Protocolo não reutilizado depois de exclusão | v1.19.0 (`87e0560`, 07/10) | tem migration |
+| `avatar_url` só pelo upload | v1.20.0 (`a7e329f`, 09/10) | segurança, sem anúncio |
+
+#### Alterado
+
+- **A prioridade do chamado passa a ser definida na triagem, não na abertura.**
+  Quem abre descreve o problema; quem classifica a urgência é técnico ou
+  administrador, pelo `PATCH /tickets/{id}/priority` — os dois com a **mesma**
+  permissão, e o cliente com 403. O chamado nasce com `priority = NULL` e a
+  tela diz "Sem prioridade" até alguém triar.
+  - ⚠️ **Dois indicadores se mexem no dia do deploy, e é a intenção.** A
+    distribuição por prioridade ganha um quinto balde ("Sem prioridade", no
+    campo `by_priority_none`), e os cinco somam o total de chamados. E a
+    **conformidade de SLA piora quando a triagem demora**: o prazo conta da
+    ABERTURA (RN-013), então um chamado triado como crítico no dia seguinte
+    nasce vencido e é marcado na hora. Antes ele nascia "Média" com 720
+    minutos, e a demora não aparecia em lugar nenhum. O porquê está em
+    `docs/superpowers/specs/2026-09-22-prioridade-definida-na-triagem-design.md`.
+  - **"Média" deixa de querer dizer duas coisas.** O formulário vinha com ela
+    pré-marcada, então o nível escolhido de propósito e o chamado que ninguém
+    olhou ficavam idênticos no painel.
+  - **Chamado sem triagem não tem prazo de SLA**, e por isso não mostra
+    relógio nem entra no denominador da conformidade — não se cobra prazo que
+    ainda não existe. O total de chamados continua contando com eles.
+  - **Na ordenação por prioridade, o não triado vem PRIMEIRO** — sem
+    prioridade → crítica → alta → média → baixa —, tanto no `sort_by=priority`
+    da API quanto no quadro de chamados. Ele é o que precisa de ação inicial, e
+    o prazo de resolução dele já corre desde a abertura: no fim da fila ficaria
+    escondido justamente enquanto o relógio anda. É ordem operacional e não faz
+    dele um quinto nível — segue fora do denominador da conformidade.
+  - **`priority` saiu do `PATCH /tickets/{id}` genérico.** Um caminho só: o
+    genérico gravaria o campo sem recalcular o SLA, e o chamado ficaria crítico
+    com o prazo de quando era baixo.
+  - **Resposta dada antes da triagem não vira violação retroativa.** O motor já
+    guardava a violação de resposta atrás de `sla_first_response`, e a regra
+    virou teste.
+  - **Chamado encerrado não tem o SLA recalculado** ao corrigir a prioridade:
+    grava o campo e o histórico, e deixa os prazos como estavam — uma
+    justificativa de violação já escrita se apoia neles.
+  - **Migration `h4c5d6e7f8a9`** (`tickets.priority` aceita `NULL`), sem
+    backfill: chamado antigo mantém a prioridade que tem. O downgrade carimba
+    `medium` no que for nulo, porque `NOT NULL` não volta de outro jeito.
+
+#### Adicionado
+
+- **Técnico e administrador podem estender o prazo de resolução**, em 1, 3, 5,
+  15 ou 30 **dias úteis**, com justificativa obrigatória que o cliente lê. A
+  ação fica na seção SLA do chamado; o cliente nunca vê o botão, mas vê o
+  resultado.
+  - **O prazo original não é sobrescrito.** `sla_resolve_due_at` continua sendo
+    o da prioridade; a extensão vive num acumulador separado, e por isso
+    sobrevive a uma troca de prioridade.
+  - **Só antes de vencer.** A recusa compara o relógio com o prazo efetivo do
+    motor, não com a flag de violação — que é velha por construção. A extensão
+    evita o atraso, não o desfaz. E prorrogar **não apaga** violação já marcada.
+  - Cada concessão vira uma linha própria em `ticket_sla_extensions`, com quem,
+    quantos dias, de que prazo para qual e por quê. **Reabrir zera a extensão do
+    ciclo novo** e não apaga os registros do anterior.
+  - O cliente é **notificado** com o prazo novo e a justificativa, e vê a
+    prorrogação na Atividade. A seção SLA mostra `SLA estendido · +N dias úteis`
+    para todo mundo.
+  - O novo prazo mostrado no modal vem do **backend**: dia útil, jornada e
+    feriado continuam com uma fonte só.
+
+#### Corrigido
+
+- ⚠️ **O protocolo de chamado não é mais reutilizado depois de exclusão.**
+  O próximo número era `max()+1` sobre os chamados que ainda existiam: zerar
+  `tickets` voltava a `HS-AAAA-0001`, e apagar o mais recente devolvia o número
+  dele. Passou a existir `ticket_protocol_counters`, com o último número
+  emitido por ano, alocado de forma atômica na transação do chamado.
+  - **Tem migration** (`0a17fd87823c`), que semeia cada ano com o maior
+    protocolo existente. Ela precisa rodar **antes** de qualquer limpeza de
+    chamados em produção.
+  - Também fecha a corrida entre aberturas simultâneas, que antes gastava
+    retentativas e podia terminar em 500 (medido: 3 de 10 simultâneas).
+    Duplicata nunca houve.
+  - Spec: `docs/superpowers/specs/2026-10-07-protocolo-duravel-design.md`.
+
+- ⚠️ **O painel e os relatórios passaram a medir o MESMO prazo que o chamado.**
+  Eles decidiam violação comparando a coluna crua `sla_resolve_due_at` contra
+  `now()`, o que **ignorava a pausa acumulada** — um chamado pausado contava
+  violação no painel que não contava na tela. Ninguém tinha medido essa
+  divergência.
+  - Passou a existir `sla_resolve_effective_due_at`, o prazo efetivo
+    materializado, e o SQL compara essa coluna.
+  - **A conformidade de SLA muda no deploy por causa disto**, inclusive para
+    chamados que só tiveram pausa e nunca extensão. Foi decisão consciente: a
+    alternativa era manter duas definições de prazo. Ver
+    `docs/decisoes-e-regras.md`.
+  - Afeta cinco números: o card do painel, a conformidade por prioridade, a
+    comparação com o período anterior e as violações por técnico.
+  - A ordenação por prazo de resolução também passa a usar o prazo efetivo —
+    senão um chamado prorrogado continuaria aparecendo como se vencesse hoje.
+
+- **O relógio de prazo da tela passa a contar horas ÚTEIS.** Ele subtraía
+  `vencimento - agora` em tempo corrido, então um prazo de 12h úteis carimbado
+  às 09:11 aparecia como **27h** — a conta incluía as 15 horas entre 17:00 e
+  08:00, em que ninguém atende.
+  - O contador **congela fora do expediente** (com o rótulo `· fora do
+    expediente`) e volta a andar quando a jornada seguinte começa. Feriado,
+    fim de semana e noite param o relógio, com a mesma régua do backend.
+  - **A barra do cartão na lista tinha o mesmo defeito, em três lugares**: o
+    texto, o percentual — que enchia sozinha durante a noite e o fim de
+    semana — e a decisão de pintar de vermelho.
+  - **O chip passa a usar o prazo EFETIVO**, com `sla_total_paused_ms` somado.
+    Num chamado pausado por três horas ele escrevia "Vencido" três horas antes
+    de o backend concordar.
+  - O detalhe do vencimento aparece ao passar o mouse: `Vence em 24/09/2026 às
+    12:11`, no fuso em que a jornada é definida — o fuso vem do backend, não é
+    literal do frontend.
+  - **Nenhum prazo mudou, e nenhuma migration foi necessária.** A conformidade
+    de SLA não se mexe: ela sempre leu as flags do backend, que estavam certas.
+    O que muda é a tela passar a dizer a mesma coisa que o motor.
+  - ⚠️ Fica registrada uma dívida que esta entrega **não** conserta:
+    `sla_total_paused_ms` é tempo corrido somado a um prazo em horas úteis, e
+    uma pausa noturna alarga o prazo muito além do que ela custou. Virou frente
+    separada — ver `docs/decisoes-e-regras.md`.
+
+#### Segurança
+
+- **A foto de perfil deixa de aceitar referência escrita à mão.** `avatar_url`
+  era campo livre do `UserUpdate`, então `PATCH /users/me` e
+  `PATCH /users/{id}` gravavam qualquer texto: URL externa (que o
+  `resolveFileUrl` do front deixa passar intacta para o `<img>`) ou a chave da
+  foto de **outra conta**, que o `GET /users/me` assinava e entregava. O campo
+  saiu do schema — o PATCH responde 200 e o descarta, como já fazia com
+  `status`, `email` e `password` —, e a foto só muda por
+  `POST /users/me/avatar`. Na leitura, toda resposta de usuário só devolve a
+  referência se ela for **exatamente** `avatars/{id-do-próprio}.{jpg,png,gif,webp}`;
+  qualquer outra vira `null` e a tela mostra as iniciais. O que já estiver
+  gravado no banco **não** foi corrigido nem apagado — só deixa de ser usado.
+  Sem migration e sem mudança de contrato além de `null` no lugar do valor
+  indevido. Cobertura em `tests/test_avatar_url_so_pelo_upload.py`.
+
 ## [v1.19.0] — 07/10/2026
 
 A telefonia, que chegou à produção em pedaços ao longo de quatro versões e
@@ -1215,6 +1125,156 @@ payload do fornecedor, sem efeito em tela.
   hipótese na tela de quem atende. O `provider_http_status` continua **privado**
   — persistido em `ticket_calls`, nunca na resposta ao navegador. Há sentinela
   AST impedindo que `424` volte a virar `if` em `api4com.py` ou `ligacao.py`.
+
+## [v1.18.0] — 28/09/2026
+
+Entrada reconstruída em 17/12/2026, só com os dois consertos de tela que
+estavam acumulados em *[Não publicado]*. O changelog do produto da v1.18.0 não
+os anuncia; **a prova é de medição**: em 07/10 o bundle no ar ainda declarava
+`APP_VERSION` `v1.18.0` e já trazia as duas correções (ver [v1.19.0]). Os
+commits entraram na `main` em 22/09 (PRs #32 e #34), antes do fechamento da
+v1.17.0 (`be29848`). Então estão no ar **no mais tardar com a v1.18.0**, e
+podem ter ido com a v1.17.0.
+
+### Corrigido
+
+- **Botão que leva a outra tela deixa de sumir no hover** (`eb0fc1c`). Visto
+  na v1.15.0 em "Abrir chamado" e "Novo artigo". O `Button` com `to` vira
+  `<a>`, e o `a:hover` do `base.css` do pacote (0,1,1) vencia a cor da
+  variante (0,1,0). No primário, o `--text-link-hover` é o mesmo degrau do
+  `--action-hover` do fundo, com contraste 1,00 nos dois temas. Nas outras
+  variantes o texto virava azul-link sublinhado. O pacote não foi editado.
+
+- **A página inteira deixa de rolar no quadro de chamados** (`62cd312`). Os
+  `sr-only` são absolutos e, sem ancestral posicionado, escapavam de todo
+  `overflow` e esticavam o documento: a sidebar terminava no meio da tela e
+  sobrava uma faixa vazia. `relative` no `<main>` da `AppLayout` e nos três
+  contêineres aninhados que rolam com `sr-only` dentro (lista da coluna,
+  quadro e lista do painel do técnico). Medido antes: 1114 × 574 px no
+  quadro, 973 px no painel do técnico e 3213 px na KB com 40 artigos.
+
+### Testes
+
+- **`e2e/rolagem-da-casca.spec.ts`**, que não depende de backend: as telas
+  reais com a API interceptada e a rede barrada. Mede todo contêiner que
+  rola, com e sem os `sr-only`, e exige diferença zero. Cada um dos quatro
+  `relative`, tirado sozinho, derruba o teste da sua tela.
+
+- A galeria ganha o bloco "Button como link", e o `galeria.spec.ts` compara
+  no hover o par botão/link das cinco variantes, nos dois temas. Provado por
+  mutação no `no-underline` e na cor do `ghost`.
+
+## [v1.15.0] — 16/09/2026
+
+Entrada reconstruída em 17/12/2026. Adicionado e Corrigido são
+**comprovados**: anunciados no changelog do produto da v1.15.0 e na `main`
+antes do fechamento da versão (`1a9a80a`). Os Testes são os da biblioteca. A v1.16.0 e a v1.17.0 não ganharam entrada
+técnica; o que a `main` tinha nessas datas foi para a [v1.18.0] e para a
+[v1.22.0], que dizem o porquê.
+
+### Adicionado
+
+- **Biblioteca de arquivos frequentes, e o anexo deles na conversa.** O acervo
+  fica em `/biblioteca`, no grupo Gestão do menu, e é **só para staff** — o
+  cliente não o vê, recebe o arquivo pelo que o técnico anexa. O técnico escolhe
+  um item pelo seletor do chat, e ele aparece na bolha com nome e tamanho.
+  (`98e10fc` — service, `LibraryPage` e modal de envio, PR #11;
+  `d652f43` e `9a70098` — rota, menu, seletor e bolha, PR #14.)
+  - **Item INTERNO não entra em conversa**, e a recusa é da API, com a razão
+    escrita, antes de gravar. O default de visibilidade é `internal`: abrir para
+    o cliente é ato explícito de quem envia, e o esquecimento falha do lado
+    seguro.
+  - **O link é emitido no clique, e não gravado na bolha.** Ele tem validade, e
+    o `/library/{id}/download` confere a visibilidade ao emitir — um item que o
+    admin fechar depois do envio para de abrir para o cliente. Um `href` gravado
+    continuaria valendo para sempre.
+  - Mensagem com anexo sai pelo **REST**, e não pelo WebSocket: o manipulador do
+    socket lê só `content` e descarta o resto do payload, então o
+    `library_file_id` sumiria em silêncio. Texto puro continua saindo pelo
+    socket.
+  - `content` é `min_length=1`: **não existe mensagem só com arquivo**.
+
+- **O relatório de SLA passa a mostrar o motivo do atraso**, ao lado da
+  contagem (`7e77012`, PR #12). Ele dizia *quantos* estouraram e nunca *por
+  quê* — e cinco atrasos por peça em falta e cinco por chamado aberto na sexta
+  às 17h dão o mesmo número e pedem providências opostas. O campo já vinha na
+  resposta e no CSV; só a tela não o mostrava.
+
+### Corrigido
+
+- **A violação de prazo de resolução passa a ser marcada no instante de
+  resolver** (`f16cf0e`, PR #10). O `check_breaches` só testa esse prazo quando
+  o chamado **não** está em estado terminal, e os dois caminhos que resolvem já
+  puseram o status em `resolved` quando o chamam. Chamado que passou do prazo e
+  ficou **quieto** até ser resolvido chegava com a marca em `False`, e o
+  indicador agregado o dava como cumprido.
+  ⚠️ **O indicador de conformidade vai cair a partir desta versão**, e o número
+  novo é o certo: ele passa a contar atrasos que antes passavam calados.
+
+### Testes
+
+- O tipo `ChatMessage` do front passou a declarar os quatro campos
+  `library_file_*` que o backend já mandava desde o PR #6. O tipo honesto
+  apontou **duas fixtures** que descreviam respostas que o servidor não manda
+  mais.
+
+- Nove casos novos no `ChatPanel`, provados por mutação: mandar tudo pelo
+  socket mata 2, tudo pelo REST mata 1, tirar o filtro `visibility: "client"`
+  mata 1, desenhar a caixa do anexo sempre mata 1.
+
+### Provavelmente nesta versão
+
+Sem anúncio no changelog do produto, por serem internos ou de configuração,
+mas da mesma leva: os PRs #9 e #19 entraram na `main` antes do fechamento da
+v1.15.0, junto com os itens anunciados.
+
+- **A Helô ganha um modo, e o padrão é a recepcionista da Fase 1.** Os manuais
+  técnicos dos sete aparelhos estão sendo reescritos, e a Fase 2 com a base
+  vazia escala toda pergunta. Em `triagem` ela saúda, encerra ou escala, sem
+  embedding e sem LLM; em `completa` ela é a Fase 2 como está. Nada da Fase 2
+  foi removido.
+
+  | | |
+  |---|---|
+  | Variável NA API | `HELO_MODO` |
+  | Valores | `triagem` ou `completa` (sem diferença de maiúscula ou espaço) |
+  | Padrão | `triagem` — **ausente ou valor desconhecido também é `triagem`**, com aviso no log quando o valor está preenchido e não se reconhece (ex.: `completo`) |
+  | Estado hoje | não configurar: fica em `triagem` |
+  | Para virar | `HELO_MODO=completa`, **só com os sete manuais publicados na Base de Conhecimento** — o gatilho e a conferência antes de virar estão em `docs/decisoes-e-regras.md`, "O modo da Helô" |
+
+  - ⚠️ **Virar para `completa` sem manual publicado devolve escalada em toda
+    pergunta.** Ela saúda, o cliente responde às três perguntas, e em vez do
+    encerramento ele é transferido para um atendente, turno após turno.
+  - **O modo não liga nada.** Ele é ortogonal ao `HELO_ENABLED`: desligada é
+    desligada em qualquer modo. E em `triagem` a chave da DeepSeek preenchida
+    não a acorda — o modo, e não a falta de configuração, é o que segura a
+    Fase 2.
+  - **Corrige, para o modo `triagem`, a tabela da v1.14.0.** Lá, "para ligar"
+    pede `HELO_ENABLED=true` **e** `DEEPSEEK_API_KEY`, sem chave "toda
+    pergunta cai na escalada", e o teto é de seis trocas. Tudo isso passa a
+    valer só em `completa`. Em `triagem`, ligar é só `HELO_ENABLED=true`: a
+    chave não é usada, a resposta do cliente recebe o encerramento (e não a
+    escalada), e o teto é de duas falas.
+  - **O pedido de humano passa por cima do teto, nos dois modos.** Na Fase 1,
+    passadas as duas falas, "quero falar com um atendente" recebia silêncio;
+    agora escala, grava a saída, derruba o `ai_enabled` e chama a equipe com
+    "Cliente pediu atendimento humano". Resposta comum passado o teto continua
+    em silêncio.
+  - **O encerramento volta, e volta chamando a equipe** com "Triagem
+    concluída", como na Fase 1. Ele grava `helo_saiu`: um chamado triado não
+    ganha conversa nova quando o modo virar.
+  - A varredura de indexação continua rodando em `triagem` (texto de artigo,
+    não de cliente), para a base estar pronta no dia de virar.
+  - **Limitação conhecida:** voltar de `completa` para `triagem` com conversa
+    em andamento a deixa calada nesses chamados para resposta comum, sem aviso
+    à equipe. Só importa com `HELO_ENABLED=true`.
+
+- **O cache do dashboard deixa de falhar em silêncio** (`e931950`, PR #9,
+  alerta #28 do CodeQL). Engolir a exceção está certo — derrubar o
+  `/dashboard/stats` porque o cache não gravou trocaria degradação por
+  indisponibilidade. O defeito era a mudez, não a política.
+
+- **O `testa_smtp` parava de vazar a chave na saída** (`e931950`, PR #9).
 
 ## [v1.14.0] — 11/09/2026
 
