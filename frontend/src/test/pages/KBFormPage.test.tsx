@@ -14,6 +14,12 @@ vi.mock("../../services/productService", () => ({
   getProducts: vi.fn(),
 }));
 vi.mock("../../lib/toastError", () => ({ toastApiError: vi.fn() }));
+vi.mock("../../services/libraryService", () => ({
+  getLibraryFiles: vi.fn().mockResolvedValue({
+    items: [{ id: "f1", title: "Manual do Titan" }],
+    total: 1,
+  }),
+}));
 
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import KBFormPage from "../../pages/kb/KBFormPage";
@@ -373,5 +379,72 @@ describe("KBFormPage", () => {
     expect(
       screen.queryByText("Nada para pré-visualizar ainda…"),
     ).not.toBeInTheDocument();
+  });
+});
+
+// ── Manual em PDF (18/12/2026) ───────────────────────────────
+
+import * as libraryService from "../../services/libraryService";
+
+describe("KBFormPage — manual em PDF", () => {
+  beforeEach(() => {
+    vi.mocked(kbService.createKBArticle).mockReset();
+    vi.mocked(kbService.updateKBArticle).mockReset();
+  });
+
+  it("a lista só pede à Biblioteca o que está aberto para o cliente", async () => {
+    await montarNovo();
+
+    expect(libraryService.getLibraryFiles).toHaveBeenCalledWith(
+      expect.objectContaining({ visibility: "client" }),
+    );
+  });
+
+  it("o manual escolhido vai na criação", async () => {
+    const user = userEvent.setup();
+    await montarNovo();
+    await user.type(screen.getByRole("textbox", { name: "Título *" }), "Titan");
+    await user.type(screen.getByRole("textbox", { name: /^Conteúdo/ }), "Corpo.");
+    const campo = screen.getByRole("combobox", { name: "Manual em PDF" });
+    await waitFor(() => expect(opcoesDoMenu(campo)).toContain("Manual do Titan"));
+    escolherNoMenu(campo, "Manual do Titan");
+    vi.mocked(kbService.createKBArticle).mockResolvedValue({ id: "novo" } as never);
+
+    await user.click(screen.getByRole("button", { name: "Criar artigo" }));
+
+    await waitFor(() =>
+      expect(kbService.createKBArticle).toHaveBeenCalledWith(
+        expect.objectContaining({ library_file_id: "f1" }),
+      ),
+    );
+  });
+
+  it("editar sem mexer no manual não manda o campo", async () => {
+    // Um manual que um admin fechou depois seria recusado pela API: salvar o
+    // título não pode falhar por causa dele.
+    const user = userEvent.setup();
+    vi.mocked(productService.getProducts).mockResolvedValue({
+      items: PRODUTOS,
+      total: PRODUTOS.length,
+    } as never);
+    vi.mocked(kbService.getKBArticle).mockResolvedValue({
+      ...(ARTIGO as object),
+      manual: { id: "f9", title: "Manual fechado", original_name: "x.pdf", mime_type: "application/pdf", size_bytes: 1 },
+    } as never);
+    render(
+      <MemoryRouter initialEntries={["/kb/a1/edit"]}>
+        <Routes>
+          <Route path="/kb/:id/edit" element={<KBFormPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByRole("heading", { name: "Editar artigo" });
+    vi.mocked(kbService.updateKBArticle).mockResolvedValue({ id: "a1" } as never);
+
+    await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+
+    await waitFor(() => expect(kbService.updateKBArticle).toHaveBeenCalled());
+    const enviado = vi.mocked(kbService.updateKBArticle).mock.calls[0][1];
+    expect(enviado).not.toHaveProperty("library_file_id");
   });
 });

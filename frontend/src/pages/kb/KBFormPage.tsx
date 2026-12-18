@@ -23,6 +23,7 @@ import {
   type KBArticleStatus,
 } from "../../services/kbService";
 import { getProducts, type Product } from "../../services/productService";
+import { getLibraryFiles } from "../../services/libraryService";
 
 // ── Constants ─────────────────────────────────────────────────
 
@@ -254,6 +255,13 @@ export default function KBFormPage() {
   const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(new Set());
   // Artigo novo já nasce como "todos os produtos"; ao editar, quem manda é o artigo
   const [allProducts, setAllProducts] = useState(true);
+  // O manual em PDF, da Biblioteca. "" = nenhum. O inicial é guardado para a
+  // edição só mandar o campo quando ele MUDA: um manual que um admin fechou
+  // depois de ligar seria recusado pela API, e salvar o título não pode falhar
+  // por causa dele.
+  const [manualId, setManualId] = useState("");
+  const [manualInicial, setManualInicial] = useState("");
+  const [opcoesDeManual, setOpcoesDeManual] = useState<{ value: string; label: string }[]>([]);
 
   // O grupo de produtos não é um campo: é um conjunto de controles. Ele se
   // identifica por `<legend>` e se descreve por estes dois ids — o erro e a
@@ -262,6 +270,22 @@ export default function KBFormPage() {
   const idErroProdutos = useId();
   const idAjudaProdutos = useId();
   const idTags = useId();
+
+  useEffect(() => {
+    if (!isStaff) return;
+    // Só o que está aberto para o cliente: artigo publicado é lido por cliente,
+    // e a API recusa ligar arquivo interno.
+    getLibraryFiles({ visibility: "client", limit: 100 })
+      .then((res) =>
+        setOpcoesDeManual((atuais) => {
+          const daBiblioteca = res.items.map((f) => ({ value: f.id, label: f.title }));
+          // O manual atual do artigo pode já estar na lista (veio do getKBArticle).
+          const extras = atuais.filter((o) => !daBiblioteca.some((d) => d.value === o.value));
+          return [...daBiblioteca, ...extras];
+        }),
+      )
+      .catch(() => undefined);
+  }, [isStaff]);
 
   useEffect(() => {
     if (!isStaff) return;
@@ -285,6 +309,16 @@ export default function KBFormPage() {
         setStatus(a.status); setTagsInput(a.tags.join(", "));
         setSelectedProductIds(new Set(a.products.map((p) => p.id)));
         setAllProducts(a.products.length === 0);
+        if (a.manual) {
+          const atual = a.manual;
+          setManualId(atual.id);
+          setManualInicial(atual.id);
+          setOpcoesDeManual((opcoes) =>
+            opcoes.some((o) => o.value === atual.id)
+              ? opcoes
+              : [...opcoes, { value: atual.id, label: atual.title }],
+          );
+        }
       })
       .catch(() => navigate("/kb"))
       .finally(() => setLoadingArticle(false));
@@ -313,10 +347,16 @@ export default function KBFormPage() {
     setLoading(true);
     try {
       if (isEdit && id) {
-        await updateKBArticle(id, { title, content, category, tags, status, product_ids });
+        await updateKBArticle(id, {
+          title, content, category, tags, status, product_ids,
+          ...(manualId !== manualInicial ? { library_file_id: manualId || null } : {}),
+        });
         navigate(`/kb/${id}`);
       } else {
-        const article = await createKBArticle({ title, content, category, tags, status, product_ids });
+        const article = await createKBArticle({
+          title, content, category, tags, status, product_ids,
+          library_file_id: manualId || null,
+        });
         navigate(`/kb/${article.id}`);
       }
     } catch (err) {
@@ -421,6 +461,15 @@ export default function KBFormPage() {
                   options={OPCOES_DE_ESTADO}
                 />
               </div>
+
+              <SelectMenu
+                id="kb-manual"
+                label="Manual em PDF"
+                hint="O cliente vê os botões Visualizar e Baixar no artigo. Só aparecem aqui os arquivos da Biblioteca abertos para o cliente."
+                value={manualId}
+                onChange={(v) => setManualId(v)}
+                options={[{ value: "", label: "Nenhum" }, ...opcoesDeManual]}
+              />
 
               {/*
                 Era um `<label>` sobre um GRUPO de controles — uma caixa de

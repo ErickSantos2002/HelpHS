@@ -13,6 +13,7 @@ vi.mock("../../services/kbService", () => ({
   submitKBFeedback: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("../../services/libraryService", () => ({ getLibraryFileUrl: vi.fn() }));
 
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import KBArticlePage from "../../pages/kb/KBArticlePage";
@@ -256,5 +257,87 @@ describe("KBArticlePage", () => {
 
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(screen.getByText(COMENTARIO.content)).toBeInTheDocument();
+  });
+});
+
+// ── Manual em PDF (18/12/2026) ───────────────────────────────
+
+import * as libraryService from "../../services/libraryService";
+
+describe("KBArticlePage — manual em PDF", () => {
+  const COM_MANUAL = {
+    ...(ARTIGO as object),
+    manual: {
+      id: "f1",
+      title: "Manual do Titan",
+      original_name: "TITAN Manual de Instrucoes.pdf",
+      mime_type: "application/pdf",
+      size_bytes: 2_097_152,
+    },
+  };
+
+  async function montarCom(artigo: object) {
+    vi.mocked(kbService.getKBArticle).mockResolvedValue(artigo as never);
+    vi.mocked(kbService.getKBComments).mockResolvedValue([] as never);
+    render(
+      <MemoryRouter initialEntries={["/kb/a1"]}>
+        <Routes>
+          <Route path="/kb/:id" element={<KBArticlePage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByRole("heading", { name: "Como trocar o toner" });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(window, "open").mockReturnValue(null);
+  });
+
+  it("sem manual, não há botão de visualizar nem de baixar", async () => {
+    await montarCom(ARTIGO as object);
+
+    expect(screen.queryByRole("button", { name: /visualizar/i })).toBeNull();
+    expect(screen.queryByText("Manual em PDF")).toBeNull();
+  });
+
+  it("Visualizar abre o link como vem; Baixar acrescenta download=true", async () => {
+    vi.mocked(libraryService.getLibraryFileUrl).mockResolvedValue(
+      "https://api.test/api/v1/files/tok?filename=TITAN.pdf",
+    );
+    await montarCom(COM_MANUAL);
+    expect(screen.getByText("Manual do Titan")).toBeInTheDocument();
+    expect(screen.getByText("2,0 MB")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /visualizar/i }));
+    await waitFor(() =>
+      expect(window.open).toHaveBeenLastCalledWith(
+        "https://api.test/api/v1/files/tok?filename=TITAN.pdf",
+        "_blank",
+        "noopener,noreferrer",
+      ),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /baixar/i }));
+    await waitFor(() =>
+      expect(window.open).toHaveBeenLastCalledWith(
+        "https://api.test/api/v1/files/tok?filename=TITAN.pdf&download=true",
+        "_blank",
+        "noopener,noreferrer",
+      ),
+    );
+    expect(libraryService.getLibraryFileUrl).toHaveBeenCalledWith("f1");
+  });
+
+  it("link recusado vira aviso, sem abrir aba", async () => {
+    vi.mocked(libraryService.getLibraryFileUrl).mockRejectedValue(new Error("404"));
+    await montarCom(COM_MANUAL);
+
+    await userEvent.click(screen.getByRole("button", { name: /visualizar/i }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Este manual não está mais disponível."),
+    );
+    expect(window.open).not.toHaveBeenCalled();
   });
 });

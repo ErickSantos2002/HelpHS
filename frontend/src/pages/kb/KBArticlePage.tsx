@@ -16,6 +16,7 @@ import { rotuloDePapel, varianteDePapel } from "../../lib/papel";
 import { plural } from "../../lib/utils";
 import { renderMarkdown } from "../../lib/markdown";
 import { useAuth } from "../../contexts/AuthContext";
+import { getLibraryFileUrl } from "../../services/libraryService";
 import {
   createKBComment,
   deleteKBComment,
@@ -23,8 +24,94 @@ import {
   getKBComments,
   submitKBFeedback,
   type KBArticle,
+  type KBArticleManual,
   type KBComment,
 } from "../../services/kbService";
+
+/** Tamanho legível. Sem casa decimal em byte: "512 B", não "0,5 KB". */
+function tamanhoLegivel(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${Math.round(kb)} KB`;
+  return `${(kb / 1024).toFixed(1).replace(".", ",")} MB`;
+}
+
+/**
+ * O manual em PDF do artigo: abrir no navegador ou baixar.
+ *
+ * O link é pedido NA HORA do clique, e não desenhado num `href`: ele tem
+ * validade, e o `/library/{id}/download` confere a visibilidade quando emite
+ * — um arquivo que o admin fechou depois para de abrir para o cliente.
+ *
+ * "Visualizar" usa o link como vem (o servidor manda PDF `inline`); "Baixar"
+ * acrescenta `download=true`, que o `/files/{token}` transforma em
+ * `attachment`.
+ */
+export function ManualDoArtigo({ manual }: { manual: KBArticleManual }) {
+  const [abrindo, setAbrindo] = useState<"ver" | "baixar" | null>(null);
+
+  async function abre(modo: "ver" | "baixar") {
+    setAbrindo(modo);
+    try {
+      const url = await getLibraryFileUrl(manual.id);
+      const destino =
+        modo === "baixar"
+          ? `${url}${url.includes("?") ? "&" : "?"}download=true`
+          : url;
+      window.open(destino, "_blank", "noopener,noreferrer");
+    } catch {
+      toast.error("Este manual não está mais disponível.");
+    } finally {
+      setAbrindo(null);
+    }
+  }
+
+  return (
+    <Card>
+      <p className="mb-3 text-[10px] font-bold uppercase tracking-widest text-conteudo-muted">
+        Manual em PDF
+      </p>
+      <div className="mb-3 flex items-start gap-2">
+        <Icon
+          name="document"
+          size={16}
+          strokeWidth={2}
+          className="mt-0.5 shrink-0 text-conteudo-muted"
+        />
+        <div className="min-w-0">
+          <p className="break-words text-xs font-medium text-conteudo">
+            {manual.title}
+          </p>
+          <p className="text-xs text-conteudo-muted">
+            {tamanhoLegivel(manual.size_bytes)}
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          loading={abrindo === "ver"}
+          disabled={abrindo !== null}
+          onClick={() => abre("ver")}
+          icon={<Icon name="eye" size={14} strokeWidth={2} />}
+        >
+          Visualizar
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          loading={abrindo === "baixar"}
+          disabled={abrindo !== null}
+          onClick={() => abre("baixar")}
+          icon={<Icon name="download" size={14} strokeWidth={2} />}
+        >
+          Baixar
+        </Button>
+      </div>
+    </Card>
+  );
+}
 
 /**
  * Os dois polegares, apontados por nome e não por posição no arquivo.
@@ -580,6 +667,8 @@ export default function KBArticlePage() {
 
         {/* ── Sidebar ───────────────────────────────────────── */}
         <div className="space-y-4">
+          {article.manual && <ManualDoArtigo manual={article.manual} />}
+
           <Card>
             <p className="mb-1 text-[10px] font-bold uppercase tracking-widest text-conteudo-muted">
               Sobre o artigo

@@ -7,6 +7,18 @@ export interface KBArticleProduct {
   name: string;
 }
 
+/**
+ * O manual em PDF ligado ao artigo, guardado na Biblioteca. O link não vem
+ * aqui: ele tem validade e sai de `/library/{id}/download` na hora do clique.
+ */
+export interface KBArticleManual {
+  id: string;
+  title: string;
+  original_name: string;
+  mime_type: string;
+  size_bytes: number;
+}
+
 export interface KBArticle {
   id: string;
   title: string;
@@ -24,6 +36,8 @@ export interface KBArticle {
   updated_at: string;
   /** Vazio significa que o artigo vale para todos os produtos. */
   products: KBArticleProduct[];
+  /** O manual em PDF. Para cliente, só vem se o arquivo está aberto para ele. */
+  manual?: KBArticleManual | null;
 }
 
 export interface KBArticleListResponse {
@@ -50,6 +64,8 @@ export interface KBArticleCreatePayload {
   status: KBArticleStatus;
   /** Vazio = vale para todos os produtos. */
   product_ids: string[];
+  /** Arquivo da Biblioteca aberto para o cliente; a API recusa o interno. */
+  library_file_id?: string | null;
 }
 
 export interface KBArticleUpdatePayload {
@@ -59,6 +75,8 @@ export interface KBArticleUpdatePayload {
   tags?: string[];
   status?: KBArticleStatus;
   product_ids?: string[];
+  /** `null` tira o manual do artigo; ausente não mexe. */
+  library_file_id?: string | null;
 }
 
 /**

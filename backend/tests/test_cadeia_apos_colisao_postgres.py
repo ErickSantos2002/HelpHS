@@ -60,7 +60,8 @@ _SLA_BIGINT = "t1c2l3o4s5e6"  # pausa de SLA em BIGINT (TICKET-CLOSE-01, 07/12/2
 # de produção está, e a `o1j2` também. O merge é o ÚNICO ponto da cadeia com dois pais.
 _MERGE = "u9m8e7r6g5e4"
 _HELO_SEM_CREDENCIAL = "v0s1e2n3h4a5"  # helo_chunks sem a marca de credencial (18/12/2026)
-_HEAD = _HELO_SEM_CREDENCIAL
+_KB_MANUAL = "w1m2a3n4u5a6"  # artigo da KB aponta o manual em PDF da Biblioteca (18/12/2026)
+_HEAD = _KB_MANUAL
 
 
 async def _versao(conn) -> str:
@@ -226,10 +227,12 @@ def test_a_cadeia_tem_um_head_so_e_um_merge_so():
     # idempotência do chat (D4) depois dela, a sequência do chat por chamado
     # (F1-B-04c) depois dela; sobre ela, lado a lado, a empresa do equipamento
     # (ECE-01) e a pausa de SLA em BIGINT (TICKET-CLOSE-01), e o merge das duas
-    # depois delas; e a retirada da marca de credencial da Helô sobre o merge.
+    # depois delas; a retirada da marca de credencial da Helô sobre o merge, e o
+    # manual em PDF do artigo da KB sobre ela.
     # Cada elo é uma afirmação separada de propósito:
     # "tem um head só" não diz NADA sobre a ordem, e foi a ordem que a colisão
     # embaralhou.
+    assert pai[_KB_MANUAL] == (_HELO_SEM_CREDENCIAL,)
     assert pai[_HELO_SEM_CREDENCIAL] == (_MERGE,)
     assert pai[_MERGE] == (_ECE, _SLA_BIGINT)
     assert pai[_ECE] == (_SEQUENCIA_CHAT,)

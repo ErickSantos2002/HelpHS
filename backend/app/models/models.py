@@ -1224,6 +1224,12 @@ class KBArticle(Base):
     # o comportamento em silêncio. O porquê do padrão, com o número e a data,
     # está na migration `c9x0y1z2a3b4`.
     helo_pode_ler: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # O manual em PDF do artigo, guardado na Biblioteca: o artigo só aponta,
+    # o arquivo vive lá uma vez. Só entra arquivo aberto para o cliente (a API
+    # confere), porque artigo publicado é lido por cliente.
+    library_file_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("library_files.id", ondelete="SET NULL"), nullable=True
+    )
     author_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     view_count: Mapped[int] = mapped_column(Integer, default=0)
     helpful: Mapped[int] = mapped_column(Integer, default=0)
@@ -1242,6 +1248,7 @@ class KBArticle(Base):
     products: Mapped[list["Product"]] = relationship(
         secondary=kb_article_products, back_populates="kb_articles"
     )
+    manual: Mapped["LibraryFile | None"] = relationship()
 
     __table_args__ = (Index("ix_kb_articles_category_status", "category", "status"),)
 

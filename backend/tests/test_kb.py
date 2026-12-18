@@ -75,6 +75,7 @@ def _mock_article(
     category=TicketCategory.hardware,
     article_id=None,
     products=None,
+    manual=None,
 ):
     a = MagicMock()
     a.id = article_id or _ARTICLE_ID
@@ -93,6 +94,8 @@ def _mock_article(
     a.updated_at = _NOW
     # Lista vazia = artigo vale para todos os produtos
     a.products = products if products is not None else []
+    # Explícito: um MagicMock aqui seria "tem manual" com campos falsos.
+    a.manual = manual
     return a
 
 
@@ -896,9 +899,9 @@ async def test_recusa_de_rascunho_e_igual_a_de_id_inexistente(patch_redis, rota_
     de_inexistente = await _chama(metodo, sufixo, corpo, uuid.uuid4())
 
     assert de_rascunho.status_code == de_inexistente.status_code == 404
-    assert (
-        de_rascunho.json() == de_inexistente.json()
-    ), "a mensagem distingue rascunho de inexistente e vira o oráculo de novo"
+    assert de_rascunho.json() == de_inexistente.json(), (
+        "a mensagem distingue rascunho de inexistente e vira o oráculo de novo"
+    )
 
 
 @pytest.mark.parametrize("rota_fn", _ROTAS, ids=_NOMES)
@@ -1001,3 +1004,114 @@ async def test_editar_artigo_para_categoria_other_e_recusado(patch_redis):
         )
 
     assert r.status_code == 422
+
+
+# ═══════════════════════════════════════════════════════════════
+# MANUAL EM PDF DA BIBLIOTECA (18/12/2026)
+# ═══════════════════════════════════════════════════════════════
+
+
+def _mock_arquivo(visibility):
+    from app.models.models import LibraryVisibility
+
+    f = MagicMock()
+    f.id = uuid.uuid4()
+    f.title = "Manual do Titan"
+    f.original_name = "TITAN Manual de Instrucoes.pdf"
+    f.mime_type = "application/pdf"
+    f.size_bytes = 1_234_567
+    f.visibility = LibraryVisibility(visibility)
+    return f
+
+
+async def _cria_com_manual(arquivo):
+    """POST de artigo com `library_file_id`; devolve (resposta, sessão)."""
+    from app.core.database import get_db
+
+    _override_user(_mock_user(UserRole.technician, _AUTHOR_ID))
+    session = _db_sequence(None, _mock_article(manual=arquivo))
+    session.get = AsyncMock(return_value=arquivo)
+
+    async def _gen():
+        yield session
+
+    app.dependency_overrides[get_db] = _gen
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        r = await client.post(
+            "/api/v1/kb/articles",
+            json={
+                "title": "Titan — Manual de uso e suporte",
+                "content": "## Titan — Ligar\nSegure o botão por 2 segundos.",
+                "library_file_id": str(uuid.uuid4()),
+            },
+        )
+    return r, session
+
+
+@pytest.mark.asyncio
+async def test_artigo_com_manual_aberto_ao_cliente_e_criado(patch_redis):
+    arquivo = _mock_arquivo("client")
+
+    r, session = await _cria_com_manual(arquivo)
+
+    assert r.status_code == 201, r.text
+    assert r.json()["manual"]["original_name"] == arquivo.original_name
+    gravado = session.add.call_args.args[0]
+    assert gravado.library_file_id is not None
+
+
+@pytest.mark.asyncio
+async def test_artigo_com_manual_interno_e_recusado_sem_gravar(patch_redis):
+    """Artigo publicado é lido por cliente: o botão de um arquivo interno sempre falharia."""
+    r, session = await _cria_com_manual(_mock_arquivo("internal"))
+
+    assert r.status_code == 422
+    assert "uso interno" in r.json()["detail"]
+    session.add.assert_not_called()
+    session.commit.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_artigo_com_manual_inexistente_e_recusado(patch_redis):
+    r, session = await _cria_com_manual(None)
+
+    assert r.status_code == 422
+    session.add.assert_not_called()
+
+
+async def _le_como(papel, arquivo):
+    from app.core.database import get_db
+
+    _override_user(_mock_user(papel))
+    artigo = _mock_article(manual=arquivo)
+    recarregado = _make_result(artigo)
+    recarregado.scalar_one.return_value = artigo
+    session = _db_sequence(artigo)
+    session.execute = AsyncMock(side_effect=[_make_result(artigo), _make_result(None), recarregado])
+
+    async def _gen():
+        yield session
+
+    app.dependency_overrides[get_db] = _gen
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        return await client.get(f"/api/v1/kb/articles/{_ARTICLE_ID}")
+
+
+@pytest.mark.asyncio
+async def test_cliente_ve_o_manual_aberto_para_ele(patch_redis):
+    r = await _le_como(UserRole.client, _mock_arquivo("client"))
+
+    assert r.status_code == 200
+    assert r.json()["manual"]["mime_type"] == "application/pdf"
+
+
+@pytest.mark.asyncio
+async def test_manual_fechado_depois_some_para_o_cliente_e_fica_para_a_equipe(patch_redis):
+    """O download recusaria com 404: para o cliente, um botão que sempre falha não aparece."""
+    arquivo = _mock_arquivo("internal")
+
+    cliente = await _le_como(UserRole.client, arquivo)
+    tecnico = await _le_como(UserRole.technician, arquivo)
+
+    assert cliente.json()["manual"] is None
+    assert tecnico.json()["manual"]["id"] == str(arquivo.id)

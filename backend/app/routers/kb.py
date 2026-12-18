@@ -28,6 +28,7 @@ from app.models.models import (
     KBArticle,
     KBArticleStatus,
     KBComment,
+    LibraryFile,
     Product,
     Ticket,
     User,
@@ -37,6 +38,7 @@ from app.models.models import (
 from app.schemas.kb import (
     KBArticleCreate,
     KBArticleListResponse,
+    KBArticleManual,
     KBArticleProduct,
     KBArticleResponse,
     KBArticleUpdate,
@@ -46,15 +48,68 @@ from app.schemas.kb import (
     KBFeedbackPayload,
 )
 from app.utils.categoria import DESCRICAO_DO_FILTRO, CategoriaDoFiltro
+from app.utils.library_access import e_staff, visivel_para_cliente
 from app.utils.slug import slug_unico, slugifica
 
 router = APIRouter(tags=["Knowledge Base"])
+
+# O que toda resposta de artigo precisa já carregado. Num lugar só: esquecer
+# um destes num endpoint é `MissingGreenlet` no primeiro acesso.
+_CARGA = (
+    selectinload(KBArticle.author),
+    selectinload(KBArticle.products),
+    selectinload(KBArticle.manual),
+)
 
 
 # ── Helpers ───────────────────────────────────────────────────
 
 
-def _to_response(article: KBArticle) -> KBArticleResponse:
+def _manual_visivel(article: KBArticle, actor: User) -> KBArticleManual | None:
+    """
+    O manual do artigo, se quem pede pode abri-lo.
+
+    Para o cliente, arquivo que um admin fechou DEPOIS de ligar ao artigo some
+    do artigo — o download já o recusaria com 404, e um botão que sempre falha
+    é pior do que nenhum. A equipe continua vendo, para trocar ou reabrir.
+    """
+    arquivo = article.manual
+    if arquivo is None or not (e_staff(actor) or visivel_para_cliente(arquivo)):
+        return None
+    return KBArticleManual(
+        id=arquivo.id,
+        title=arquivo.title,
+        original_name=arquivo.original_name,
+        mime_type=arquivo.mime_type,
+        size_bytes=arquivo.size_bytes,
+    )
+
+
+async def _confere_manual(library_file_id: uuid.UUID, db: AsyncSession) -> None:
+    """
+    Só entra no artigo arquivo da Biblioteca aberto para o cliente.
+
+    Artigo publicado é lido por cliente: ligar um arquivo interno criaria um
+    botão que, para ele, sempre falha. 422 e explicação, porque quem liga é
+    técnico ou admin e precisa saber o que fazer.
+    """
+    arquivo = await db.get(LibraryFile, library_file_id)
+    if arquivo is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="O arquivo escolhido não existe mais na Biblioteca.",
+        )
+    if not visivel_para_cliente(arquivo):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "Este arquivo da Biblioteca é de uso interno. Para colocá-lo num artigo, "
+                "um administrador precisa abri-lo para o cliente na Biblioteca."
+            ),
+        )
+
+
+def _to_response(article: KBArticle, actor: User) -> KBArticleResponse:
     return KBArticleResponse(
         id=article.id,
         title=article.title,
@@ -72,6 +127,7 @@ def _to_response(article: KBArticle) -> KBArticleResponse:
         created_at=article.created_at,
         updated_at=article.updated_at,
         products=[KBArticleProduct(id=p.id, name=p.name) for p in (article.products or [])],
+        manual=_manual_visivel(article, actor),
     )
 
 
@@ -149,11 +205,7 @@ async def _get_article_or_404(article_id: uuid.UUID, db: AsyncSession, actor: Us
         HTTPException: 404 se o artigo não existe **ou** se o ator não é da
             equipe e ele ainda não foi publicado.
     """
-    result = await db.execute(
-        select(KBArticle)
-        .options(selectinload(KBArticle.author), selectinload(KBArticle.products))
-        .where(KBArticle.id == article_id)
-    )
+    result = await db.execute(select(KBArticle).options(*_CARGA).where(KBArticle.id == article_id))
     article = result.scalar_one_or_none()
     if article is None:
         raise HTTPException(
@@ -215,11 +267,7 @@ async def suggest_articles_for_ticket(
         ticket.category.value if hasattr(ticket.category, "value") else str(ticket.category)
     )
 
-    base = (
-        select(KBArticle)
-        .options(selectinload(KBArticle.author), selectinload(KBArticle.products))
-        .where(KBArticle.status == KBArticleStatus.published)
-    )
+    base = select(KBArticle).options(*_CARGA).where(KBArticle.status == KBArticleStatus.published)
 
     keyword_filter = None
     if words:
@@ -261,7 +309,7 @@ async def suggest_articles_for_ticket(
         seen_ids.update(a.id for a in found)
 
     return KBArticleListResponse(
-        items=[_to_response(a) for a in results],
+        items=[_to_response(a, actor) for a in results],
         total=len(results),
         limit=limit,
         offset=0,
@@ -284,9 +332,7 @@ async def list_articles(
 ) -> KBArticleListResponse:
     is_staff = actor.role in (UserRole.admin, UserRole.technician)
 
-    base = select(KBArticle).options(
-        selectinload(KBArticle.author), selectinload(KBArticle.products)
-    )
+    base = select(KBArticle).options(*_CARGA)
 
     # Clients can only see published articles
     if not is_staff:
@@ -321,7 +367,7 @@ async def list_articles(
     articles = rows.scalars().all()
 
     return KBArticleListResponse(
-        items=[_to_response(a) for a in articles],
+        items=[_to_response(a, actor) for a in articles],
         total=total,
         limit=limit,
         offset=offset,
@@ -334,6 +380,8 @@ async def create_article(
     db: Annotated[AsyncSession, Depends(get_db)],
     actor: Annotated[User, Depends(authorize(UserRole.admin, UserRole.technician))],
 ) -> KBArticleResponse:
+    if body.library_file_id is not None:
+        await _confere_manual(body.library_file_id, db)
     slug = await slug_unico(slugifica(body.title), db)
     now = datetime.now(UTC)
 
@@ -346,6 +394,7 @@ async def create_article(
         tags=list(dict.fromkeys(body.tags)),
         status=body.status,
         helo_pode_ler=body.helo_pode_ler,
+        library_file_id=body.library_file_id,
         author_id=actor.id,
         view_count=0,
         helpful=0,
@@ -357,13 +406,9 @@ async def create_article(
     await _set_article_products(article, body.product_ids, db)
     await db.commit()
 
-    result = await db.execute(
-        select(KBArticle)
-        .options(selectinload(KBArticle.author), selectinload(KBArticle.products))
-        .where(KBArticle.id == article.id)
-    )
+    result = await db.execute(select(KBArticle).options(*_CARGA).where(KBArticle.id == article.id))
     article = result.scalar_one()
-    return _to_response(article)
+    return _to_response(article, actor)
 
 
 @router.get("/kb/articles/{article_id}", response_model=KBArticleResponse)
@@ -383,12 +428,8 @@ async def get_article(
 
     # Reload after commit — session expires all objects on commit, and accessing
     # expired attributes in async context raises MissingGreenlet.
-    result = await db.execute(
-        select(KBArticle)
-        .options(selectinload(KBArticle.author), selectinload(KBArticle.products))
-        .where(KBArticle.id == article_id)
-    )
-    return _to_response(result.scalar_one())
+    result = await db.execute(select(KBArticle).options(*_CARGA).where(KBArticle.id == article_id))
+    return _to_response(result.scalar_one(), actor)
 
 
 @router.patch("/kb/articles/{article_id}", response_model=KBArticleResponse)
@@ -400,6 +441,8 @@ async def update_article(
 ) -> KBArticleResponse:
     article = await _get_article_or_404(article_id, db, actor)
     changes = body.model_dump(exclude_unset=True)
+    if changes.get("library_file_id") is not None:
+        await _confere_manual(changes["library_file_id"], db)
 
     if "title" in changes:
         new_slug = await slug_unico(slugifica(changes["title"]), db, exclude_id=article_id)
@@ -419,13 +462,9 @@ async def update_article(
     await db.commit()
     await db.refresh(article)
 
-    result = await db.execute(
-        select(KBArticle)
-        .options(selectinload(KBArticle.author), selectinload(KBArticle.products))
-        .where(KBArticle.id == article_id)
-    )
+    result = await db.execute(select(KBArticle).options(*_CARGA).where(KBArticle.id == article_id))
     article = result.scalar_one()
-    return _to_response(article)
+    return _to_response(article, actor)
 
 
 @router.delete("/kb/articles/{article_id}", status_code=status.HTTP_204_NO_CONTENT)

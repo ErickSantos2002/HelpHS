@@ -20,6 +20,16 @@ class KBArticleProduct(AppBaseModel):
     name: str
 
 
+class KBArticleManual(AppBaseModel):
+    """O arquivo da Biblioteca ligado ao artigo. O link sai de `/library/{id}/download`."""
+
+    id: uuid.UUID
+    title: str
+    original_name: str
+    mime_type: str
+    size_bytes: int
+
+
 class KBArticleCreate(AppBaseModel):
     title: str = Field(..., min_length=1, max_length=255)
     content: str = Field(..., min_length=1)
@@ -31,6 +41,8 @@ class KBArticleCreate(AppBaseModel):
     helo_pode_ler: bool = True
     # Lista vazia = artigo vale para todos os produtos
     product_ids: list[uuid.UUID] = Field(default_factory=list)
+    # O manual em PDF, da Biblioteca. Precisa estar aberto para o cliente.
+    library_file_id: uuid.UUID | None = None
 
 
 class KBArticleUpdate(AppBaseModel):
@@ -41,6 +53,8 @@ class KBArticleUpdate(AppBaseModel):
     status: KBArticleStatus | None = None
     helo_pode_ler: bool | None = None
     product_ids: list[uuid.UUID] | None = None
+    # `null` explícito tira o manual do artigo; ausente não mexe.
+    library_file_id: uuid.UUID | None = None
 
 
 class KBArticleResponse(AppBaseModel):
@@ -63,6 +77,8 @@ class KBArticleResponse(AppBaseModel):
     updated_at: datetime
     products: list[KBArticleProduct] = []
     """Vazio significa que o artigo vale para todos os produtos."""
+    manual: KBArticleManual | None = None
+    """O manual em PDF. Para cliente, só aparece se o arquivo está aberto para ele."""
 
 
 class KBArticleListResponse(AppBaseModel):
