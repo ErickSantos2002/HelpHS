@@ -9,12 +9,13 @@ import {
   Button,
   Card,
   Icon,
+  Modal,
   Spinner,
 } from "../../components/ui";
+import { ArtigoMarkdown } from "../../components/kb/ArtigoMarkdown";
 import { rotuloDeCategoria } from "../../lib/categoria";
 import { rotuloDePapel, varianteDePapel } from "../../lib/papel";
 import { plural } from "../../lib/utils";
-import { renderMarkdown } from "../../lib/markdown";
 import { useAuth } from "../../contexts/AuthContext";
 import { getLibraryFileUrl } from "../../services/libraryService";
 import {
@@ -132,47 +133,6 @@ export function ManualDoArtigo({ manual }: { manual: KBArticleManual }) {
  */
 const TRACO_POLEGAR_PARA_CIMA = "thumbsUp" as const;
 const TRACO_POLEGAR_PARA_BAIXO = "thumbsDown" as const;
-
-// ── Markdown ──────────────────────────────────────────────────
-
-/**
- * ⚠️ Nenhuma das classes `prose-*` abaixo gera CSS neste projeto.
- *
- * O `@tailwindcss/typography` não está no `package.json` nem em
- * `plugins: []` do `tailwind.config.js`, e não existe regra `.prose` em
- * `index.css` nem no pacote. Ou seja: o corpo do artigo é renderizado **sem
- * estilo nenhum** desde sempre — título com o tamanho padrão do navegador,
- * link azul sublinhado do agente, bloco de código sem fundo.
- *
- * As classes ficam, traduzidas para os tokens, por dois motivos: elas são a
- * única declaração escrita de como o corpo do artigo deveria parecer, e trocar
- * `slate-*` por token aqui é o que fecha a tela em zero paleta crua. Instalar o
- * plugin mexe em `package.json` e em `tailwind.config.js`, os dois fora do
- * escopo desta tela.
- *
- * Dois avisos para quem instalar: `prose-invert` está cravado sem `dark:`, o
- * que inverteria o corpo no tema CLARO, e a altura do bloco é limitada a 15rem
- * com rolagem — as duas coisas precisam de decisão antes de o plugin entrar.
- */
-function MarkdownContent({ content }: { content: string }) {
-  const html = renderMarkdown(content);
-  return (
-    <div
-      className="prose prose-invert prose-sm max-w-none [overflow-wrap:anywhere] [word-break:break-word]
-        prose-headings:text-conteudo-heading prose-headings:font-semibold
-        prose-p:text-conteudo prose-p:leading-relaxed
-        prose-a:text-conteudo-link prose-a:no-underline hover:prose-a:underline
-        prose-strong:text-conteudo-heading
-        prose-code:text-conteudo-link prose-code:bg-surface-elevated prose-code:px-1 prose-code:rounded
-        prose-pre:bg-surface-elevated prose-pre:border prose-pre:border-borda prose-pre:overflow-x-auto
-        prose-ul:text-conteudo prose-ol:text-conteudo
-        prose-li:marker:text-conteudo-muted
-        prose-blockquote:border-l-action prose-blockquote:text-conteudo-muted
-        prose-hr:border-borda"
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
-  );
-}
 
 // ── Comment form ──────────────────────────────────────────────
 
@@ -410,6 +370,7 @@ export default function KBArticlePage() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [feedbackGiven, setFeedbackGiven] = useState<boolean | null>(null);
+  const [telaCheia, setTelaCheia] = useState(false);
   const [comments, setComments] = useState<KBComment[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(true);
 
@@ -549,10 +510,27 @@ export default function KBArticlePage() {
         {/* ── Main column ───────────────────────────────────── */}
         <div className="flex flex-col gap-5 min-w-0">
           {/* Article content */}
+          {/*
+            O corpo fica numa caixa de altura limitada, com rolagem, para o
+            "Este artigo foi útil?" e os comentários aparecerem sem descer a
+            página. Para ler o manual inteiro, o botão do canto abre o mesmo
+            conteúdo em tela cheia, com letra maior.
+          */}
           <Card padding="none" className="overflow-hidden">
-            <div className="px-6 pt-5 pb-0">
-              <div className="max-h-[15rem] overflow-y-auto pb-5 pr-1">
-                <MarkdownContent content={article.content} />
+            <div className="relative px-6 pt-5 pb-0">
+              <button
+                type="button"
+                onClick={() => setTelaCheia(true)}
+                aria-label="Ler o artigo em tela cheia"
+                title="Ler em tela cheia"
+                className="absolute right-3 top-3 z-10 rounded-lg border border-borda bg-surface p-1.5 text-conteudo-muted shadow-sm transition-colors
+                  hover:bg-surface-elevated hover:text-conteudo-heading
+                  focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-action"
+              >
+                <Icon name="expand" size={16} strokeWidth={2} />
+              </button>
+              <div className="max-h-[15rem] overflow-y-auto pb-5 pr-10">
+                <ArtigoMarkdown content={article.content} />
               </div>
             </div>
 
@@ -765,6 +743,17 @@ export default function KBArticlePage() {
           </Card>
         </div>
       </div>
+
+      <Modal
+        open={telaCheia}
+        onClose={() => setTelaCheia(false)}
+        title={article.title}
+        size="3xl"
+      >
+        <div className="pb-6">
+          <ArtigoMarkdown content={article.content} tamanho="leitura" />
+        </div>
+      </Modal>
     </div>
   );
 }

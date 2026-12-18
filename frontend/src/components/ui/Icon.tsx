@@ -101,6 +101,14 @@ export const ICON_PATHS_PACOTE = {
   // Aprovada pelo operador em 25/09/2026 como EMENDA, e não como variante
   // local: a tabela local segue vazia, que é a regra de 08/09.
   phone: "M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z",
+  // ── E25 ────────────────────────────────────────────────────
+  // Expandir: as quatro setas para os cantos. Entrou pelo botão que abre o
+  // artigo da Base de Conhecimento em tela cheia. Nenhum dos 63 significava
+  // isso — `chevronDown` abre lista, `eye` é visualizar arquivo —, então não
+  // havia o que unificar. Pedido pelo operador em 18/12/2026, e entra como a
+  // E22 entrou: emenda, não variante local. Traçado do mesmo desenho de 24×24
+  // e traço dos demais (o "arrows-expand" do conjunto de onde eles vieram).
+  expand: "M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4",
 } as const;
 
 /**

@@ -16,12 +16,12 @@ function svg(elemento: React.ReactElement): SVGSVGElement | null {
 }
 
 describe("Icon", () => {
-  it("traz os 63 nomes do pacote, nem um a mais", () => {
+  it("traz os 64 nomes do pacote, nem um a mais", () => {
     // Eram 25 até a **E20**, que subiu para o pacote os 21 que viviam numa
     // tabela local do HelpHS, e 62 desde a **E21**, que acrescentou 16 vindos
-    // dos 151 `<svg>` soltos das telas internas. O número muda quando o pacote
-    // muda, e só então.
-    expect(Object.keys(ICON_PATHS_PACOTE)).toHaveLength(63);
+    // dos 151 `<svg>` soltos das telas internas. A E22 (`phone`) levou a 63 e
+    // a E25 (`expand`) a 64. O número muda quando o pacote muda, e só então.
+    expect(Object.keys(ICON_PATHS_PACOTE)).toHaveLength(64);
   });
 
   it("a tabela local está vazia — variante local não existe", () => {
@@ -92,7 +92,7 @@ describe("Icon", () => {
     expect(vistos.size).toBe(Object.keys(ICON_PATHS).length);
   });
 
-  it("os 63 traçados continuam idênticos aos do pacote", () => {
+  it("os 64 traçados continuam idênticos aos do pacote", () => {
     // O teste acima compara a tabela consigo mesma: trocar um traçado aqui e no
     // componente passaria verde. Este prende a tabela a um número calculado do
     // `Icon.jsx` do pacote no dia da cópia — a mesma conferência por hash que o
@@ -105,15 +105,19 @@ describe("Icon", () => {
       .join("\n");
     const hash = createHash("sha256").update(serial, "utf-8").digest("hex");
     expect(hash.toUpperCase()).toBe(
-      // Trocado na E20, na E21, na E21-b e na E22. As três primeiras pelo
-      // segundo dos dois casos abaixo; a E22 é de natureza diferente e está
-      // anotada logo após.
+      // Trocado na E20, na E21, na E21-b, na E22 e na E25. As três primeiras pelo
+      // segundo dos dois casos abaixo; a E22 e a E25 são de natureza diferente
+      // e estão anotadas logo após.
       //
       // E22 (25/09/2026): `phone`, acrescentado pela ação "Ligar para
       // cliente" do chamado. É o PRIMEIRO traçado que nasce aqui em vez de
       // vir por extração do pacote — aprovado pelo operador como emenda,
       // porque nenhum dos 62 significava telefone. Falta registrar em
       // EMENDAS.md, que vive no repositório do pacote.
+      //
+      // E25 (18/12/2026): `expand`, pelo botão de tela cheia do artigo da
+      // Base de Conhecimento. Mesma natureza da E22 — nasce aqui, pedido do
+      // operador — e o mesmo registro pendente no EMENDAS.md do pacote.
       //
       // Trocado na E20, na E21 e na E21-b — as três vezes pelo segundo dos dois
       // casos que o comentário acima prevê: o pacote mudou, e a tabela foi
@@ -126,7 +130,7 @@ describe("Icon", () => {
       // polegares TROCADOS DE NOME, porque o hash foi calculado sobre a tabela
       // errada. Hash prova que ninguém mexeu depois; não prova que estava certo
       // antes. É por isso que existe o caso da geometria, logo abaixo.
-      "B5ABAC8039E765941C69E1EDD9D38992D80CA4A7233B36C137322336C32FB56D",
+      "8611BD55584B799F923682885D1AD5E54BA450A5EB801BE9D4CB6BCE1CFA957C",
     );
   });
 

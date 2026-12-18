@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toastApiError } from "../../lib/toastError";
-import { renderMarkdown } from "../../lib/markdown";
+import { ArtigoMarkdown } from "../../components/kb/ArtigoMarkdown";
 import {
   Badge,
   Button,
@@ -115,7 +115,6 @@ function ContentEditor({ value, onChange, error }: { value: string; onChange: (v
   // próprio `id` internamente: visualmente colados, sem relação nenhuma para
   // um leitor de tela. O `id` nasce aqui e vai para os dois.
   const idConteudo = useId();
-  const html = renderMarkdown(value);
 
   return (
     <div className="space-y-2">
@@ -171,38 +170,7 @@ function ContentEditor({ value, onChange, error }: { value: string; onChange: (v
       ) : (
         <div className="min-h-[460px] rounded-xl border border-borda/40 bg-surface-elevated/60 px-5 py-4">
           {value.trim() ? (
-            /*
-              ⚠️ Nenhuma das classes `prose-*` abaixo gera CSS neste projeto.
-
-              O `@tailwindcss/typography` não está no `package.json` nem em
-              `plugins: []` do `tailwind.config.js`, e não existe regra `.prose`
-              em `index.css` nem no pacote. A pré-visualização é renderizada
-              **sem estilo nenhum** desde sempre — e ela mente por isso: mostra
-              ao autor uma aparência que não é a que o artigo terá.
-
-              É o mesmo achado da `KBArticlePage`, que exibe o corpo do artigo
-              com este mesmo bloco. As classes ficam, traduzidas para os mesmos
-              tokens que ela usa, por dois motivos: são a única declaração
-              escrita de como o corpo deveria parecer, e é o que fecha a tela em
-              zero paleta crua. Instalar o plugin mexe em `package.json` e em
-              `tailwind.config.js`, os dois fora do escopo desta tela.
-
-              O aviso de lá vale aqui: `prose-invert` está cravado **sem**
-              `dark:`, o que inverteria o corpo no tema CLARO.
-            */
-            <div
-              className="prose prose-invert prose-sm max-w-none
-                prose-headings:text-conteudo-heading prose-headings:font-semibold
-                prose-p:text-conteudo prose-p:leading-relaxed
-                prose-a:text-conteudo-link prose-a:no-underline hover:prose-a:underline
-                prose-strong:text-conteudo-heading
-                prose-code:text-conteudo-link prose-code:bg-surface-elevated prose-code:px-1 prose-code:rounded
-                prose-pre:bg-surface-elevated prose-pre:border prose-pre:border-borda
-                prose-ul:text-conteudo prose-ol:text-conteudo
-                prose-blockquote:border-l-action prose-blockquote:text-conteudo-muted
-                prose-hr:border-borda"
-              dangerouslySetInnerHTML={{ __html: html }}
-            />
+            <ArtigoMarkdown content={value} />
           ) : (
             <p className="text-sm italic text-conteudo-muted">Nada para pré-visualizar ainda…</p>
           )}

@@ -1,3 +1,5 @@
+import typography from "@tailwindcss/typography";
+
 /**
  * Tema apontando para os tokens do Design System da Health & Safety.
  * Base: DS/guidelines/adocao.md, Passo 2 — com uma diferença deliberada.
@@ -17,6 +19,36 @@ const tk = (token) =>
 /** Rampa completa a partir do prefixo do token (`--color-danger-` → 50…700). */
 const rampa = (prefixo, degraus) =>
   Object.fromEntries(degraus.map((d) => [d, tk(`${prefixo}${d}`)]));
+
+/**
+ * As cores do `@tailwindcss/typography` apontadas para os tokens de texto.
+ *
+ * O plugin traz duas paletas, a normal e a `prose-invert`, e espera que a tela
+ * escolha entre elas com `dark:prose-invert`. Aqui não precisa: os tokens já
+ * trocam de valor sozinhos entre o tema claro e o escuro (`colors.css`), então
+ * uma paleta só, lendo os tokens, acerta os dois temas. Por isso nenhuma tela
+ * usa `prose-invert` — ele trocaria os tokens pelos cinzas do plugin.
+ *
+ * `var(--token)` puro, sem o `tk()`: aqui não há modificador de opacidade.
+ */
+const proseNosTokens = {
+  "--tw-prose-body": "var(--text-body)",
+  "--tw-prose-headings": "var(--text-heading)",
+  "--tw-prose-lead": "var(--text-muted)",
+  "--tw-prose-links": "var(--text-link)",
+  "--tw-prose-bold": "var(--text-heading)",
+  "--tw-prose-counters": "var(--text-muted)",
+  "--tw-prose-bullets": "var(--text-faint)",
+  "--tw-prose-hr": "var(--border-color)",
+  "--tw-prose-quotes": "var(--text-muted)",
+  "--tw-prose-quote-borders": "var(--action)",
+  "--tw-prose-captions": "var(--text-muted)",
+  "--tw-prose-code": "var(--text-link)",
+  "--tw-prose-pre-code": "var(--text-body)",
+  "--tw-prose-pre-bg": "var(--surface-elevated)",
+  "--tw-prose-th-borders": "var(--border-color)",
+  "--tw-prose-td-borders": "var(--border-muted)",
+};
 
 /** @type {import('tailwindcss').Config} */
 export default {
@@ -200,7 +232,33 @@ export default {
       animation: {
         "logo-pulse": "logo-pulse 3s ease-in-out infinite",
       },
+      // O corpo dos artigos da Base de Conhecimento (`ArtigoMarkdown`). Antes
+      // do plugin, as classes `prose-*` das telas não geravam CSS nenhum, e o
+      // artigo saía sem título, sem lista e sem negrito visíveis.
+      typography: {
+        DEFAULT: {
+          css: {
+            ...proseNosTokens,
+            a: {
+              textDecoration: "none",
+              "&:hover": { textDecoration: "underline", color: "var(--text-link-hover)" },
+            },
+            "h1, h2, h3, h4": { fontWeight: "600" },
+            // O plugin põe crase em volta do código em linha; no manual isso
+            // é ruído. Fica o fundo, como já estava declarado nas telas.
+            "code::before": { content: '""' },
+            "code::after": { content: '""' },
+            code: {
+              backgroundColor: "var(--surface-elevated)",
+              borderRadius: "0.25rem",
+              padding: "0.125rem 0.25rem",
+              fontWeight: "500",
+            },
+            pre: { border: "1px solid var(--border-color)" },
+          },
+        },
+      },
     },
   },
-  plugins: [],
+  plugins: [typography],
 };

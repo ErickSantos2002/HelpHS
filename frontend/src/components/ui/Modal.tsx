@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import { Icon } from "./Icon";
 
-type ModalSize = "sm" | "md" | "lg" | "xl" | "2xl";
+type ModalSize = "sm" | "md" | "lg" | "xl" | "2xl" | "3xl";
 
 const sizeClasses: Record<ModalSize, string> = {
   sm: "max-w-sm",
@@ -12,6 +12,8 @@ const sizeClasses: Record<ModalSize, string> = {
   lg: "max-w-lg",
   xl: "max-w-2xl",
   "2xl": "max-w-3xl",
+  // Leitura de texto longo — o artigo da Base de Conhecimento em tela cheia.
+  "3xl": "max-w-5xl",
 };
 
 const FOCUSABLE =
