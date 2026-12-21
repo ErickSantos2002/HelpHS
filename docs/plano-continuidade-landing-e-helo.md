@@ -43,9 +43,16 @@ então vem o código. Tudo passa pela homologação antes da produção.
 
 ## 3. Landing page
 
-**Status:** referências recebidas e analisadas em 18/12/2026 (seção 3.1).
-**Próximo passo:** responder as perguntas da seção 3.4, uma por vez, e
-aprovar o desenho. Só depois escrever o spec e o código.
+**Status:** **desenho aprovado em 21/12/2026.** As perguntas P1 a P11 foram
+respondidas (seções 3.4 e 3.5), e o Welton aprovou uma prévia visual em HTML,
+que fica fora do repositório. O spec está em
+`docs/superpowers/specs/2026-12-21-landing-page-design.md`.
+**Próximo passo:** o plano de implementação a partir do spec, e depois o
+código. As pendências antes da produção estão no fim do spec: autorização dos
+logos, conferência dos números e depoimentos reais.
+
+O rascunho da seção 3.2 ficou superado pelo spec, que tem a ordem final das
+seções.
 
 O que já foi combinado:
 
@@ -243,25 +250,141 @@ Proposta inicial para discutir. Ainda não foi aprovada.
 
 - **P1.** Topo: texto do título e da linha de apoio. A sugestão é o Claude
   propor 2 ou 3 opções.
+  **Respondida em 21/12/2026:**
+  - título: "Aparelho parado é operação parada. O suporte começa aqui.";
+  - linha de apoio: "Cada chamado com protocolo, prazo e técnico responsável.
+    Você acompanha tudo sem precisar cobrar ninguém e avalia no final."
 - **P2.** O botão "Criar conta" aparece no topo junto do "Entrar", ou só o
   "Entrar"?
+  **Respondida em 21/12/2026:** só o **"Entrar"**, no topo e na chamada final.
+  O cadastro fica na tela de login, que já tem o link "Criar conta".
 - **P3.** A faixa de números usa números **reais do Help**, calculados pela API
   (chamados resolvidos, tempo médio, CSAT), números fixos da empresa, ou não
   entra?
+  **Respondida em 21/12/2026:** números **fixos da empresa**, os que o
+  marketing já usa: "23 milhões+ testes registrados", "200 mil+ colaboradores
+  cadastrados" e "garantia de 12 meses". Conferir na LP do Phoebus, na hora do
+  código, se continuam os mesmos. Os números reais do Help (CSAT à frente)
+  ficam para uma versão futura, quando houver volume. Hoje são poucos
+  chamados, e não precisa de rota pública na API.
 - **P4.** Os equipamentos vêm do cadastro de **Produtos** do Help (dinâmico, com
   foto nova) ou são uma lista fixa na landing? E o botão do card leva ao
   manual na Base de Conhecimento (que hoje pede login) ou ao site oficial?
+  **Respondida em 21/12/2026:**
+  - **Lista fixa** dos 8 aparelhos com manual: Phoebus, EBS-010, iBlow10 PRO,
+    AlcoTorch V11, Titan, Deimos, Mark X e Mercury. O cadastro de Produtos não
+    tem foto, por isso não vem dele.
+  - **Faixa passando**, como a de logos. Cada card tem foto, nome e o tipo
+    (acesso, passivo ou profissional).
+  - A faixa anda em sentido contrário ao da de logos e mais devagar. Para
+    quando a pessoa passa o mouse ou toca. Com `prefers-reduced-motion`, os
+    cards ficam parados numa fileira que dá para arrastar.
+  - **Sem botão nem link nos cards**, e nada de manual em PDF na landing.
+  - Embaixo da faixa: "Conheça a linha completa no site da Health & Safety →".
+  - Descartado: PDF público e a opção "Público (landing)" na Biblioteca. O site
+    oficial não publica manuais.
 - **P5.** Segmentos, serviços e cases: entram os três, ou só segmentos e
   serviços?
+  **Respondida em 21/12/2026:**
+  - **Serviços com destaque:** Calibração & Reparos (com o módulo trocável do
+    Phoebus), Cursos de Utilização, App de Gestão e Integração.
+  - **Segmentos compactos:** uma faixa com os 8 ícones e os nomes, sem foto nem
+    texto.
+  - **Cases ficam de fora.** São conteúdo de venda, e a faixa de logos já faz
+    esse papel.
 - **P6.** Quais vídeos entram, e quantos? A tabela da seção 3.1 tem 8
   candidatos.
+  **Respondida em 21/12/2026:** entram 4 vídeos. Os títulos foram conferidos no
+  YouTube; os da tabela da seção 3.1 não batiam.
+  - `sByexR1w9vw`: "Phoebus - Bafômetro Automatizado Configurável com
+    Whatsapp", o da LP do Phoebus;
+  - `1QjnA6nqNFI`: "Phoebus - Operação frota", o da página de contatos;
+  - `Uao4sdoxWLU`: "Bafômetro automatizado Phoebus - Rapidez, resultados em
+    tempo real";
+  - `UtxC1yaNgPg`: "O iBlow10 PRO chegou para ser a sua solução completa em
+    controle de Alcoolemia".
+
+  Ficam de fora a reportagem de TV (`6s5cf09ljOU`, do canal "Programa ND
+  Notícias") e os três vídeos de propaganda (`3zi1hMmODYo`, `3md4Er-nXEA` e
+  `1GNePOdv6_c`).
+
+  Formato: quatro miniaturas lado a lado (duas por linha no celular), sem
+  passar sozinhas. O player só carrega no clique, pelo `youtube-nocookie`. A
+  lista fica numa constante no código, fácil de trocar ou aumentar depois.
 - **P7.** Logos de clientes: qual lista vale? A LP do Phoebus tem 14 e a de
   contatos tem 7.
+  **Respondida em 21/12/2026:** os **14 da LP do Phoebus**: CCR, Vale, Gerdau,
+  CSN, Rumo, ArcelorMittal, InterCement, Mineração Caraíba, Votorantim,
+  EuroChem, Guanabara, VIX, COFCO e CMOC. Antes de publicar, confirmar com o
+  marketing que a autorização dos clientes vale também para a página do Help.
 - **P8.** Depoimentos: entram? Se sim, são os mesmos das LPs ou outros, sobre
   o atendimento?
+  **Respondida em 21/12/2026:** a seção entra.
+  - **Na homologação:** aparece com textos de exemplo, para ver o visual.
+  - **Na produção:** só aparece quando houver depoimento real. Com a lista
+    vazia, a seção some.
+  - **Nada de depoimento inventado na produção.** Seria propaganda enganosa
+    pelo CDC e contra o código do CONAR, e ficaria ao lado dos logos reais.
+  - O Welton tem vários depoimentos reais e vai mandar depois. Eles substituem
+    os exemplos.
 - **P9.** Perguntas frequentes: quais perguntas?
+  **Respondida em 21/12/2026:** 7 perguntas. As respostas completas vão no
+  spec.
+  1. **Quem pode usar o Help?** Clientes da Health & Safety. A conta é
+     gratuita: a pessoa se cadastra e confirma o e-mail.
+  2. **Como abro um chamado?** Pelo chamado novo: escolhe o aparelho,
+     descreve o problema e pode anexar foto ou vídeo.
+  3. **Qual o horário de atendimento?** Segunda a sexta, das 8h às 17h
+     (Recife). O chamado pode ser aberto a qualquer hora, e o prazo conta
+     dentro do expediente.
+  4. **Como acompanho meu chamado?** A tela do chamado mostra a situação, o
+     técnico responsável e o prazo. A conversa com o técnico é pelo chat, e os
+     avisos chegam pelo sininho.
+  5. **Meu aparelho precisa de calibração ou está com defeito. O que faço?**
+     Abre um chamado, e o técnico orienta, inclusive o envio quando for o caso.
+  6. **Onde encontro o manual do meu aparelho?** Na Base de Conhecimento,
+     depois de entrar no Help.
+  7. **Minha empresa já usa o Help. Preciso de uma conta própria?** Sim, cada
+     pessoa tem a sua. No cadastro, a pessoa informa a empresa, e a equipe
+     confirma o vínculo.
+
+  A pergunta "O que é a Helô?" entra junto com a Helô pública (etapa 2).
+  Ficam de fora: preço (a regra é não falar de preço), prazo em horas (muda
+  com a prioridade) e "esqueci a senha" (a tela de login já resolve).
 - **P10.** A landing tem versão em inglês e espanhol, como o site oficial, ou
   só português?
+  **Respondida em 21/12/2026:** **só português.** O Help inteiro (telas,
+  Helô, manuais e técnicos) é em português, e os clientes do suporte são do
+  Brasil.
+
+### 3.5 Certificados de calibração (informado em 21/12/2026)
+
+Chegam muitos pedidos de certificado. A empresa criou uma página para o
+cliente consultar sozinho:
+`https://gestorhs.healthsafetytech.com/consulta`.
+
+- **Título da página:** "Certificados dos seus aparelhos — Calibração e
+  manutenção".
+- **Busca:** por **CNPJ** ou por **número de série**.
+- Embaixo da busca há uma lista fixa, "Certificados da Health & Safety", com
+  os certificados da própria empresa (por exemplo, o do gás).
+
+Vale para a Helô (seção 6) e para o Help.
+
+- **P11.** Onde o link dos certificados aparece no Help (landing e sistema)?
+  **Respondida em 21/12/2026:** em quatro lugares.
+  1. **Landing, atalho logo abaixo do topo**, numa faixa fina: "Procurando o
+     certificado de calibração? Consulte pelo CNPJ ou pelo número de série →".
+  2. **Landing, no card "Calibração & Reparos"** dos Serviços: link
+     "Consultar certificado".
+  3. **Landing, FAQ:** pergunta nova, "Como pego o certificado de calibração
+     do meu aparelho?", com o link.
+  4. **Sistema, na tela de abrir chamado:** aviso discreto e sempre visível,
+     "Precisa só do certificado? Consulte aqui →". O formulário não tem
+     categoria de calibração para mostrar o aviso só nesse caso.
+
+  **A Helô de hoje (dentro do chamado) não muda agora**, porque ela vai ser
+  refeita nas etapas 2 e 3. A regra do certificado entra lá (seção 6).
 
 ## 4. Helô pública (landing)
 
@@ -303,6 +426,13 @@ Proposta inicial para discutir. Ainda não foi aprovada.
   - A Helô só passa link que esteja no próprio PDF.
   - Calibração, envio do aparelho, acionamento de garantia e defeito vão
     **para o técnico**.
+  - **Pedido de certificado (decidido em 21/12/2026):** a Helô manda o link
+    da consulta, `https://gestorhs.healthsafetytech.com/consulta`, e explica
+    que a busca é pelo CNPJ ou pelo número de série. Só se a pessoa não
+    achar o certificado é que vai para o técnico.
+    - É a única exceção à regra de "só passar link que esteja no PDF".
+    - Hoje o prompt da Helô (v1.27.0) põe "calibração (certificado, …)" na
+      lista de escalada. Isso precisa mudar.
   - No EBS-010 vale a tabela do PDF: fio vermelho no pino 7 (GND), fio preto no
     pino 8 (+12 V).
   - O passo a passo de troca do módulo do Phoebus entra.
