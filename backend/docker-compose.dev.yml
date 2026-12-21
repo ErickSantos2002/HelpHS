@@ -7,9 +7,13 @@
 version: "3.9"
 
 services:
-  # ── PostgreSQL 15 ───────────────────────────────────────────
+  # ── PostgreSQL 15 + pgvector ────────────────────────────────
+  # A base da Helô (migration a7v8w9x0y1z2) exige a extensão `vector`, que a
+  # imagem oficial não traz. Fica no 15 para um volume já criado continuar
+  # abrindo. A extensão é por banco: rode `CREATE EXTENSION vector;` uma vez
+  # em cada banco novo (o usuário daqui é superusuário).
   postgres:
-    image: postgres:15-alpine
+    image: pgvector/pgvector:pg15
     container_name: helpdesk-postgres
     restart: unless-stopped
     environment:
