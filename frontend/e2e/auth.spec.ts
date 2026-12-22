@@ -3,7 +3,14 @@ import { login, logout } from "./helpers";
 
 test.describe("Autenticação", () => {
   test("redireciona para /login quando não autenticado", async ({ page }) => {
+    await page.goto("/tickets");
+    await expect(page).toHaveURL(/\/login/);
+  });
+
+  test("em / sem sessão mostra a landing, e Entrar leva ao login", async ({ page }) => {
     await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1, name: /Aparelho parado/ })).toBeVisible();
+    await page.getByRole("link", { name: "Entrar" }).first().click();
     await expect(page).toHaveURL(/\/login/);
   });
 
@@ -41,10 +48,10 @@ test.describe("Autenticação", () => {
     );
   });
 
-  test("logout redireciona para /login", async ({ page }) => {
+  test("logout leva à landing", async ({ page }) => {
     await login(page, "admin");
     await logout(page);
-    await expect(page).toHaveURL(/\/login/);
+    await expect(page).toHaveURL((url) => url.pathname === "/");
   });
 
   test("após login não acessa /login novamente (redireciona para /)", async ({

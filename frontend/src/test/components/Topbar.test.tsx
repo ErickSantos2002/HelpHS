@@ -262,14 +262,20 @@ describe("Topbar — o que o usuário alcança", () => {
     expect(await screen.findByRole("switch", { name: /Modo escuro/ })).toBeChecked();
   });
 
-  it("sair encerra a sessão e leva ao login", async () => {
+  it("sair encerra a sessão e só então leva à landing", async () => {
+    let terminarSaida!: () => void;
+    sair.mockReturnValueOnce(new Promise<void>((r) => (terminarSaida = r)));
     montar();
     await userEvent.click(
       await screen.findByRole("button", { name: /^Menu do usuário/ }),
     );
     await userEvent.click(await screen.findByRole("button", { name: "Sair" }));
     await waitFor(() => expect(sair).toHaveBeenCalledTimes(1));
-    expect(navegar).toHaveBeenCalledWith("/login");
+    // Ainda saindo: navegar agora mostraria um instante da home em `/`.
+    expect(navegar).not.toHaveBeenCalledWith("/", { replace: true });
+    terminarSaida();
+    await waitFor(() => expect(navegar).toHaveBeenCalledWith("/", { replace: true }));
+    expect(navegar).not.toHaveBeenCalledWith("/login");
   });
 
   it("o título da página, quando existe, é o único `h1` da casca", async () => {

@@ -296,9 +296,15 @@ export function Topbar({ onMobileMenuClick, onToggleCollapsed, sidebarCollapsed,
     return () => document.removeEventListener("keydown", handler);
   }, [userMenuOpen, notifOpen, fecharMenu, fecharNotif]);
 
-  function handleLogout() {
-    logout();
-    navigate("/login");
+  async function handleLogout() {
+    try {
+      await logout();
+    } finally {
+      // A landing, e não o login: é o caminho pelo qual quem já é cliente
+      // volta a vê-la (spec de 21/12/2026). O `await` vem antes para `/` já
+      // encontrar a sessão limpa, e não mostrar um instante da home.
+      navigate("/", { replace: true });
+    }
   }
 
   return (

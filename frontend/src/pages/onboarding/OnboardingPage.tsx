@@ -548,6 +548,16 @@ const STEPS = ["Empresa", "Equipamentos", "Pronto"];
 export default function OnboardingPage() {
   const [step, setStep] = useState(0);
   const { logout } = useAuth();
+  const navigate = useNavigate();
+
+  /** Como o "Sair" do topo: primeiro encerra a sessão, depois vai à landing. */
+  async function sair() {
+    try {
+      await logout();
+    } finally {
+      navigate("/", { replace: true });
+    }
+  }
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-surface-base px-4 py-8">
@@ -586,7 +596,8 @@ export default function OnboardingPage() {
         <p className="text-center text-xs text-conteudo-muted">
           Quer sair?{" "}
           <button
-            onClick={() => logout()}
+            type="button"
+            onClick={sair}
             className="text-conteudo-link hover:text-conteudo-link-hover transition-colors underline underline-offset-2"
           >
             Deslogar

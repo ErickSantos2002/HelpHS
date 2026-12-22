@@ -79,6 +79,17 @@ describe("OnboardingPage — o passo corrente", () => {
     expect(screen.getByText("Passo 1 de 3 — Empresa")).toBeTruthy();
   });
 
+  it("deslogar encerra a sessão e só então leva à landing", async () => {
+    let terminarSaida!: () => void;
+    sair.mockReturnValueOnce(new Promise<void>((r) => (terminarSaida = r)));
+    render(<OnboardingPage />);
+    await userEvent.click(screen.getByRole("button", { name: "Deslogar" }));
+    await waitFor(() => expect(sair).toHaveBeenCalledTimes(1));
+    expect(navegar).not.toHaveBeenCalledWith("/", { replace: true });
+    terminarSaida();
+    await waitFor(() => expect(navegar).toHaveBeenCalledWith("/", { replace: true }));
+  });
+
   it("o rodapé acompanha o avanço", async () => {
     vi.mocked(userService.completeOnboarding).mockResolvedValue({} as never);
     render(<OnboardingPage />);

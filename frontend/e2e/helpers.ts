@@ -92,7 +92,9 @@ export async function login(
 export async function logout(page: Page) {
   await page.getByRole("button", { name: /Menu do usuário/i }).click();
   await page.getByRole("button", { name: "Sair" }).click();
-  await page.waitForURL("**/login");
+  // Desde a v1.28.0 o "Sair" leva à landing, em `/`.
+  await page.waitForURL((url) => url.pathname === "/");
+  await expect(page.getByRole("heading", { level: 1, name: /Aparelho parado/ })).toBeVisible();
 }
 
 /**
