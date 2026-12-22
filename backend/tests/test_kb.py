@@ -899,9 +899,9 @@ async def test_recusa_de_rascunho_e_igual_a_de_id_inexistente(patch_redis, rota_
     de_inexistente = await _chama(metodo, sufixo, corpo, uuid.uuid4())
 
     assert de_rascunho.status_code == de_inexistente.status_code == 404
-    assert de_rascunho.json() == de_inexistente.json(), (
-        "a mensagem distingue rascunho de inexistente e vira o oráculo de novo"
-    )
+    assert (
+        de_rascunho.json() == de_inexistente.json()
+    ), "a mensagem distingue rascunho de inexistente e vira o oráculo de novo"
 
 
 @pytest.mark.parametrize("rota_fn", _ROTAS, ids=_NOMES)
