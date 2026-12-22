@@ -14,6 +14,7 @@ vi.mock("../../../pages/landing/conteudo", async (original) => ({
 }));
 
 import LandingPage from "../../../pages/landing/LandingPage";
+import { LOGOS } from "../../../pages/landing/conteudo";
 import { CONSULTA_CERTIFICADOS_URL } from "../../../lib/linksExternos";
 
 function EspiaLogin() {
@@ -111,6 +112,17 @@ describe("LandingPage — números", () => {
       "200 mil+ colaboradores cadastrados",
       "12 meses de garantia nos aparelhos",
     ]);
+  });
+});
+
+describe("LandingPage — clientes", () => {
+  it("os 14 logos, cada um lido uma vez só, mesmo aparecendo duas vezes (P7)", () => {
+    montar();
+    const secao = screen.getByRole("region", { name: "Empresas que confiam na Health & Safety" });
+    expect(within(secao).getAllByRole("img").map((img) => img.getAttribute("alt"))).toEqual(
+      LOGOS.map((l) => l.nome),
+    );
+    expect(screen.getAllByRole("img", { name: "Vale" })).toHaveLength(1);
   });
 });
 

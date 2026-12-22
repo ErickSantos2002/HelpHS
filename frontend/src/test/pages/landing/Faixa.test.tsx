@@ -61,6 +61,22 @@ describe("Faixa", () => {
     expect(trilho().style.animationPlayState).toBe("");
   });
 
+  it("o fundo pedido vai no trilho que anda, e não na região", () => {
+    // A animação faz do trilho um grupo isolado: o mix-blend-multiply dos
+    // logos só some com o branco deles se o fundo estiver dentro do grupo.
+    render(
+      <Faixa
+        itens={ITENS}
+        chave={(i) => i.nome}
+        rotulo="Faixa de teste"
+        animacao="animate-faixa-logos"
+        trilhoClassName="bg-hs-mist"
+        renderItem={(i) => <span>{i.nome}</span>}
+      />,
+    );
+    expect(trilho().className).toContain("bg-hs-mist");
+  });
+
   it("quem pede menos movimento vê a faixa parada, sem a cópia", () => {
     const { container } = montar();
     expect(trilho().className).toContain("motion-reduce:animate-none");

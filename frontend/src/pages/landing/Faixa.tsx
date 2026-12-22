@@ -9,8 +9,14 @@ interface FaixaProps<T> {
   /** Nome da região para o leitor de tela. */
   rotulo: string;
   animacao: "animate-faixa-logos" | "animate-faixa-aparelhos";
-  /** Fundo da faixa. Os logos precisam do fundo da seção: o `mix-blend-multiply` só some com o branco deles se a faixa tiver esse fundo, porque a animação cria um grupo isolado. */
+  /** Classes da região (a moldura que não anda), como as bordas que esmaecem. */
   className?: string;
+  /**
+   * Classes do trilho, o elemento que anda. O fundo dos logos vai aqui: a
+   * animação faz do trilho um grupo isolado, e o `mix-blend-multiply` só some
+   * com o branco de um logo se o fundo estiver dentro desse grupo.
+   */
+  trilhoClassName?: string;
 }
 
 /**
@@ -25,7 +31,15 @@ interface FaixaProps<T> {
  * entre as listas. Assim as duas cópias medem exatamente o mesmo e o -50%
  * cai na emenda.
  */
-export function Faixa<T>({ itens, chave, renderItem, rotulo, animacao, className }: FaixaProps<T>) {
+export function Faixa<T>({
+  itens,
+  chave,
+  renderItem,
+  rotulo,
+  animacao,
+  className,
+  trilhoClassName,
+}: FaixaProps<T>) {
   const [pausada, setPausada] = useState(false);
 
   const lista = (copia: boolean) => (
@@ -59,6 +73,7 @@ export function Faixa<T>({ itens, chave, renderItem, rotulo, animacao, className
           animacao,
           "group-hover:[animation-play-state:paused] group-focus-visible:[animation-play-state:paused]",
           "motion-reduce:animate-none",
+          trilhoClassName,
         )}
         style={pausada ? { animationPlayState: "paused" } : undefined}
       >
