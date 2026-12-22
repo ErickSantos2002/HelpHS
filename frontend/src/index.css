@@ -86,3 +86,18 @@
     }
   }
 }
+
+/* Campos de texto no celular. No iPhone, tocar num campo com letra menor que
+ * 16px faz o Safari ampliar a tela, e ela continua ampliada depois — e os
+ * campos do sistema são de 14px. Onde o toque é o jeito principal de apontar
+ * (celular, tablet), campo de texto vai a 16px; no computador nada muda.
+ * `!important` porque `text-sm` e companhia são classe e venceriam um seletor
+ * de elemento. Caixa de marcar, opção e controle deslizante não têm texto.
+ * Decidido em 22/12/2026. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
