@@ -27,3 +27,14 @@ export const BOTAO_BRANCO = `${BOTAO} bg-white text-hs-navy hover:bg-hs-mist foc
  */
 export const DEGRADE_TOPO =
   "bg-hs-navy bg-[radial-gradient(1200px_600px_at_85%_-10%,theme(colors.hs.glow)_0%,transparent_60%),linear-gradient(165deg,theme(colors.hs.navy)_0%,theme(colors.hs.navy-2)_100%)]";
+
+/**
+ * Bordas que esmaecem nas pontas de uma faixa que passa, na cor da seção.
+ * Somem para quem pede menos movimento, porque aí a faixa rola de lado e
+ * elas iriam junto. As classes ficam escritas por inteiro para o Tailwind
+ * achá-las.
+ */
+const BORDAS =
+  "relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-20 after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:z-10 after:w-20 before:bg-gradient-to-r before:to-transparent after:bg-gradient-to-l after:to-transparent motion-reduce:before:hidden motion-reduce:after:hidden";
+export const BORDAS_NO_CINZA = `${BORDAS} before:from-hs-mist after:from-hs-mist`;
+export const BORDAS_NO_BRANCO = `${BORDAS} before:from-white after:from-white`;

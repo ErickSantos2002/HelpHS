@@ -1,5 +1,6 @@
 import "@fontsource-variable/plus-jakarta-sans";
 import { AtalhoCertificados } from "./AtalhoCertificados";
+import { Aparelhos } from "./Aparelhos";
 import { Clientes } from "./Clientes";
 import { ComoFunciona } from "./ComoFunciona";
 import { Comparativo } from "./Comparativo";
@@ -28,6 +29,7 @@ export default function LandingPage() {
         <Clientes />
         <ComoFunciona />
         <Comparativo />
+        <Aparelhos />
       </main>
     </div>
   );

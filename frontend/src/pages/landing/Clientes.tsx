@@ -1,12 +1,6 @@
 import { Faixa } from "./Faixa";
 import { LOGOS, SECOES } from "./conteudo";
-
-/**
- * Bordas que esmaecem nas pontas da faixa, na cor da seção. Somem para quem
- * pede menos movimento, porque aí a faixa rola de lado e elas iriam junto.
- */
-const BORDAS_NO_CINZA =
-  "relative before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-20 before:bg-gradient-to-r before:from-hs-mist before:to-transparent after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:z-10 after:w-20 after:bg-gradient-to-l after:from-hs-mist after:to-transparent motion-reduce:before:hidden motion-reduce:after:hidden";
+import { BORDAS_NO_CINZA } from "./layout";
 
 /** Seção 4: os logos dos 14 clientes passando (P7). */
 export function Clientes() {

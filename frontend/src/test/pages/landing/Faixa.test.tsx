@@ -77,6 +77,22 @@ describe("Faixa", () => {
     expect(trilho().className).toContain("bg-hs-mist");
   });
 
+  it("o espaço entre os itens pode ser trocado, e vale nas duas cópias", () => {
+    const { container } = render(
+      <Faixa
+        itens={ITENS}
+        chave={(i) => i.nome}
+        rotulo="Faixa de teste"
+        animacao="animate-faixa-aparelhos"
+        espacoClassName="pr-6"
+        renderItem={(i) => <span>{i.nome}</span>}
+      />,
+    );
+    const itens = [...container.querySelectorAll("li")];
+    expect(itens).toHaveLength(ITENS.length * 2);
+    for (const li of itens) expect(li.className).toContain("pr-6");
+  });
+
   it("quem pede menos movimento vê a faixa parada, sem a cópia", () => {
     const { container } = montar();
     expect(trilho().className).toContain("motion-reduce:animate-none");

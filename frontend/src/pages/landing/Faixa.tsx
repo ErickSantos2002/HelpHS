@@ -17,6 +17,8 @@ interface FaixaProps<T> {
    * com o branco de um logo se o fundo estiver dentro desse grupo.
    */
   trilhoClassName?: string;
+  /** O espaço depois de cada item, como `padding` (ver abaixo). */
+  espacoClassName?: string;
 }
 
 /**
@@ -39,6 +41,7 @@ export function Faixa<T>({
   animacao,
   className,
   trilhoClassName,
+  espacoClassName = "pr-10 md:pr-14",
 }: FaixaProps<T>) {
   const [pausada, setPausada] = useState(false);
 
@@ -48,7 +51,7 @@ export function Faixa<T>({
       className={cn("flex shrink-0 items-center", copia && "motion-reduce:hidden")}
     >
       {itens.map((item) => (
-        <li key={chave(item)} className="shrink-0 pr-10 md:pr-14">
+        <li key={chave(item)} className={cn("shrink-0", espacoClassName)}>
           {renderItem(item, copia)}
         </li>
       ))}

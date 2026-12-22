@@ -14,7 +14,7 @@ vi.mock("../../../pages/landing/conteudo", async (original) => ({
 }));
 
 import LandingPage from "../../../pages/landing/LandingPage";
-import { COMPARATIVO, LOGOS } from "../../../pages/landing/conteudo";
+import { APARELHOS, COMPARATIVO, LOGOS, SITE_HS_URL } from "../../../pages/landing/conteudo";
 import { CONSULTA_CERTIFICADOS_URL } from "../../../lib/linksExternos";
 
 function EspiaLogin() {
@@ -39,6 +39,7 @@ function montar() {
 const TITULOS_DAS_SECOES: string[] = [
   "Do chamado aberto ao aparelho funcionando",
   "Suporte com começo, meio e fim",
+  "Suporte para toda a linha",
 ];
 
 describe("LandingPage — títulos", () => {
@@ -80,7 +81,7 @@ describe("LandingPage — caminhos para o login", () => {
 });
 
 /** Os links para fora do Help, na ordem em que aparecem na página. */
-const LINKS_DE_FORA: string[] = [CONSULTA_CERTIFICADOS_URL];
+const LINKS_DE_FORA: string[] = [CONSULTA_CERTIFICADOS_URL, SITE_HS_URL];
 
 describe("LandingPage — links de fora", () => {
   it("os links de fora, na ordem da página", () => {
@@ -174,6 +175,29 @@ describe("LandingPage — comparativo", () => {
     montar();
     expect(tabela().className).toContain("table-fixed");
     expect(tabela().parentElement?.className ?? "").not.toMatch(/overflow-x-(auto|scroll)/);
+  });
+});
+
+describe("LandingPage — aparelhos", () => {
+  it("os 8 aparelhos, cada um com o tipo e lido uma vez só (P4)", () => {
+    montar();
+    const secao = screen.getByRole("region", { name: "Suporte para toda a linha" });
+    expect(within(secao).getAllByRole("img").map((img) => img.getAttribute("alt"))).toEqual(
+      APARELHOS.map((a) => a.nome),
+    );
+    expect(within(secao).getAllByRole("listitem").map((li) => li.textContent)).toEqual(
+      APARELHOS.map((a) => `${a.nome} ${a.tipo}`),
+    );
+    expect(screen.getAllByRole("img", { name: "Phoebus" })).toHaveLength(1);
+  });
+
+  it("os cards não têm link: o caminho é o site da empresa, embaixo da faixa", () => {
+    montar();
+    const faixa = screen.getByRole("region", { name: /^Aparelhos atendidos/ });
+    expect(within(faixa).queryAllByRole("link")).toEqual([]);
+    expect(
+      screen.getByRole("link", { name: /Conheça a linha completa no site da Health & Safety/ }),
+    ).toHaveAttribute("href", SITE_HS_URL);
   });
 });
 
