@@ -1,5 +1,6 @@
 import "@fontsource-variable/plus-jakarta-sans";
 import { AtalhoCertificados } from "./AtalhoCertificados";
+import { ChamadaFinal } from "./ChamadaFinal";
 import { Aparelhos } from "./Aparelhos";
 import { Clientes } from "./Clientes";
 import { ComoFunciona } from "./ComoFunciona";
@@ -49,6 +50,7 @@ export default function LandingPage({ host = window.location.hostname }: { host?
         {depoimentos && <NaPalavraDeQuemUsa {...depoimentos} />}
         <Perguntas />
         <Selos />
+        <ChamadaFinal />
       </main>
     </div>
   );

@@ -38,6 +38,7 @@ const PARES: [string, string, string][] = [
   ["segunda frase do título sobre o brilho", hs("glow"), hs("sky")],
   ["apoio no topo e na chamada final", hs("navy"), hs("haze")],
   ["apoio no fim do degradê", hs("navy-2"), hs("haze")],
+  ["apoio e checks sobre o brilho da chamada final", hs("glow"), hs("haze")],
   ["botão principal", hs("blue"), BRANCO],
   ["botão principal no hover", hs("blue-dark"), BRANCO],
   ["link sobre branco", BRANCO, hs("blue")],

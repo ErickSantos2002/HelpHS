@@ -57,6 +57,7 @@ const TITULOS_DAS_SECOES: string[] = [
   "Na palavra de quem usa",
   "Perguntas frequentes",
   "Certificações da Health & Safety",
+  "Precisa de suporte?",
 ];
 
 describe("LandingPage — títulos", () => {
@@ -77,10 +78,10 @@ describe("LandingPage — títulos", () => {
 });
 
 describe("LandingPage — caminhos para o login", () => {
-  it("o Entrar leva ao login", () => {
+  it("os dois Entrar (topo e chamada final) levam ao login", () => {
     montar();
     const entrar = screen.getAllByRole("link", { name: "Entrar" });
-    expect(entrar).toHaveLength(1);
+    expect(entrar).toHaveLength(2);
     for (const link of entrar) expect(link).toHaveAttribute("href", "/login");
   });
 
@@ -323,6 +324,19 @@ describe("LandingPage — selos", () => {
     expect(figuras.map((f) => f.querySelector("figcaption")?.textContent)).toEqual(
       SELOS.map((s) => s.nome),
     );
+  });
+});
+
+describe("LandingPage — chamada final", () => {
+  it("os três checks, antes do Entrar", () => {
+    montar();
+    const secao = screen.getByRole("region", { name: "Precisa de suporte?" });
+    expect(within(secao).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Protocolo e prazo em todo chamado",
+      "Conversa direta com o técnico",
+      "Conta gratuita para clientes",
+    ]);
+    expect(within(secao).getByRole("link", { name: "Entrar" })).toHaveAttribute("href", "/login");
   });
 });
 

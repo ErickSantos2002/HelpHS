@@ -28,6 +28,10 @@ export const BOTAO_BRANCO = `${BOTAO} bg-white text-hs-navy hover:bg-hs-mist foc
 export const DEGRADE_TOPO =
   "bg-hs-navy bg-[radial-gradient(1200px_600px_at_85%_-10%,theme(colors.hs.glow)_0%,transparent_60%),linear-gradient(165deg,theme(colors.hs.navy)_0%,theme(colors.hs.navy-2)_100%)]";
 
+/** O fundo da chamada final: o mesmo degradê, com o brilho no canto de baixo. */
+export const DEGRADE_FINAL =
+  "bg-hs-navy bg-[radial-gradient(900px_500px_at_15%_120%,theme(colors.hs.glow)_0%,transparent_60%),linear-gradient(165deg,theme(colors.hs.navy)_0%,theme(colors.hs.navy-2)_100%)]";
+
 /**
  * Bordas que esmaecem nas pontas de uma faixa que passa, na cor da seção.
  * Somem para quem pede menos movimento, porque aí a faixa rola de lado e

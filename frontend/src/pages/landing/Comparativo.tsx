@@ -1,24 +1,7 @@
+import { Check } from "./Check";
 import { COMPARATIVO, SECOES } from "./conteudo";
 import { LARGURA, SECAO } from "./layout";
 import { Titulo } from "./Titulo";
-
-/** O check verde da coluna do Help. Decorativo: o texto ao lado diz tudo. */
-function Check() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="3"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="h-3.5 w-3.5 shrink-0 text-hs-green sm:h-[18px] sm:w-[18px]"
-    >
-      <path d="M20 6 9 17l-5-5" />
-    </svg>
-  );
-}
 
 const CELULA =
   "border-b px-2.5 py-3 text-left align-middle text-[13.5px] sm:px-5 sm:py-4 sm:text-[15px]";
@@ -69,7 +52,7 @@ export function Comparativo() {
                   <td className={`${CELULA} border-hs-line text-hs-muted`}>{linha.whatsapp}</td>
                   <td className={`${CELULA} border-white/10 bg-hs-navy text-white`}>
                     <span className="inline-flex items-center gap-1.5 sm:gap-2.5">
-                      <Check />
+                      <Check className="h-3.5 w-3.5 sm:h-[18px] sm:w-[18px]" />
                       {linha.help}
                     </span>
                   </td>
