@@ -29,6 +29,7 @@ import { uploadAttachments } from "../../services/attachmentService";
 import { getApiError, getApiErrorParts } from "../../lib/apiError";
 import { ehDoProprioCliente } from "../../lib/equipamento";
 import { errosDeCampo, pareceInterno } from "../../lib/errosDeCampo";
+import { CONSULTA_CERTIFICADOS_URL } from "../../lib/linksExternos";
 import { toastApiError } from "../../lib/toastError";
 import { cn, plural } from "../../lib/utils";
 import {
@@ -691,6 +692,28 @@ export default function TicketFormPage() {
         </div>
         <StepIndicator current={step === "form" ? 1 : 2} />
       </div>
+
+      {/* Atalho para o pedido mais repetido do suporte (spec de 21/12/2026,
+          P11). Só ao abrir, e não ao editar. O formulário não tem categoria de
+          calibração para mostrá-lo só nesse caso. `live={false}`: o aviso já
+          está na tela quando a página carrega, e região viva anuncia MUDANÇA
+          (emenda E12). O link não leva classe de cor: herda a do Alert, par já
+          validado nos dois temas. */}
+      {!isEdit && (
+        <Alert variant="info" live={false}>
+          Precisa só do certificado de calibração?{" "}
+          <a
+            href={CONSULTA_CERTIFICADOS_URL}
+            target="_blank"
+            rel="noopener"
+            className="font-semibold underline underline-offset-2"
+          >
+            Consulte pelo CNPJ ou pelo número de série
+            <span aria-hidden="true"> →</span>
+            <span className="sr-only"> (abre em outra aba)</span>
+          </a>
+        </Alert>
+      )}
 
       {submitError && (
         <Alert variant="danger" onDismiss={() => setSubmitError(null)}>{submitError}</Alert>

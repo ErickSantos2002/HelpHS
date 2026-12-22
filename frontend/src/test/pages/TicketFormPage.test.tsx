@@ -95,6 +95,14 @@ describe("TicketFormPage", () => {
     await montar();
     expect(screen.getByRole("group", { name: "Equipamentos" })).toBeInTheDocument();
   });
+
+  it("ao abrir, mostra o atalho da consulta de certificados, em outra aba", async () => {
+    await montar();
+    const link = screen.getByRole("link", { name: /Consulte pelo CNPJ ou pelo número de série/ });
+    expect(link).toHaveAttribute("href", "https://gestorhs.healthsafetytech.com/consulta");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link.getAttribute("rel")).toContain("noopener");
+  });
 });
 
 /**

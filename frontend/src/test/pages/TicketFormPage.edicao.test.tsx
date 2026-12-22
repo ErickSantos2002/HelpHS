@@ -353,3 +353,10 @@ describe("TicketFormPage — a criação não muda", () => {
     });
   });
 });
+
+describe("TicketFormPage — a edição não mostra o atalho do certificado", () => {
+  it("editar um chamado não oferece a consulta de certificados", async () => {
+    await abrirEdicao();
+    expect(screen.queryByRole("link", { name: /Consulte pelo CNPJ/ })).not.toBeInTheDocument();
+  });
+});
