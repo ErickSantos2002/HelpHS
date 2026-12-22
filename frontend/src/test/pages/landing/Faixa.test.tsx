@@ -63,6 +63,17 @@ describe("Faixa", () => {
     expect(trilho().style.animationPlayState).toBe("");
   });
 
+  // Na tela de toque o `:hover` gruda depois do toque, até tocar em outro
+  // lugar. Com a pausa do hover valendo ali, o segundo toque tiraria a pausa
+  // do clique mas o hover grudado seguraria a faixa parada (revisão final).
+  // Por isso a pausa do mouse só vale onde existe mouse.
+  it("a pausa do mouse só vale onde existe mouse, para o segundo toque retomar", () => {
+    montar();
+    const classes = trilho().className.split(/\s+/);
+    expect(classes).toContain("[@media(hover:hover)]:group-hover:[animation-play-state:paused]");
+    expect(classes.filter((c) => c.startsWith("group-hover:"))).toEqual([]);
+  });
+
   it("o fundo pedido vai no trilho que anda, e não na região", () => {
     // A animação faz do trilho um grupo isolado: o mix-blend-multiply dos
     // logos só some com o branco deles se o fundo estiver dentro do grupo.

@@ -74,7 +74,9 @@ export function Faixa<T>({
         className={cn(
           "flex w-max",
           animacao,
-          "group-hover:[animation-play-state:paused] group-focus-visible:[animation-play-state:paused]",
+          // A pausa do mouse só onde existe mouse: na tela de toque o hover
+          // gruda depois do toque e seguraria a faixa parada no segundo toque.
+          "[@media(hover:hover)]:group-hover:[animation-play-state:paused] group-focus-visible:[animation-play-state:paused]",
           "motion-reduce:animate-none",
           trilhoClassName
         )}
