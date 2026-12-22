@@ -20,6 +20,7 @@ import {
   LOGOS,
   SEGMENTOS,
   SITE_HS_URL,
+  VIDEOS,
 } from "../../../pages/landing/conteudo";
 import { CONSULTA_CERTIFICADOS_URL } from "../../../lib/linksExternos";
 
@@ -47,6 +48,7 @@ const TITULOS_DAS_SECOES: string[] = [
   "Suporte com começo, meio e fim",
   "Suporte para toda a linha",
   "Além do chamado",
+  "Veja os aparelhos em ação",
 ];
 
 describe("LandingPage — títulos", () => {
@@ -238,6 +240,21 @@ describe("LandingPage — segmentos", () => {
     for (const li of itens) {
       expect(li.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     }
+  });
+});
+
+describe("LandingPage — vídeos", () => {
+  it("as 4 miniaturas, na ordem aprovada (P6), e só o vídeo clicado vira player", async () => {
+    const { container } = montar();
+    const secao = screen.getByRole("region", { name: "Veja os aparelhos em ação" });
+    const botoes = within(secao).getAllByRole("button", { name: /^Assistir: / });
+    expect(botoes.map((b) => b.getAttribute("aria-label"))).toEqual(
+      VIDEOS.map((v) => `Assistir: ${v.titulo}`),
+    );
+    await userEvent.click(botoes[1]);
+    const players = container.querySelectorAll("iframe");
+    expect(players).toHaveLength(1);
+    expect(players[0].getAttribute("src")).toContain(`/embed/${VIDEOS[1].id}?`);
   });
 });
 

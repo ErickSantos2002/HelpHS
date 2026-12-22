@@ -8,6 +8,7 @@ import { Numeros } from "./Numeros";
 import { Segmentos } from "./Segmentos";
 import { Servicos } from "./Servicos";
 import { Topo } from "./Topo";
+import { VideosEmAcao } from "./VideosEmAcao";
 
 /**
  * A landing do Help (spec de 21/12/2026). Aparece em `/` para quem chega
@@ -34,6 +35,7 @@ export default function LandingPage() {
         <Aparelhos />
         <Servicos />
         <Segmentos />
+        <VideosEmAcao />
       </main>
     </div>
   );
