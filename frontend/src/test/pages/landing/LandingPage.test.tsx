@@ -36,7 +36,7 @@ function montar() {
 }
 
 /** Os `<h2>` das seções, na ordem do spec. */
-const TITULOS_DAS_SECOES: string[] = [];
+const TITULOS_DAS_SECOES: string[] = ["Do chamado aberto ao aparelho funcionando"];
 
 describe("LandingPage — títulos", () => {
   it("tem um h1 só, com o título aprovado (P1)", () => {
@@ -123,6 +123,28 @@ describe("LandingPage — clientes", () => {
       LOGOS.map((l) => l.nome),
     );
     expect(screen.getAllByRole("img", { name: "Vale" })).toHaveLength(1);
+  });
+});
+
+describe("LandingPage — como funciona", () => {
+  it("Ver como funciona aponta para uma seção que existe", () => {
+    const { container } = montar();
+    expect(screen.getByRole("link", { name: /Ver como funciona/ })).toHaveAttribute(
+      "href",
+      "#como-funciona",
+    );
+    expect(container.querySelector("#como-funciona")).not.toBeNull();
+  });
+
+  it("os 4 passos, na ordem, numa lista ordenada", () => {
+    const { container } = montar();
+    const passos = container.querySelectorAll("#como-funciona ol > li h3");
+    expect([...passos].map((h) => h.textContent)).toEqual([
+      "Abra o chamado",
+      "Um técnico assume",
+      "Acompanhe pelo chat",
+      "Avalie o atendimento",
+    ]);
   });
 });
 
