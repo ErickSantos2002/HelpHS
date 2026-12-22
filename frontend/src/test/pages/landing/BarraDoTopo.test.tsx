@@ -74,12 +74,13 @@ describe("Topo fixo — a barra", () => {
     }
   });
 
-  it("no celular as seções em linha somem (o ☰ entra no lugar)", () => {
+  // A `nav` inteira some no celular, e não só a lista: senão o leitor de tela
+  // acha um marco "Seções da página" vazio (e dois, com o menu aberto).
+  it("no celular a navegação em linha some inteira (o ☰ entra no lugar)", () => {
     montar();
-    const lista = within(screen.getByRole("navigation", { name: "Seções da página" })).getByRole(
-      "list"
-    );
-    expect(classes(lista)).toEqual(expect.arrayContaining(["hidden", "md:flex"]));
+    const nav = screen.getByRole("navigation", { name: "Seções da página" });
+    expect(classes(nav)).toEqual(expect.arrayContaining(["hidden", "md:block"]));
+    expect(classes(within(nav).getByRole("list"))).not.toContain("hidden");
   });
 
   // Pedido em 22/12/2026: na barra fina, o Entrar do tamanho dos botões do
@@ -158,6 +159,16 @@ describe("Topo fixo — o menu do celular", () => {
     ]);
     expect(links.map((l) => l.getAttribute("href"))).toEqual(
       MENU_DA_LANDING.map(({ id }) => `#${id}`)
+    );
+  });
+
+  // Com zoom alto, a tela fica baixa: o painel rola por dentro, em vez de
+  // passar da borda de baixo com seções que não dá para alcançar.
+  it("o menu aberto rola por dentro quando a tela é baixa", async () => {
+    montar();
+    await userEvent.click(botaoDoMenu());
+    expect(classes(painel()!)).toEqual(
+      expect.arrayContaining(["max-h-[calc(100dvh-60px)]", "overflow-y-auto", "overscroll-contain"])
     );
   });
 

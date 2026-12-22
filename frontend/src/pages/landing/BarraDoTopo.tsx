@@ -96,8 +96,8 @@ export function BarraDoTopo() {
           className="h-8 w-auto sm:h-[38px]"
         />
 
-        <nav aria-label="Seções da página">
-          <ul className="hidden items-center gap-1 md:flex">
+        <nav aria-label="Seções da página" className="hidden md:block">
+          <ul className="flex items-center gap-1">
             {MENU_DA_LANDING.map(({ id, rotulo }) => (
               <li key={id}>
                 <a
@@ -151,12 +151,13 @@ export function BarraDoTopo() {
       </div>
 
       {/* Só existe com o menu aberto, e sem classe de display além de
-          `md:hidden`: se a janela alargar com ele aberto, ele some. */}
+          `md:hidden`: se a janela alargar com ele aberto, ele some. Numa tela
+          baixa (zoom alto) rola por dentro, para nenhuma seção ficar fora. */}
       {menuAberto && (
         <nav
           id={idDoPainel}
           aria-label="Seções da página"
-          className="absolute inset-x-0 top-full border-t border-white/10 bg-hs-navy shadow-[0_8px_16px_rgba(0,0,0,0.25)] md:hidden"
+          className="absolute inset-x-0 top-full max-h-[calc(100dvh-60px)] overflow-y-auto overscroll-contain border-t border-white/10 bg-hs-navy shadow-[0_8px_16px_rgba(0,0,0,0.25)] md:hidden"
         >
           <ul>
             {MENU_DA_LANDING.map(({ id, rotulo }) => (
