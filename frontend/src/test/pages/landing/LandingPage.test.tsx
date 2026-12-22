@@ -14,6 +14,7 @@ vi.mock("../../../pages/landing/conteudo", async (original) => ({
 }));
 
 import LandingPage from "../../../pages/landing/LandingPage";
+import { CONSULTA_CERTIFICADOS_URL } from "../../../lib/linksExternos";
 
 function EspiaLogin() {
   const { state } = useLocation();
@@ -71,6 +72,33 @@ describe("LandingPage — caminhos para o login", () => {
   it("não oferece criar conta (P2)", () => {
     montar();
     expect(screen.queryByRole("link", { name: /criar conta|cadastr/i })).not.toBeInTheDocument();
+  });
+});
+
+/** Os links para fora do Help, na ordem em que aparecem na página. */
+const LINKS_DE_FORA: string[] = [CONSULTA_CERTIFICADOS_URL];
+
+describe("LandingPage — links de fora", () => {
+  it("os links de fora, na ordem da página", () => {
+    const { container } = montar();
+    const externos = [...container.querySelectorAll<HTMLAnchorElement>('a[href^="http"]')];
+    expect(externos.map((a) => a.getAttribute("href"))).toEqual(LINKS_DE_FORA);
+  });
+
+  it("todo link de fora abre em outra aba, com noopener, e avisa o leitor de tela", () => {
+    const { container } = montar();
+    for (const a of container.querySelectorAll<HTMLAnchorElement>('a[href^="http"]')) {
+      expect(a).toHaveAttribute("target", "_blank");
+      expect(a.getAttribute("rel")).toContain("noopener");
+      expect(a).toHaveTextContent("(abre em outra aba)");
+    }
+  });
+
+  it("o atalho dos certificados fica logo abaixo do topo (P11)", () => {
+    montar();
+    const link = screen.getByRole("link", { name: /Consulte pelo CNPJ ou pelo número de série/ });
+    expect(link).toHaveAttribute("href", CONSULTA_CERTIFICADOS_URL);
+    expect(link.closest("div")?.textContent).toContain("Procurando o certificado de calibração?");
   });
 });
 

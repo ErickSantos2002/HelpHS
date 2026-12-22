@@ -1,4 +1,5 @@
 import "@fontsource-variable/plus-jakarta-sans";
+import { AtalhoCertificados } from "./AtalhoCertificados";
 import { Topo } from "./Topo";
 
 /**
@@ -17,7 +18,9 @@ export default function LandingPage() {
   return (
     <div className="min-h-screen overflow-x-clip bg-white font-hs leading-relaxed text-hs-ink antialiased [color-scheme:light]">
       <Topo />
-      <main />
+      <main>
+        <AtalhoCertificados />
+      </main>
     </div>
   );
 }
