@@ -83,34 +83,34 @@ function CelulaEmpresa({ equip }: { equip: Equipment }) {
     const situacao = situacaoDeEmpresa(equip);
     const diverge = empresasDivergem(equip);
     return (
-      <div className="flex flex-col min-w-0">
+      <div className="flex flex-col min-w-0 max-w-[12rem]">
         {situacao === "classificado" ? (
-          <span className="truncate">{equip.equipment_company_name ?? "Empresa sem nome"}</span>
+          <span className="truncate" title={equip.equipment_company_name ?? undefined}>{equip.equipment_company_name ?? "Empresa sem nome"}</span>
         ) : situacao === "sem_empresa_por_decisao" ? (
           <span className="text-conteudo-muted">Sem empresa (por decisão)</span>
         ) : (
           <span className="text-conteudo-muted">Sem empresa</span>
         )}
         {diverge && (
-          <span className="text-xs text-on-tint-warning truncate">
+          <span className="text-xs text-on-tint-warning truncate" title={`Diverge do responsável: ${equip.linked_company_name ?? "sem empresa vinculada"}`}>
             Diverge do responsável: {equip.linked_company_name ?? "sem empresa vinculada"}
           </span>
         )}
         {equip.company_name && (
-          <span className="text-xs text-conteudo-muted truncate">Declarada: {equip.company_name}</span>
+          <span className="text-xs text-conteudo-muted truncate" title={`Declarada: ${equip.company_name}`}>Declarada: {equip.company_name}</span>
         )}
       </div>
     );
   }
   return (
-    <div className="flex flex-col min-w-0">
+    <div className="flex flex-col min-w-0 max-w-[12rem]">
       {equip.linked_company_name ? (
-        <span className="truncate">{equip.linked_company_name}</span>
+        <span className="truncate" title={equip.linked_company_name}>{equip.linked_company_name}</span>
       ) : (
         <span className="text-conteudo-muted">Sem empresa vinculada</span>
       )}
       {equip.company_name && (
-        <span className="text-xs text-conteudo-muted truncate">Declarada: {equip.company_name}</span>
+        <span className="text-xs text-conteudo-muted truncate" title={`Declarada: ${equip.company_name}`}>Declarada: {equip.company_name}</span>
       )}
     </div>
   );
@@ -368,9 +368,9 @@ export default function StaffEquipmentsPage() {
                     </TableCell>
                     <TableCell>
                       {e.owner_name ? (
-                        <div className="flex flex-col min-w-0">
-                          <span className="truncate">{e.owner_name}</span>
-                          {e.owner_email && <span className="text-xs text-conteudo-muted truncate">{e.owner_email}</span>}
+                        <div className="flex flex-col min-w-0 max-w-[12rem]">
+                          <span className="truncate" title={e.owner_name}>{e.owner_name}</span>
+                          {e.owner_email && <span className="text-xs text-conteudo-muted truncate" title={e.owner_email}>{e.owner_email}</span>}
                         </div>
                       ) : (
                         <span className="text-conteudo-muted">Sem responsável</span>

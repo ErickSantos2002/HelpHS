@@ -208,6 +208,23 @@ describe("StaffEquipmentsPage — listagem", () => {
     expect(within(linhaDe("Phoebus sem dono")).getByText("Inativo")).toBeInTheDocument();
   });
 
+  // E-mail e empresa compridos esticavam a tabela além do cartão e cortavam a
+  // coluna "Ações" (visto na homologação em 22/12/2026): o `truncate` não corta
+  // dentro de célula de tabela sem largura máxima. Com ela, o texto vira "…"
+  // e o inteiro fica no `title`.
+  it("responsável e empresa compridos viram '…', com o texto inteiro no title", async () => {
+    renderPagina();
+
+    await screen.findByRole("table");
+    const maria = linhaDe("Titan da recepção");
+    for (const texto of ["Maria Souza", "maria@alfa.com.br", "Alfa Transportes", "Declarada: Alfa Transp. LTDA"]) {
+      const el = within(maria).getByText(texto);
+      expect(el).toHaveClass("truncate");
+      expect(el).toHaveAttribute("title", texto);
+      expect(el.parentElement?.className).toMatch(/(^|\s)max-w-\[12rem\](\s|$)/);
+    }
+  });
+
   it("não oferece criar, editar nem excluir — a tela é de consulta", async () => {
     renderPagina();
     await screen.findByRole("table");
