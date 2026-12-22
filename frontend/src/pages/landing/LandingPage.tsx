@@ -1,4 +1,3 @@
-import "@fontsource-variable/plus-jakarta-sans";
 import { Aparelhos } from "./Aparelhos";
 import { AtalhoCertificados } from "./AtalhoCertificados";
 import { ChamadaFinal } from "./ChamadaFinal";
@@ -23,8 +22,11 @@ import { VideosEmAcao } from "./VideosEmAcao";
  *
  * Isolada do tema do sistema: só a paleta `hs-*`, nenhuma variante do modo
  * escuro e `color-scheme: light` no invólucro. Assim, a classe `dark` que o
- * `index.html` põe na raiz não muda nada aqui. A fonte é importada neste
- * chunk, e quem está logado não a baixa.
+ * `index.html` põe na raiz não muda nada aqui.
+ *
+ * A fonte é a Plus Jakarta Sans que o design system já serve para o sistema
+ * inteiro (`tokens/typography.css`, pesos 300 a 800, sem Google): a landing
+ * não baixa fonte nenhuma a mais.
  *
  * `host` é o endereço da página. Os testes trocam, para provar a regra dos
  * depoimentos em cada ambiente.
@@ -36,7 +38,7 @@ export default function LandingPage({ host = window.location.hostname }: { host?
   const depoimentos = depoimentosParaExibir(host, DEPOIMENTOS_REAIS, DEPOIMENTOS_EXEMPLO);
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-white font-hs leading-relaxed text-hs-ink antialiased [color-scheme:light]">
+    <div className="min-h-screen overflow-x-clip bg-white font-sans leading-relaxed text-hs-ink antialiased [color-scheme:light]">
       <Topo />
       <main>
         <AtalhoCertificados />

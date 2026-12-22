@@ -19,7 +19,6 @@
     "format:check": "prettier --check src e2e"
   },
   "dependencies": {
-    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@hookform/resolvers": "^5.2.2",
     "axios": "^1.20.0",
     "dompurify": "^3.5.1",

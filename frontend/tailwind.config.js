@@ -239,9 +239,6 @@ export default {
       fontFamily: {
         sans: ["var(--font-sans)"],
         mono: ["var(--font-mono)"],
-        // Só a landing usa. A fonte é importada no chunk dela, então o sistema
-        // não a baixa.
-        hs: ['"Plus Jakarta Sans Variable"', "system-ui", "sans-serif"],
       },
       borderRadius: {
         lg: "var(--radius-lg)",
