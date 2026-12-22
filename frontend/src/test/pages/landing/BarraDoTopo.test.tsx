@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
@@ -48,9 +49,9 @@ describe("Topo fixo — a barra", () => {
 
   it("as 4 seções, na ordem, cada uma levando à sua âncora", () => {
     montar();
-    const links = within(
-      screen.getByRole("navigation", { name: "Seções da página" })
-    ).getAllByRole("link");
+    const links = within(screen.getByRole("navigation", { name: "Seções da página" })).getAllByRole(
+      "link"
+    );
     expect(links.map((l) => l.textContent)).toEqual([
       "Como funciona",
       "Aparelhos",
@@ -74,9 +75,9 @@ describe("Topo fixo — a barra", () => {
 
   it("no celular as seções em linha somem (o ☰ entra no lugar)", () => {
     montar();
-    const lista = within(
-      screen.getByRole("navigation", { name: "Seções da página" })
-    ).getByRole("list");
+    const lista = within(screen.getByRole("navigation", { name: "Seções da página" })).getByRole(
+      "list"
+    );
     expect(classes(lista)).toEqual(expect.arrayContaining(["hidden", "md:flex"]));
   });
 
@@ -106,5 +107,93 @@ describe("Topo fixo — a cor ao rolar", () => {
     document.documentElement.scrollTop = 300;
     montar();
     expect(screen.getByTestId("barra-do-topo").className).toMatch(SOLIDA);
+  });
+});
+
+describe("Topo fixo — o menu do celular", () => {
+  const botaoDoMenu = () => screen.getByRole("button", { name: "Menu" });
+  const painel = () => {
+    const id = botaoDoMenu().getAttribute("aria-controls");
+    return id ? document.getElementById(id) : null;
+  };
+
+  it("o botão do menu só existe no celular e começa fechado", () => {
+    montar();
+    expect(botaoDoMenu()).toHaveAttribute("aria-expanded", "false");
+    expect(classes(botaoDoMenu())).toContain("md:hidden");
+    expect(painel()).toBeNull();
+  });
+
+  it("o ☰ abre as 4 seções abaixo da barra", async () => {
+    montar();
+    await userEvent.click(botaoDoMenu());
+    expect(botaoDoMenu()).toHaveAttribute("aria-expanded", "true");
+    const aberto = painel();
+    expect(aberto).not.toBeNull();
+    // Se a janela alargar com o menu aberto, ele some no computador.
+    expect(classes(aberto!)).toContain("md:hidden");
+    const links = within(aberto!).getAllByRole("link");
+    expect(links.map((l) => l.textContent)).toEqual([
+      "Como funciona",
+      "Aparelhos",
+      "Serviços",
+      "Dúvidas",
+    ]);
+    expect(links.map((l) => l.getAttribute("href"))).toEqual(
+      MENU_DA_LANDING.map(({ id }) => `#${id}`)
+    );
+  });
+
+  it("tocar numa seção fecha o menu", async () => {
+    montar();
+    await userEvent.click(botaoDoMenu());
+    await userEvent.click(within(painel()!).getByRole("link", { name: "Aparelhos" }));
+    expect(botaoDoMenu()).toHaveAttribute("aria-expanded", "false");
+    expect(painel()).toBeNull();
+  });
+
+  it("o ✕ fecha o menu", async () => {
+    montar();
+    await userEvent.click(botaoDoMenu());
+    await userEvent.click(botaoDoMenu());
+    expect(botaoDoMenu()).toHaveAttribute("aria-expanded", "false");
+    expect(painel()).toBeNull();
+  });
+
+  it("Esc fecha o menu e devolve o foco ao botão", async () => {
+    montar();
+    await userEvent.click(botaoDoMenu());
+    within(painel()!).getByRole("link", { name: "Serviços" }).focus();
+    await userEvent.keyboard("{Escape}");
+    expect(painel()).toBeNull();
+    expect(botaoDoMenu()).toHaveFocus();
+  });
+
+  it("Esc com o menu fechado não puxa o foco", async () => {
+    montar();
+    const abrir = screen.getByRole("link", { name: "Abrir um chamado" });
+    abrir.focus();
+    await userEvent.keyboard("{Escape}");
+    expect(abrir).toHaveFocus();
+  });
+
+  it("com o menu aberto a barra fica sólida, mesmo no alto da página", async () => {
+    montar();
+    await userEvent.click(botaoDoMenu());
+    expect(screen.getByTestId("barra-do-topo").className).toMatch(SOLIDA);
+  });
+
+  // O teste de cor de `LandingPage.test.tsx` não abre o menu, então não vê
+  // estes links. O `base.css` pinta `a:hover` com a cor do tema.
+  it("os links do menu aberto declaram a cor e o sublinhado do hover", async () => {
+    montar();
+    await userEvent.click(botaoDoMenu());
+    for (const link of within(painel()!).getAllByRole("link")) {
+      const nome = link.textContent ?? "";
+      expect(link.className, nome).toMatch(/(^|\s)hover:text-(hs-[a-z0-9-]+|white)(\s|$)/);
+      expect(link.className, nome).toMatch(
+        /(^|\s)(underline|hover:underline|hover:no-underline)(\s|$)/
+      );
+    }
   });
 });
