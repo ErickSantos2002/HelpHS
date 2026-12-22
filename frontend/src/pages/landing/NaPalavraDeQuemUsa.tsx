@@ -36,7 +36,7 @@ export function NaPalavraDeQuemUsa({
               key={i}
               className={cn(
                 "rounded-[14px] border bg-white p-[26px]",
-                exemplo ? "border-dashed border-hs-haze" : "border-hs-line",
+                exemplo ? "border-dashed border-hs-haze" : "border-hs-line"
               )}
             >
               <figure>

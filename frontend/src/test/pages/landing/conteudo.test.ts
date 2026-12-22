@@ -24,9 +24,20 @@ describe("conteúdo da landing", () => {
 
   it("os 14 logos, na ordem aprovada (P7)", () => {
     expect(LOGOS.map((l) => l.nome)).toEqual([
-      "CCR", "Vale", "Gerdau", "CSN", "Rumo", "ArcelorMittal", "InterCement",
-      "Mineração Caraíba", "Votorantim Cimentos", "EuroChem", "Guanabara", "VIX",
-      "COFCO International", "CMOC",
+      "CCR",
+      "Vale",
+      "Gerdau",
+      "CSN",
+      "Rumo",
+      "ArcelorMittal",
+      "InterCement",
+      "Mineração Caraíba",
+      "Votorantim Cimentos",
+      "EuroChem",
+      "Guanabara",
+      "VIX",
+      "COFCO International",
+      "CMOC",
     ]);
   });
 
@@ -45,7 +56,10 @@ describe("conteúdo da landing", () => {
 
   it("os 4 vídeos, na ordem aprovada (P6)", () => {
     expect(VIDEOS.map((v) => v.id)).toEqual([
-      "sByexR1w9vw", "1QjnA6nqNFI", "Uao4sdoxWLU", "UtxC1yaNgPg",
+      "sByexR1w9vw",
+      "1QjnA6nqNFI",
+      "Uao4sdoxWLU",
+      "UtxC1yaNgPg",
     ]);
   });
 

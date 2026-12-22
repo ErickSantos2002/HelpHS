@@ -20,7 +20,7 @@ describe("Video", () => {
     const iframe = container.querySelector("iframe");
     expect(iframe).toHaveAttribute(
       "src",
-      "https://www.youtube-nocookie.com/embed/abc123?autoplay=1&rel=0",
+      "https://www.youtube-nocookie.com/embed/abc123?autoplay=1&rel=0"
     );
     expect(iframe).toHaveAttribute("title", TITULO);
     expect(iframe).toHaveFocus();

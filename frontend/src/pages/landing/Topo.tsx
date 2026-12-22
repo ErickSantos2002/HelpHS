@@ -33,8 +33,7 @@ export function Topo() {
               {TOPO.selo}
             </p>
             <h1 className="mt-3 text-balance text-[34px] font-extrabold leading-[1.1] tracking-[-0.015em] md:text-[46px] lg:text-[54px]">
-              {TOPO.titulo}{" "}
-              <span className="mt-1.5 block text-hs-sky">{TOPO.tituloDestaque}</span>
+              {TOPO.titulo} <span className="mt-1.5 block text-hs-sky">{TOPO.tituloDestaque}</span>
             </h1>
             <p className="mt-5 max-w-[34em] text-[17px] leading-relaxed text-hs-haze sm:text-[19px]">
               {TOPO.apoio}

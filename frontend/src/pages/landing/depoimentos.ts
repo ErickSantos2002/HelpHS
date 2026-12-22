@@ -25,7 +25,7 @@ export function ehAmbienteDeTeste(host: string): boolean {
 export function depoimentosParaExibir(
   host: string,
   reais: readonly Depoimento[],
-  exemplos: readonly Depoimento[],
+  exemplos: readonly Depoimento[]
 ): { itens: readonly Depoimento[]; exemplo: boolean } | null {
   if (reais.length > 0) return { itens: reais, exemplo: false };
   if (ehAmbienteDeTeste(host)) return { itens: exemplos, exemplo: true };

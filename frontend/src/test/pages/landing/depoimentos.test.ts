@@ -54,6 +54,6 @@ describe("depoimentosParaExibir", () => {
     "%s com %j → %j",
     (host, reais, esperado) => {
       expect(depoimentosParaExibir(host, reais, [EXEMPLO])).toEqual(esperado);
-    },
+    }
   );
 });

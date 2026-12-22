@@ -110,8 +110,16 @@ export interface Aparelho {
 export const APARELHOS: readonly Aparelho[] = [
   { nome: "Phoebus", tipo: "Bafômetro de acesso", arquivo: "/landing/aparelhos/phoebus.webp" },
   { nome: "EBS-010", tipo: "Bafômetro de acesso", arquivo: "/landing/aparelhos/ebs-010.webp" },
-  { nome: "iBlow10 PRO", tipo: "Bafômetro passivo", arquivo: "/landing/aparelhos/iblow10-pro.webp" },
-  { nome: "AlcoTorch V11", tipo: "Bafômetro passivo", arquivo: "/landing/aparelhos/alcotorch-v11.webp" },
+  {
+    nome: "iBlow10 PRO",
+    tipo: "Bafômetro passivo",
+    arquivo: "/landing/aparelhos/iblow10-pro.webp",
+  },
+  {
+    nome: "AlcoTorch V11",
+    tipo: "Bafômetro passivo",
+    arquivo: "/landing/aparelhos/alcotorch-v11.webp",
+  },
   { nome: "Titan", tipo: "Bafômetro profissional", arquivo: "/landing/aparelhos/titan.webp" },
   { nome: "Deimos", tipo: "Bafômetro profissional", arquivo: "/landing/aparelhos/deimos.webp" },
   { nome: "Mark X", tipo: "Bafômetro profissional", arquivo: "/landing/aparelhos/mark-x.webp" },
@@ -267,7 +275,11 @@ export interface Selo {
 
 export const SELOS: readonly Selo[] = [
   { nome: "ISO 9001", alt: "TÜV NORD ISO 9001", arquivo: "/landing/selos/iso-9001.webp" },
-  { nome: "ISO/IEC 27001", alt: "TÜV NORD ISO/IEC 27001", arquivo: "/landing/selos/iso-27001.webp" },
+  {
+    nome: "ISO/IEC 27001",
+    alt: "TÜV NORD ISO/IEC 27001",
+    arquivo: "/landing/selos/iso-27001.webp",
+  },
   { nome: "DOT/NHTSA", alt: "DOT / NHTSA", arquivo: "/landing/selos/dot-nhtsa.webp" },
 ];
 

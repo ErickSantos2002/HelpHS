@@ -43,7 +43,7 @@ function montar(host = PRODUCAO) {
         <Route path="/" element={<LandingPage host={host} />} />
         <Route path="/login" element={<EspiaLogin />} />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
 }
 
@@ -76,7 +76,7 @@ describe("LandingPage — títulos", () => {
     // Na homologação, para a seção dos depoimentos (de exemplo) entrar na conta.
     montar(HOMOLOGACAO);
     expect(screen.queryAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(
-      TITULOS_DAS_SECOES,
+      TITULOS_DAS_SECOES
     );
   });
 });
@@ -92,9 +92,7 @@ describe("LandingPage — caminhos para o login", () => {
   it("Abrir um chamado passa pelo login e volta para o chamado novo", async () => {
     montar();
     await userEvent.click(screen.getByRole("link", { name: "Abrir um chamado" }));
-    expect(
-      await screen.findByText("tela de login, volta para: /tickets/new"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("tela de login, volta para: /tickets/new")).toBeInTheDocument();
   });
 
   it("não oferece criar conta (P2)", () => {
@@ -145,7 +143,11 @@ describe("LandingPage — números", () => {
   it("os três números fixos da empresa, com o rótulo de cada um (P3)", () => {
     montar();
     const regiao = screen.getByRole("region", { name: "A Health & Safety em números" });
-    expect(within(regiao).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    expect(
+      within(regiao)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent)
+    ).toEqual([
       "23 milhões+ testes registrados",
       "200 mil+ colaboradores cadastrados",
       "12 meses de garantia nos aparelhos",
@@ -157,9 +159,11 @@ describe("LandingPage — clientes", () => {
   it("os 14 logos, cada um lido uma vez só, mesmo aparecendo duas vezes (P7)", () => {
     montar();
     const secao = screen.getByRole("region", { name: "Empresas que confiam na Health & Safety" });
-    expect(within(secao).getAllByRole("img").map((img) => img.getAttribute("alt"))).toEqual(
-      LOGOS.map((l) => l.nome),
-    );
+    expect(
+      within(secao)
+        .getAllByRole("img")
+        .map((img) => img.getAttribute("alt"))
+    ).toEqual(LOGOS.map((l) => l.nome));
     expect(screen.getAllByRole("img", { name: "Vale" })).toHaveLength(1);
   });
 });
@@ -169,7 +173,7 @@ describe("LandingPage — como funciona", () => {
     const { container } = montar();
     expect(screen.getByRole("link", { name: /Ver como funciona/ })).toHaveAttribute(
       "href",
-      "#como-funciona",
+      "#como-funciona"
     );
     expect(container.querySelector("#como-funciona")).not.toBeNull();
   });
@@ -191,14 +195,16 @@ describe("LandingPage — comparativo", () => {
 
   it("é uma tabela de verdade: o critério na linha, WhatsApp/e-mail e Help nas colunas", () => {
     montar();
-    expect(within(tabela()).getAllByRole("columnheader").map((c) => c.textContent)).toEqual([
-      "Critério",
-      "WhatsApp / e-mail",
-      "Help",
-    ]);
-    expect(within(tabela()).getAllByRole("rowheader").map((c) => c.textContent)).toEqual(
-      COMPARATIVO.map((c) => c.criterio),
-    );
+    expect(
+      within(tabela())
+        .getAllByRole("columnheader")
+        .map((c) => c.textContent)
+    ).toEqual(["Critério", "WhatsApp / e-mail", "Help"]);
+    expect(
+      within(tabela())
+        .getAllByRole("rowheader")
+        .map((c) => c.textContent)
+    ).toEqual(COMPARATIVO.map((c) => c.criterio));
     const protocolo = within(tabela()).getByRole("row", { name: /Protocolo/ });
     expect(protocolo).toHaveTextContent("Não tem");
     expect(protocolo).toHaveTextContent("Todo chamado tem número");
@@ -216,12 +222,16 @@ describe("LandingPage — aparelhos", () => {
   it("os 8 aparelhos, cada um com o tipo e lido uma vez só (P4)", () => {
     montar();
     const secao = screen.getByRole("region", { name: "Suporte para toda a linha" });
-    expect(within(secao).getAllByRole("img").map((img) => img.getAttribute("alt"))).toEqual(
-      APARELHOS.map((a) => a.nome),
-    );
-    expect(within(secao).getAllByRole("listitem").map((li) => li.textContent)).toEqual(
-      APARELHOS.map((a) => `${a.nome} ${a.tipo}`),
-    );
+    expect(
+      within(secao)
+        .getAllByRole("img")
+        .map((img) => img.getAttribute("alt"))
+    ).toEqual(APARELHOS.map((a) => a.nome));
+    expect(
+      within(secao)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent)
+    ).toEqual(APARELHOS.map((a) => `${a.nome} ${a.tipo}`));
     expect(screen.getAllByRole("img", { name: "Phoebus" })).toHaveLength(1);
   });
 
@@ -230,7 +240,7 @@ describe("LandingPage — aparelhos", () => {
     const faixa = screen.getByRole("region", { name: /^Aparelhos atendidos/ });
     expect(within(faixa).queryAllByRole("link")).toEqual([]);
     expect(
-      screen.getByRole("link", { name: /Conheça a linha completa no site da Health & Safety/ }),
+      screen.getByRole("link", { name: /Conheça a linha completa no site da Health & Safety/ })
     ).toHaveAttribute("href", SITE_HS_URL);
   });
 });
@@ -239,19 +249,17 @@ describe("LandingPage — serviços", () => {
   it("Calibração & Reparos em destaque, com a foto do módulo, e os três cards (P5)", () => {
     montar();
     const secao = screen.getByRole("region", { name: "Além do chamado" });
-    expect(within(secao).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
-      "Calibração & Reparos",
-      "Cursos de Utilização",
-      "App de Gestão",
-      "Integração",
-    ]);
-    expect(within(secao).getByRole("img", { name: "Módulo de medição trocável do Phoebus" })).toHaveAttribute(
-      "src",
-      "/landing/modulo-calibracao.jpg",
-    );
+    expect(
+      within(secao)
+        .getAllByRole("heading", { level: 3 })
+        .map((h) => h.textContent)
+    ).toEqual(["Calibração & Reparos", "Cursos de Utilização", "App de Gestão", "Integração"]);
+    expect(
+      within(secao).getByRole("img", { name: "Módulo de medição trocável do Phoebus" })
+    ).toHaveAttribute("src", "/landing/modulo-calibracao.jpg");
     expect(within(secao).getByRole("link", { name: /Consultar certificado/ })).toHaveAttribute(
       "href",
-      CONSULTA_CERTIFICADOS_URL,
+      CONSULTA_CERTIFICADOS_URL
     );
   });
 });
@@ -274,7 +282,7 @@ describe("LandingPage — vídeos", () => {
     const secao = screen.getByRole("region", { name: "Veja os aparelhos em ação" });
     const botoes = within(secao).getAllByRole("button", { name: /^Assistir: / });
     expect(botoes.map((b) => b.getAttribute("aria-label"))).toEqual(
-      VIDEOS.map((v) => `Assistir: ${v.titulo}`),
+      VIDEOS.map((v) => `Assistir: ${v.titulo}`)
     );
     await userEvent.click(botoes[1]);
     const players = container.querySelectorAll("iframe");
@@ -287,7 +295,7 @@ describe("LandingPage — depoimentos", () => {
   it("na produção, sem depoimento real, a seção não existe (P8)", () => {
     montar(PRODUCAO);
     expect(
-      screen.queryByRole("heading", { name: "Na palavra de quem usa" }),
+      screen.queryByRole("heading", { name: "Na palavra de quem usa" })
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/Texto de exemplo/)).not.toBeInTheDocument();
   });
@@ -304,7 +312,7 @@ describe("LandingPage — perguntas", () => {
   it("as 8 perguntas, na ordem do conteúdo, em <details> (P9)", () => {
     const { container } = montar();
     const resumos = [...container.querySelectorAll("details > summary")].map((s) =>
-      s.textContent?.trim(),
+      s.textContent?.trim()
     );
     expect(resumos).toEqual(FAQ.map((p) => p.pergunta));
   });
@@ -313,7 +321,7 @@ describe("LandingPage — perguntas", () => {
     montar();
     expect(screen.getByRole("link", { name: /^consulta de certificados/ })).toHaveAttribute(
       "href",
-      CONSULTA_CERTIFICADOS_URL,
+      CONSULTA_CERTIFICADOS_URL
     );
   });
 });
@@ -324,10 +332,10 @@ describe("LandingPage — selos", () => {
     const secao = screen.getByRole("region", { name: "Certificações da Health & Safety" });
     const figuras = within(secao).getAllByRole("figure");
     expect(figuras.map((f) => within(f).getByRole("img").getAttribute("alt"))).toEqual(
-      SELOS.map((s) => s.alt),
+      SELOS.map((s) => s.alt)
     );
     expect(figuras.map((f) => f.querySelector("figcaption")?.textContent)).toEqual(
-      SELOS.map((s) => s.nome),
+      SELOS.map((s) => s.nome)
     );
   });
 });
@@ -336,7 +344,11 @@ describe("LandingPage — chamada final", () => {
   it("os três checks, antes do Entrar", () => {
     montar();
     const secao = screen.getByRole("region", { name: "Precisa de suporte?" });
-    expect(within(secao).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    expect(
+      within(secao)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent)
+    ).toEqual([
       "Protocolo e prazo em todo chamado",
       "Conversa direta com o técnico",
       "Conta gratuita para clientes",
@@ -361,17 +373,19 @@ describe("LandingPage — rodapé", () => {
     expect(rodape).toHaveTextContent("Segunda a sexta, das 8h às 17h");
     expect(within(rodape).getByRole("link", { name: "Política de Privacidade" })).toHaveAttribute(
       "href",
-      "/privacidade",
+      "/privacidade"
     );
     expect(within(rodape).getByRole("link", { name: "Termos de Uso" })).toHaveAttribute(
       "href",
-      "/termos",
+      "/termos"
     );
   });
 
   it("não mostra endereço: nenhum aparelho é enviado sem passar pelo técnico", () => {
     montar();
-    expect(screen.getByRole("contentinfo").textContent).not.toMatch(/\bCEP\b|\bRua\b|\bAv\.|Recife/);
+    expect(screen.getByRole("contentinfo").textContent).not.toMatch(
+      /\bCEP\b|\bRua\b|\bAv\.|Recife/
+    );
   });
 });
 
@@ -392,7 +406,7 @@ describe("LandingPage — nada sai para o Google antes do clique", () => {
       expect(img).toHaveAttribute("height");
     }
     expect(
-      imagens.filter((i) => i.getAttribute("loading") !== "lazy").map((i) => i.getAttribute("src")),
+      imagens.filter((i) => i.getAttribute("loading") !== "lazy").map((i) => i.getAttribute("src"))
     ).toEqual(["/landing/logo-hs-branco.png", "/landing/topo-phoebus.webp"]);
   });
 });
@@ -405,7 +419,9 @@ describe("LandingPage — isolada do tema do sistema", () => {
 
   it.each(fontes)("%s não usa dark: nem token semântico do tema", (_nome, texto) => {
     expect(texto).not.toMatch(/\bdark:/);
-    expect(texto).not.toMatch(/\b(?:bg|text|border|ring)-(?:surface|conteudo|borda|primary|action)\b/);
+    expect(texto).not.toMatch(
+      /\b(?:bg|text|border|ring)-(?:surface|conteudo|borda|primary|action)\b/
+    );
   });
 
   it("o invólucro fixa o esquema claro", () => {

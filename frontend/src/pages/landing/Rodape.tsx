@@ -3,7 +3,8 @@ import { IMAGENS, RODAPE, SITE_HS_URL } from "./conteudo";
 import { LARGURA } from "./layout";
 import { LinkExterno } from "./LinkExterno";
 
-const LINK = "rounded text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white";
+const LINK =
+  "rounded text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white";
 
 /**
  * Seção 15: o rodapé.

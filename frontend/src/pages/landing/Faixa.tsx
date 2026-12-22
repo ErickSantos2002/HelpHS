@@ -67,7 +67,7 @@ export function Faixa<T>({
       className={cn(
         "group overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue",
         "motion-reduce:overflow-x-auto",
-        className,
+        className
       )}
     >
       <div
@@ -76,7 +76,7 @@ export function Faixa<T>({
           animacao,
           "group-hover:[animation-play-state:paused] group-focus-visible:[animation-play-state:paused]",
           "motion-reduce:animate-none",
-          trilhoClassName,
+          trilhoClassName
         )}
         style={pausada ? { animationPlayState: "paused" } : undefined}
       >

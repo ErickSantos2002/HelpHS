@@ -50,10 +50,7 @@ export function Video({ id, titulo }: VideoProps) {
               loading="lazy"
               className="h-full w-full object-cover"
             />
-            <span
-              aria-hidden="true"
-              className="absolute inset-0 grid place-items-center"
-            >
+            <span aria-hidden="true" className="absolute inset-0 grid place-items-center">
               <span className="grid h-14 w-14 place-items-center rounded-full bg-hs-navy/85 text-white transition-transform group-hover:scale-110">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M8 5v14l11-7z" />

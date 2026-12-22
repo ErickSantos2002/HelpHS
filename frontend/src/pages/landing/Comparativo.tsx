@@ -38,7 +38,10 @@ export function Comparativo() {
                 <th scope="col" className={`${CABECALHO} w-[36%] bg-white text-hs-muted`}>
                   WhatsApp / e-mail
                 </th>
-                <th scope="col" className={`${CABECALHO} w-[36%] border-b-white/10 bg-hs-navy text-hs-sky`}>
+                <th
+                  scope="col"
+                  className={`${CABECALHO} w-[36%] border-b-white/10 bg-hs-navy text-hs-sky`}
+                >
                   Help
                 </th>
               </tr>

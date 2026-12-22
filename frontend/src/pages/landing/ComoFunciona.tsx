@@ -8,7 +8,11 @@ import { Titulo } from "./Titulo";
  */
 export function ComoFunciona() {
   return (
-    <section id="como-funciona" aria-labelledby="como-funciona-titulo" className={`bg-white ${SECAO}`}>
+    <section
+      id="como-funciona"
+      aria-labelledby="como-funciona-titulo"
+      className={`bg-white ${SECAO}`}
+    >
       <div className={LARGURA}>
         <Titulo
           id="como-funciona-titulo"

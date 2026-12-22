@@ -6,9 +6,7 @@ import { Faixa } from "../../../pages/landing/Faixa";
 const ITENS = [{ nome: "Alfa" }, { nome: "Beta" }, { nome: "Gama" }];
 
 function montar(
-  renderItem = (i: { nome: string }, copia: boolean) => (
-    <span data-copia={copia}>{i.nome}</span>
-  ),
+  renderItem = (i: { nome: string }, copia: boolean) => <span data-copia={copia}>{i.nome}</span>
 ) {
   return render(
     <Faixa
@@ -17,7 +15,7 @@ function montar(
       rotulo="Faixa de teste"
       animacao="animate-faixa-logos"
       renderItem={renderItem}
-    />,
+    />
   );
 }
 
@@ -46,8 +44,12 @@ describe("Faixa", () => {
     ));
     montar(renderItem);
     expect(renderItem.mock.calls.map(([i, copia]) => [i.nome, copia])).toEqual([
-      ["Alfa", false], ["Beta", false], ["Gama", false],
-      ["Alfa", true], ["Beta", true], ["Gama", true],
+      ["Alfa", false],
+      ["Beta", false],
+      ["Gama", false],
+      ["Alfa", true],
+      ["Beta", true],
+      ["Gama", true],
     ]);
   });
 
@@ -72,7 +74,7 @@ describe("Faixa", () => {
         animacao="animate-faixa-logos"
         trilhoClassName="bg-hs-mist"
         renderItem={(i) => <span>{i.nome}</span>}
-      />,
+      />
     );
     expect(trilho().className).toContain("bg-hs-mist");
   });
@@ -86,7 +88,7 @@ describe("Faixa", () => {
         animacao="animate-faixa-aparelhos"
         espacoClassName="pr-6"
         renderItem={(i) => <span>{i.nome}</span>}
-      />,
+      />
     );
     const itens = [...container.querySelectorAll("li")];
     expect(itens).toHaveLength(ITENS.length * 2);
