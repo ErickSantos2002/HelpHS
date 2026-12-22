@@ -259,6 +259,24 @@ remover_quando = "sair versão corrigida do python-jose (hoje nenhuma; afeta <=3
 responsavel = "TI/Dev"
 data = "2026-10-16"
 
+[[backend]]
+id = "CVE-2026-137940"
+pacote = "pillow"
+versao_atual = "13.0.0"
+versao_corrigida = ""
+classe = "nao_aplicavel"
+motivo = """
+Divisao e resto do ImageMath com INT32_MIN por -1 derrubam o processo (imagem
+modo I vinda de um TIFF montado para isso). So alcanca quem roda ImageMath.
+`grep -rn "ImageMath|lambda_eval|unsafe_eval" app/` -> vazio, e o app nao
+importa PIL. Entra como transitiva do reportlab (`pip show pillow` ->
+Required-by: reportlab), e `grep -rln ImageMath site-packages/reportlab/` ->
+vazio.
+"""
+remover_quando = "sair correcao do pillow, ou o projeto passar a usar ImageMath"
+responsavel = "TI/Dev"
+data = "2026-12-22"
+
 
 # ══ FRONTEND — npm audit ═════════════════════════════════════════════════════
 #
@@ -343,3 +361,14 @@ motivo = "Path traversal no auto-carregamento de source map anterior (sourceMapp
 remover_quando = "postcss passar a rodar em runtime no navegador"
 responsavel = "TI/Dev"
 data = "2026-09-02"
+
+[[frontend]]
+pacote = "parse5"
+advisory = "GHSA-wp8c-jm64-5g84"
+severidade = "high"
+faixa = ">=7.0.0 <8.1.1"
+classe = "nao_aplicavel"
+motivo = "Negacao de servico por par de surrogate baixo mal formado no parser de HTML. `npm ls --omit=dev parse5` -> ausente; `grep -rln parse5 src/` -> vazio. Entra so pelo jsdom, ambiente de 4 arquivos de teste (o vitest usa happy-dom)."
+remover_quando = "o jsdom subir para uma versao com parse5 >=8.1.1 (jsdom 31+), ou parse5 passar a ser dependencia de producao"
+responsavel = "TI/Dev"
+data = "2026-12-22"
