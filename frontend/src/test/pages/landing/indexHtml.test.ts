@@ -8,10 +8,8 @@ describe("index.html", () => {
     "text/html"
   );
 
-  // Decidido em 22/12/2026: o título fica só "HelpHS" (vale para a landing e
-  // para o sistema).
-  it("o título é só o nome do sistema", () => {
-    expect(doc.title).toBe("HelpHS");
+  it("o título fala do suporte da Health & Safety (vale para a landing e para o sistema)", () => {
+    expect(doc.title).toBe("HelpHS — Suporte técnico Health & Safety");
   });
 
   it("a descrição é a linha de apoio do topo da landing", () => {
