@@ -14,7 +14,7 @@ vi.mock("../../../pages/landing/conteudo", async (original) => ({
 }));
 
 import LandingPage from "../../../pages/landing/LandingPage";
-import { LOGOS } from "../../../pages/landing/conteudo";
+import { COMPARATIVO, LOGOS } from "../../../pages/landing/conteudo";
 import { CONSULTA_CERTIFICADOS_URL } from "../../../lib/linksExternos";
 
 function EspiaLogin() {
@@ -36,7 +36,10 @@ function montar() {
 }
 
 /** Os `<h2>` das seções, na ordem do spec. */
-const TITULOS_DAS_SECOES: string[] = ["Do chamado aberto ao aparelho funcionando"];
+const TITULOS_DAS_SECOES: string[] = [
+  "Do chamado aberto ao aparelho funcionando",
+  "Suporte com começo, meio e fim",
+];
 
 describe("LandingPage — títulos", () => {
   it("tem um h1 só, com o título aprovado (P1)", () => {
@@ -145,6 +148,32 @@ describe("LandingPage — como funciona", () => {
       "Acompanhe pelo chat",
       "Avalie o atendimento",
     ]);
+  });
+});
+
+describe("LandingPage — comparativo", () => {
+  const tabela = () => screen.getByRole("table", { name: /WhatsApp ou e-mail.*Help/ });
+
+  it("é uma tabela de verdade: o critério na linha, WhatsApp/e-mail e Help nas colunas", () => {
+    montar();
+    expect(within(tabela()).getAllByRole("columnheader").map((c) => c.textContent)).toEqual([
+      "Critério",
+      "WhatsApp / e-mail",
+      "Help",
+    ]);
+    expect(within(tabela()).getAllByRole("rowheader").map((c) => c.textContent)).toEqual(
+      COMPARATIVO.map((c) => c.criterio),
+    );
+    const protocolo = within(tabela()).getByRole("row", { name: /Protocolo/ });
+    expect(protocolo).toHaveTextContent("Não tem");
+    expect(protocolo).toHaveTextContent("Todo chamado tem número");
+  });
+
+  it("no celular a tabela cabe na tela: largura fixa e nada de rolar de lado", () => {
+    // Rolando de lado, a coluna do Help sumiria da tela.
+    montar();
+    expect(tabela().className).toContain("table-fixed");
+    expect(tabela().parentElement?.className ?? "").not.toMatch(/overflow-x-(auto|scroll)/);
   });
 });
 
