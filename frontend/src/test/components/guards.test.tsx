@@ -26,6 +26,11 @@ vi.mock("../../services/productService", () => ({
   getProducts: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 100, offset: 0 }),
   listAllEquipments: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 20, offset: 0 }),
 }));
+// A decisão de rota é o que está sob teste. O conteúdo da landing é provado
+// em src/test/pages/landing/.
+vi.mock("../../pages/landing/LandingPage", () => ({
+  default: () => <p>landing de teste</p>,
+}));
 vi.mock("../../services/groupService", () => ({
   listAllCompanies: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 100, offset: 0 }),
   listGroups: vi.fn().mockResolvedValue([]),
@@ -70,6 +75,7 @@ function renderAuthGuard(rotaInicial = "/tickets") {
     <MemoryRouter initialEntries={[rotaInicial]}>
       <Routes>
         <Route element={<AuthGuard />}>
+          <Route path="/" element={<div>home do sistema</div>} />
           <Route path="/tickets" element={<div>lista de chamados</div>} />
         </Route>
         <Route path="/login" element={<div>tela de login</div>} />
@@ -151,6 +157,37 @@ describe("AuthGuard", () => {
  * ruim. Essa outra metade é da biblioteca, e a evidência dela é a versão
  * instalada mais o `npm audit` limpo para o pacote.
  */
+describe("AuthGuard: a landing em /", () => {
+  it("sem sessão, / mostra a landing e não vai ao login", async () => {
+    mockUseAuth.mockReturnValue(autenticado(null));
+    renderAuthGuard("/");
+    expect(await screen.findByText("landing de teste")).toBeInTheDocument();
+    expect(screen.queryByText("tela de login")).not.toBeInTheDocument();
+  });
+
+  it("com sessão, / mostra a home do sistema", () => {
+    mockUseAuth.mockReturnValue(autenticado(usuario()));
+    renderAuthGuard("/");
+    expect(screen.getByText("home do sistema")).toBeInTheDocument();
+    expect(screen.queryByText("landing de teste")).not.toBeInTheDocument();
+  });
+
+  it("restaurando a sessão, / não mostra a landing: quem está logado nunca a vê", async () => {
+    mockUseAuth.mockReturnValue(autenticado(null, true));
+    renderAuthGuard("/");
+    // Prova negativa com prazo. O primeiro caso mostra que a landing
+    // aparece em poucos milissegundos quando deve.
+    await expect(screen.findByText("landing de teste", {}, { timeout: 300 })).rejects.toThrow();
+    expect(screen.queryByText("home do sistema")).not.toBeInTheDocument();
+  });
+
+  it("sem sessão, as outras rotas continuam indo ao login", () => {
+    mockUseAuth.mockReturnValue(autenticado(null));
+    renderAuthGuard("/tickets");
+    expect(screen.getByText("tela de login")).toBeInTheDocument();
+  });
+});
+
 describe("AuthGuard: destino do retorno pós-login", () => {
   function destinoDeRetorno(rotaInicial: string) {
     mockUseAuth.mockReturnValue(autenticado(null));
