@@ -4,16 +4,37 @@ import { cn } from "../../lib/utils";
 import { IMAGENS, MENU_DA_LANDING } from "./conteudo";
 import { ALTURA_DA_BARRA, BOTAO_PRINCIPAL, LARGURA } from "./layout";
 
+const IDS_DO_MENU = MENU_DA_LANDING.map(({ id }) => id);
+
 /**
- * Diz se a página saiu do alto. Lê a posição já na primeira renderização:
- * quem recarrega no meio da página (o navegador devolve a rolagem) não vê a
- * barra transparente piscar sobre uma seção branca.
+ * A seção do menu que atravessa a linha a 30% da altura da tela, ou `null`
+ * quando a pessoa está entre duas delas (no comparativo, por exemplo): aí
+ * nenhuma fica marcada, em vez de marcar uma que já saiu da tela.
  */
-function useRolagem() {
+function secaoNaLinha(ids: readonly string[]): string | null {
+  const linha = window.innerHeight * 0.3;
+  for (const id of ids) {
+    const caixa = document.getElementById(id)?.getBoundingClientRect();
+    if (caixa && caixa.top <= linha && caixa.bottom > linha) return id;
+  }
+  return null;
+}
+
+/**
+ * Diz se a página saiu do alto e qual seção do menu está na tela. Mede já na
+ * montagem: quem recarrega no meio da página (o navegador devolve a rolagem)
+ * não vê a barra transparente piscar sobre uma seção branca, nem o menu sem
+ * a seção marcada.
+ */
+function useRolagem(ids: readonly string[]) {
   const [rolou, setRolou] = useState(() => window.scrollY > 0);
+  const [secaoAtual, setSecaoAtual] = useState<string | null>(null);
 
   useEffect(() => {
-    const medir = () => setRolou(window.scrollY > 0);
+    const medir = () => {
+      setRolou(window.scrollY > 0);
+      setSecaoAtual(secaoNaLinha(ids));
+    };
     medir();
     window.addEventListener("scroll", medir, { passive: true });
     window.addEventListener("resize", medir);
@@ -21,9 +42,9 @@ function useRolagem() {
       window.removeEventListener("scroll", medir);
       window.removeEventListener("resize", medir);
     };
-  }, []);
+  }, [ids]);
 
-  return { rolou };
+  return { rolou, secaoAtual };
 }
 
 /**
@@ -41,7 +62,7 @@ function useRolagem() {
  * à vista. Decidido em 22/12/2026.
  */
 export function BarraDoTopo() {
-  const { rolou } = useRolagem();
+  const { rolou, secaoAtual } = useRolagem(IDS_DO_MENU);
   const [menuAberto, setMenuAberto] = useState(false);
   const botaoDoMenu = useRef<HTMLButtonElement>(null);
   const idDoPainel = useId();
@@ -81,7 +102,13 @@ export function BarraDoTopo() {
               <li key={id}>
                 <a
                   href={`#${id}`}
-                  className="rounded-md px-3 py-2 text-[15px] font-semibold text-hs-haze hover:text-white hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  aria-current={secaoAtual === id ? "location" : undefined}
+                  className={cn(
+                    "relative rounded-md px-3 py-2 text-[15px] font-semibold hover:text-white hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white",
+                    secaoAtual === id
+                      ? "text-white after:absolute after:inset-x-3 after:bottom-0.5 after:h-0.5 after:rounded-full after:bg-hs-sky"
+                      : "text-hs-haze"
+                  )}
                 >
                   {rotulo}
                 </a>
@@ -136,8 +163,12 @@ export function BarraDoTopo() {
               <li key={id} className="border-b border-white/10 last:border-b-0">
                 <a
                   href={`#${id}`}
+                  aria-current={secaoAtual === id ? "location" : undefined}
                   onClick={() => setMenuAberto(false)}
-                  className="block px-[18px] py-4 text-[17px] font-semibold text-white hover:bg-white/10 hover:text-white hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
+                  className={cn(
+                    "block px-[18px] py-4 text-[17px] font-semibold hover:bg-white/10 hover:text-white hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white",
+                    secaoAtual === id ? "text-hs-sky" : "text-white"
+                  )}
                 >
                   {rotulo}
                 </a>

@@ -101,3 +101,25 @@
     font-size: 16px !important;
   }
 }
+
+/* Rolagem da landing. O topo fixo tem 60px no celular e 64px a partir de
+ * 768px: a rolagem até uma seção (pelo menu ou pelo "Ver como funciona") e
+ * até o foco do teclado para 16px abaixo dele, para o título não ficar
+ * escondido atrás da barra. Rolagem suave, menos para quem pediu menos
+ * movimento no aparelho. Só vale com a landing na tela (`data-landing`).
+ * Decidido em 22/12/2026. */
+html:has([data-landing]) {
+  scroll-padding-top: 76px;
+}
+
+@media (min-width: 768px) {
+  html:has([data-landing]) {
+    scroll-padding-top: 80px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has([data-landing]) {
+    scroll-behavior: smooth;
+  }
+}

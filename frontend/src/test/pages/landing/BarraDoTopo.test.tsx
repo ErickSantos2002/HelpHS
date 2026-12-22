@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import LandingPage from "../../../pages/landing/LandingPage";
@@ -37,6 +37,7 @@ const SOLIDA = /(^|\s)bg-hs-navy(\s|$)/;
 
 afterEach(() => {
   document.documentElement.scrollTop = 0;
+  vi.restoreAllMocks();
 });
 
 describe("Topo fixo — a barra", () => {
@@ -195,5 +196,78 @@ describe("Topo fixo — o menu do celular", () => {
         /(^|\s)(underline|hover:underline|hover:no-underline)(\s|$)/
       );
     }
+  });
+});
+
+describe("Topo fixo — a seção na tela", () => {
+  /**
+   * Põe a seção `id` atravessando a linha que decide a seção atual (30% da
+   * altura da tela) e todas as outras fora dela. Sem `id`, nenhuma atravessa.
+   */
+  function seccaoNaTela(id: string | null) {
+    const linha = window.innerHeight * 0.3;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element
+    ) {
+      const naTela = id !== null && this.id === id;
+      const [top, bottom] = naTela ? [linha - 100, linha + 500] : [linha + 2000, linha + 2600];
+      return {
+        top,
+        bottom,
+        left: 0,
+        right: 0,
+        width: 0,
+        height: bottom - top,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      };
+    });
+  }
+
+  const marcados = (raiz: HTMLElement) =>
+    within(raiz)
+      .getAllByRole("link")
+      .filter((l) => l.getAttribute("aria-current") === "location")
+      .map((l) => l.textContent);
+
+  const menuDoComputador = () => screen.getByRole("navigation", { name: "Seções da página" });
+
+  it("a seção na tela fica marcada no menu", () => {
+    montar();
+    seccaoNaTela("aparelhos");
+    rolarAte(1500);
+    expect(marcados(menuDoComputador())).toEqual(["Aparelhos"]);
+  });
+
+  it("entre duas seções do menu, nenhuma fica marcada", () => {
+    montar();
+    seccaoNaTela("aparelhos");
+    rolarAte(1500);
+    seccaoNaTela(null);
+    rolarAte(1200);
+    expect(marcados(menuDoComputador())).toEqual([]);
+  });
+
+  it("quem recarrega com a seção na tela já a vê marcada", () => {
+    seccaoNaTela("servicos");
+    document.documentElement.scrollTop = 2500;
+    montar();
+    expect(marcados(menuDoComputador())).toEqual(["Serviços"]);
+  });
+
+  it("o menu do celular marca a mesma seção", async () => {
+    montar();
+    seccaoNaTela("duvidas");
+    rolarAte(4000);
+    const botao = screen.getByRole("button", { name: "Menu" });
+    await userEvent.click(botao);
+    const painel = document.getElementById(botao.getAttribute("aria-controls")!)!;
+    expect(marcados(painel)).toEqual(["Dúvidas"]);
+  });
+
+  it("o invólucro da landing tem a marca que o CSS da rolagem usa", () => {
+    const { container } = montar();
+    expect(container.firstElementChild).toHaveAttribute("data-landing");
   });
 });

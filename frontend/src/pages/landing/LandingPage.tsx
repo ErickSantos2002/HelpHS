@@ -34,6 +34,9 @@ import { VideosEmAcao } from "./VideosEmAcao";
  * `host` é o endereço da página. Os testes trocam, para provar a regra dos
  * depoimentos em cada ambiente.
  *
+ * `data-landing` é a marca que o `index.css` usa para a rolagem até uma
+ * seção parar abaixo do topo fixo.
+ *
  * O canto inferior direito fica vazio nesta etapa: o lugar é da Helô
  * (etapa 2).
  */
@@ -41,7 +44,10 @@ export default function LandingPage({ host = window.location.hostname }: { host?
   const depoimentos = depoimentosParaExibir(host, DEPOIMENTOS_REAIS, DEPOIMENTOS_EXEMPLO);
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-white font-sans text-base leading-relaxed text-hs-ink antialiased [color-scheme:light]">
+    <div
+      data-landing
+      className="min-h-screen overflow-x-clip bg-white font-sans text-base leading-relaxed text-hs-ink antialiased [color-scheme:light]"
+    >
       <Topo />
       <main>
         <AtalhoCertificados />
