@@ -1,4 +1,4 @@
-export const APP_VERSION = "v1.27.1";
+export const APP_VERSION = "v1.28.0";
 
 export type EntryType = "novidade" | "corrigido" | "melhoria";
 
@@ -14,6 +14,36 @@ export interface ChangelogVersion {
 }
 
 export const CHANGELOG: ChangelogVersion[] = [
+  {
+    version: "v1.28.0",
+    date: "22/12/2026",
+    entries: [
+      {
+        type: "novidade",
+        text: "Página inicial nova: quem acessa o Help sem estar conectado vê como o suporte funciona, os aparelhos atendidos, os serviços e as dúvidas mais comuns. O topo fica fixo enquanto a página rola, com atalhos para cada parte e o botão Entrar sempre à mão. Ao sair do sistema, você volta para essa página.",
+      },
+      {
+        type: "novidade",
+        text: "Ao abrir um chamado, um aviso traz o atalho para consultar o certificado de calibração pelo CNPJ ou pelo número de série.",
+      },
+      {
+        type: "melhoria",
+        text: "Conversa do chamado no celular: um botão abre a conversa em tela cheia, com o protocolo e o status no alto. No celular, o Enter pula linha e a mensagem vai pelo botão de enviar. A página também não rola mais sozinha até o fim da conversa ao abrir o chamado.",
+      },
+      {
+        type: "melhoria",
+        text: "A tela de cadastro cabe inteira em telas de notebook, sem precisar rolar.",
+      },
+      {
+        type: "corrigido",
+        text: "No iPhone, tocar num campo de texto ampliava a tela, que continuava ampliada depois.",
+      },
+      {
+        type: "corrigido",
+        text: "Na lista de equipamentos, e-mails e nomes de empresa compridos esticavam a tabela e escondiam a coluna Ações. O texto comprido agora é encurtado e aparece inteiro ao passar o mouse.",
+      },
+    ],
+  },
   {
     version: "v1.27.1",
     date: "18/12/2026",
