@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -99,6 +99,18 @@ describe("LandingPage — links de fora", () => {
     const link = screen.getByRole("link", { name: /Consulte pelo CNPJ ou pelo número de série/ });
     expect(link).toHaveAttribute("href", CONSULTA_CERTIFICADOS_URL);
     expect(link.closest("div")?.textContent).toContain("Procurando o certificado de calibração?");
+  });
+});
+
+describe("LandingPage — números", () => {
+  it("os três números fixos da empresa, com o rótulo de cada um (P3)", () => {
+    montar();
+    const regiao = screen.getByRole("region", { name: "A Health & Safety em números" });
+    expect(within(regiao).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "23 milhões+ testes registrados",
+      "200 mil+ colaboradores cadastrados",
+      "12 meses de garantia nos aparelhos",
+    ]);
   });
 });
 
