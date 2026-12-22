@@ -1,7 +1,7 @@
 import "@fontsource-variable/plus-jakarta-sans";
+import { Aparelhos } from "./Aparelhos";
 import { AtalhoCertificados } from "./AtalhoCertificados";
 import { ChamadaFinal } from "./ChamadaFinal";
-import { Aparelhos } from "./Aparelhos";
 import { Clientes } from "./Clientes";
 import { ComoFunciona } from "./ComoFunciona";
 import { Comparativo } from "./Comparativo";
@@ -10,6 +10,7 @@ import { depoimentosParaExibir } from "./depoimentos";
 import { NaPalavraDeQuemUsa } from "./NaPalavraDeQuemUsa";
 import { Numeros } from "./Numeros";
 import { Perguntas } from "./Perguntas";
+import { Rodape } from "./Rodape";
 import { Segmentos } from "./Segmentos";
 import { Selos } from "./Selos";
 import { Servicos } from "./Servicos";
@@ -52,6 +53,7 @@ export default function LandingPage({ host = window.location.hostname }: { host?
         <Selos />
         <ChamadaFinal />
       </main>
+      <Rodape />
     </div>
   );
 }

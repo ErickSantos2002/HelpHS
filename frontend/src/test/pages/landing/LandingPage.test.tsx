@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
 // A página lê DEPOIMENTOS_REAIS. O teste fixa a lista vazia para continuar
@@ -46,6 +46,10 @@ function montar(host = PRODUCAO) {
     </MemoryRouter>,
   );
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 /** Os `<h2>` das seções, na ordem do spec. */
 const TITULOS_DAS_SECOES: string[] = [
@@ -105,6 +109,7 @@ const LINKS_DE_FORA: string[] = [
   SITE_HS_URL,
   CONSULTA_CERTIFICADOS_URL,
   CONSULTA_CERTIFICADOS_URL,
+  SITE_HS_URL,
 ];
 
 describe("LandingPage — links de fora", () => {
@@ -337,6 +342,36 @@ describe("LandingPage — chamada final", () => {
       "Conta gratuita para clientes",
     ]);
     expect(within(secao).getByRole("link", { name: "Entrar" })).toHaveAttribute("href", "/login");
+  });
+});
+
+describe("LandingPage — rodapé", () => {
+  it("o ano do copyright sai do relógio", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-03-01T12:00:00-03:00"));
+    montar();
+    expect(screen.getByText(/© 2027 Health & Safety · HelpHS/)).toBeInTheDocument();
+  });
+
+  it("tem os contatos de atendimento e leva à política e aos termos", () => {
+    montar();
+    const rodape = screen.getByRole("contentinfo");
+    expect(rodape).toHaveTextContent("WhatsApp (81) 9 9118-9612");
+    expect(rodape).toHaveTextContent("cs@healthsafety.com.br");
+    expect(rodape).toHaveTextContent("Segunda a sexta, das 8h às 17h");
+    expect(within(rodape).getByRole("link", { name: "Política de Privacidade" })).toHaveAttribute(
+      "href",
+      "/privacidade",
+    );
+    expect(within(rodape).getByRole("link", { name: "Termos de Uso" })).toHaveAttribute(
+      "href",
+      "/termos",
+    );
+  });
+
+  it("não mostra endereço: nenhum aparelho é enviado sem passar pelo técnico", () => {
+    montar();
+    expect(screen.getByRole("contentinfo").textContent).not.toMatch(/\bCEP\b|\bRua\b|\bAv\.|Recife/);
   });
 });
 
