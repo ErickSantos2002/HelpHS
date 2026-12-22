@@ -1,0 +1,69 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { Faixa } from "../../../pages/landing/Faixa";
+
+const ITENS = [{ nome: "Alfa" }, { nome: "Beta" }, { nome: "Gama" }];
+
+function montar(
+  renderItem = (i: { nome: string }, copia: boolean) => (
+    <span data-copia={copia}>{i.nome}</span>
+  ),
+) {
+  return render(
+    <Faixa
+      itens={ITENS}
+      chave={(i) => i.nome}
+      rotulo="Faixa de teste"
+      animacao="animate-faixa-logos"
+      renderItem={renderItem}
+    />,
+  );
+}
+
+const trilho = () =>
+  screen.getByRole("region", { name: "Faixa de teste" }).firstElementChild as HTMLElement;
+
+describe("Faixa", () => {
+  it("cada item aparece duas vezes: é a segunda cópia que tira a emenda do loop", () => {
+    montar();
+    for (const { nome } of ITENS) expect(screen.getAllByText(nome)).toHaveLength(2);
+  });
+
+  it("a segunda cópia inteira fica escondida do leitor de tela", () => {
+    const { container } = montar();
+    const [primeira, segunda] = container.querySelectorAll("ul");
+    expect(primeira).not.toHaveAttribute("aria-hidden");
+    expect(segunda).toHaveAttribute("aria-hidden", "true");
+    expect(segunda.querySelectorAll("li")).toHaveLength(ITENS.length);
+    // O leitor de tela enxerga uma cópia só.
+    expect(screen.getAllByRole("listitem")).toHaveLength(ITENS.length);
+  });
+
+  it("avisa a cada item se ele é a cópia, para a cópia tirar o alt", () => {
+    const renderItem = vi.fn((i: { nome: string }, copia: boolean) => (
+      <span data-copia={copia}>{i.nome}</span>
+    ));
+    montar(renderItem);
+    expect(renderItem.mock.calls.map(([i, copia]) => [i.nome, copia])).toEqual([
+      ["Alfa", false], ["Beta", false], ["Gama", false],
+      ["Alfa", true], ["Beta", true], ["Gama", true],
+    ]);
+  });
+
+  it("um toque pausa e outro retoma", async () => {
+    montar();
+    const regiao = screen.getByRole("region", { name: "Faixa de teste" });
+    expect(trilho().style.animationPlayState).toBe("");
+    await userEvent.click(regiao);
+    expect(trilho().style.animationPlayState).toBe("paused");
+    await userEvent.click(regiao);
+    expect(trilho().style.animationPlayState).toBe("");
+  });
+
+  it("quem pede menos movimento vê a faixa parada, sem a cópia", () => {
+    const { container } = montar();
+    expect(trilho().className).toContain("motion-reduce:animate-none");
+    expect(container.querySelectorAll("ul")[1].className).toContain("motion-reduce:hidden");
+  });
+});
