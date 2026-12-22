@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { QuickReplyPicker } from "./QuickReplyPicker";
 import {
@@ -420,6 +420,20 @@ interface ChatPanelProps {
    * de quem olha. Decide a data de cada item e onde o dia vira.
    */
   fuso?: string | null;
+  /**
+   * O que identifica o chamado na barra da tela cheia (protocolo e status). Na
+   * tela cheia a página some, e sem isto a conversa ficaria sem dono à vista.
+   */
+  identificacao?: ReactNode;
+}
+
+/**
+ * Onde o toque é o jeito principal de apontar (celular, tablet) não existe
+ * Shift: Enter pula linha e só o botão envia. Decidido em 22/12/2026.
+ */
+function toqueEhOPrincipal(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(pointer: coarse)").matches;
 }
 
 /** O que a lista desenha: mensagem ou acontecimento, na ordem do tempo. */
@@ -439,6 +453,7 @@ export function ChatPanel({
   eventosDeAnexo = SEM_EVENTOS,
   onAbrirAnexo,
   fuso,
+  identificacao,
 }: ChatPanelProps) {
   const isStaff =
     currentUserRole === "admin" || currentUserRole === "technician";
@@ -472,14 +487,51 @@ export function ChatPanel({
   const [pickerDismissed, setPickerDismissed] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const listaRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Auto-scroll to bottom when new messages arrive
+  // Tela cheia: abaixo de `lg` a conversa é uma caixa de 320px dentro da
+  // página, e no celular isso é pouco para o que o cliente mais faz ali.
+  const [telaCheia, setTelaCheia] = useState(false);
+  // Por `id` e não por ref: o `Button` do sistema não repassa ref.
+  const idBotaoAbrir = useId();
+  const idBotaoVoltar = useId();
+  const telaCheiaAnterior = useRef(telaCheia);
+  const [enterPulaLinha] = useState(toqueEhOPrincipal);
+
+  // Leva a conversa até a última mensagem rolando SÓ a caixa dela. Era um
+  // `scrollIntoView` no fim da lista, que rola todos os ancestrais que rolam:
+  // no celular a página inteira descia ao abrir o chamado e a cada mensagem
+  // nova, e o título e o status sumiam lá em cima.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, eventosDeAnexo]);
+    const lista = listaRef.current;
+    if (!lista) return;
+    lista.scrollTo({ top: lista.scrollHeight, behavior: "smooth" });
+  }, [messages, eventosDeAnexo, telaCheia]);
+
+  // O foco acompanha a troca: entra pelo "Voltar ao chamado" e, ao sair, volta
+  // ao botão que abriu — o botão de onde se veio some da tela enquanto isso.
+  // Só na troca de verdade: comparar com o valor anterior, e não "já montou",
+  // porque o StrictMode roda o efeito duas vezes ao montar.
+  useEffect(() => {
+    if (telaCheiaAnterior.current === telaCheia) return;
+    telaCheiaAnterior.current = telaCheia;
+    document.getElementById(telaCheia ? idBotaoVoltar : idBotaoAbrir)?.focus();
+  }, [telaCheia, idBotaoAbrir, idBotaoVoltar]);
+
+  // Escape também fecha a tela cheia — menos com o seletor da biblioteca
+  // aberto por cima, que tem o próprio Escape, ou quando o campo já usou a
+  // tecla (o menu de respostas rápidas).
+  useEffect(() => {
+    if (!telaCheia) return;
+    function aoTeclar(e: KeyboardEvent) {
+      if (e.key !== "Escape" || e.defaultPrevented || seletorAberto) return;
+      setTelaCheia(false);
+    }
+    document.addEventListener("keydown", aoTeclar);
+    return () => document.removeEventListener("keydown", aoTeclar);
+  }, [telaCheia, seletorAberto]);
 
   // Ordena por data e, no empate, mantém a ordem de chegada — `sort` é estável.
   // Sem data válida, o item vai para o fim (ver `instanteParaOrdenar`).
@@ -723,7 +775,7 @@ export function ChatPanel({
       }
     }
 
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !enterPulaLinha) {
       e.preventDefault();
       send();
     }
@@ -771,11 +823,39 @@ export function ChatPanel({
   }
 
   return (
-    <div className="rounded-xl bg-surface border border-borda flex flex-col lg:h-full">
+    <div
+      className={cn(
+        "bg-surface flex flex-col",
+        telaCheia
+          ? "fixed inset-0 z-[60] h-dvh"
+          : "rounded-xl border border-borda lg:h-full",
+      )}
+      {...(telaCheia
+        ? { role: "dialog", "aria-modal": true, "aria-label": "Conversa do chamado" }
+        : {})}
+    >
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-borda shrink-0">
-        <h2 className="text-sm font-semibold text-conteudo-heading">Chat</h2>
-        <div className="flex items-center gap-3">
+      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-borda shrink-0">
+        {telaCheia ? (
+          <div className="flex min-w-0 items-center gap-2">
+            <Button
+              id={idBotaoVoltar}
+              variant="ghost"
+              size="sm"
+              className="shrink-0"
+              aria-label="Voltar ao chamado"
+              title="Voltar ao chamado"
+              onClick={() => setTelaCheia(false)}
+              icon={<Icon name="arrowLeft" size={16} strokeWidth={2} />}
+            />
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-conteudo-heading">
+              {identificacao ?? <h2>Chat</h2>}
+            </div>
+          </div>
+        ) : (
+          <h2 className="text-sm font-semibold text-conteudo-heading">Chat</h2>
+        )}
+        <div className="flex shrink-0 items-center gap-3">
           {isStaff && (
             <Button
               variant="secondary"
@@ -798,7 +878,7 @@ export function ChatPanel({
           )}
           <div className="flex items-center gap-1.5">
             <StatusDot status={wsStatus} />
-            <span className="text-xs text-conteudo-muted">
+            <span className="whitespace-nowrap text-xs text-conteudo-muted">
               {wsStatus === "connected"
                 ? "ao vivo"
                 : wsStatus === "connecting"
@@ -806,6 +886,18 @@ export function ChatPanel({
                   : "desconectado"}
             </span>
           </div>
+          {!telaCheia && (
+            <Button
+              id={idBotaoAbrir}
+              variant="ghost"
+              size="sm"
+              className="lg:hidden"
+              aria-label="Expandir a conversa"
+              title="Expandir a conversa"
+              onClick={() => setTelaCheia(true)}
+              icon={<Icon name="expand" size={16} strokeWidth={2} />}
+            />
+          )}
         </div>
       </div>
 
@@ -850,7 +942,14 @@ export function ChatPanel({
         baixo de cada item — e por isso o `mb-3` das bolhas e o `my-2` dos
         avisos nunca valeram: os avisos de anexo saíam colados uns nos outros.
       */}
-      <div className="h-[320px] overflow-y-auto lg:h-auto lg:flex-1 lg:overflow-y-auto px-4 py-3 space-y-3">
+      <div
+        ref={listaRef}
+        data-testid="mensagens-do-chat"
+        className={cn(
+          "overflow-y-auto overscroll-contain px-4 py-3 space-y-3",
+          telaCheia ? "flex-1 min-h-0" : "h-[320px] lg:h-auto lg:flex-1",
+        )}
+      >
         {loadError && (
           // `text-on-tint-danger` e não `text-danger`: o degrau cheio da rampa
           // como cor de TEXTO dá 3,76:1 sobre a superfície. O par da tinta dá
@@ -884,7 +983,6 @@ export function ChatPanel({
             />
           ),
         )}
-        <div ref={bottomRef} />
       </div>
 
       {/* Input */}
@@ -968,7 +1066,9 @@ export function ChatPanel({
                 placeholder={
                   isStaff
                     ? "Escreva uma mensagem… (/ para respostas rápidas)"
-                    : "Escreva uma mensagem… (Enter para enviar)"
+                    : enterPulaLinha
+                      ? "Escreva uma mensagem…"
+                      : "Escreva uma mensagem… (Enter para enviar)"
                 }
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
@@ -1005,10 +1105,18 @@ export function ChatPanel({
                 icon={<Icon name="send" size={16} strokeWidth={2} />}
               />
             </div>
-            <p className="text-xs text-conteudo-muted mt-1 pl-1">
-              Enter para enviar · Shift+Enter para nova linha
-              {anexo && " · o anexo vai junto da mensagem, que não pode ir vazia"}
-            </p>
+            {enterPulaLinha ? (
+              anexo && (
+                <p className="text-xs text-conteudo-muted mt-1 pl-1">
+                  O anexo vai junto da mensagem, que não pode ir vazia
+                </p>
+              )
+            ) : (
+              <p className="text-xs text-conteudo-muted mt-1 pl-1">
+                Enter para enviar · Shift+Enter para nova linha
+                {anexo && " · o anexo vai junto da mensagem, que não pode ir vazia"}
+              </p>
+            )}
           </>
         )}
       </div>

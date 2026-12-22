@@ -1906,6 +1906,14 @@ export default function TicketDetailPage() {
                     fuso={fusoDoChamado}
                     savedSummary={ticket.ai_conversation_summary}
                     locked={!!isClosed}
+                    identificacao={
+                      <>
+                        <span className="font-mono text-xs text-conteudo-muted">
+                          {ticket.protocol}
+                        </span>
+                        <StatusBadge status={ticket.status} />
+                      </>
+                    }
                     onStatusChange={(s) =>
                       setTicket((prev) =>
                         prev ? { ...prev, status: s as typeof prev.status } : prev

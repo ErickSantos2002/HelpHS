@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode, useState } from "react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 vi.mock("../../services/chatService", async (importOriginal) => {
@@ -225,11 +226,13 @@ async function montar({
   historico = [],
   travado = false,
   falhaNoHistorico = false,
+  identificacao,
 }: {
   papel?: string;
   historico?: ChatMessage[];
   travado?: boolean;
   falhaNoHistorico?: boolean;
+  identificacao?: ReactNode;
 } = {}) {
   if (falhaNoHistorico) {
     vi.mocked(getChatMessages).mockRejectedValue(new Error("500"));
@@ -245,6 +248,7 @@ async function montar({
       currentUserId="eu"
       currentUserRole={papel}
       locked={travado}
+      identificacao={identificacao}
     />,
   );
   await act(async () => {});
@@ -1847,5 +1851,158 @@ describe("ChatPanel — cabeçalho da bolha com nome curto e hora", () => {
     );
     await act(async () => {});
     expect(screen.getByText(/Anexo adicionado por Emanuele Stefane \(/)).toBeInTheDocument();
+  });
+});
+
+/**
+ * Celular e tablet. A conversa era uma caixa de 320px dentro de uma página que
+ * também rola, e a rolagem automática até a última mensagem arrastava a página
+ * inteira: quem abria o chamado caía no meio dela, sem título nem status.
+ * Decidido em 22/12/2026: a rolagem fica presa à caixa da conversa, um botão
+ * abre a conversa em tela cheia abaixo de `lg`, e onde o toque é o jeito
+ * principal de apontar o Enter pula linha e só o botão envia.
+ */
+describe("ChatPanel — no celular", () => {
+  preparaOPainel();
+
+  /** Finge a forma principal de apontar. Sem stub, `matchMedia` diria "mouse". */
+  function telaDeToque(toque: boolean) {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockImplementation((query: string) => ({
+        matches: toque && query.includes("pointer: coarse"),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    );
+  }
+
+  it("abrir a conversa rola só a caixa de mensagens, e não a página", async () => {
+    const altura = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(500);
+    onTestFinished(() => altura.mockRestore());
+
+    await montar({ historico: [mensagem({ content: "primeira" })] });
+
+    const lista = screen.getByTestId("mensagens-do-chat");
+    await waitFor(() => expect(lista.scrollTop).toBe(500));
+    // `scrollIntoView` rola TODOS os ancestrais que rolam — a página junto.
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("o botão de tela cheia só aparece abaixo do computador", async () => {
+    await montar();
+    expect(
+      screen.getByRole("button", { name: "Expandir a conversa" }),
+    ).toHaveClass("lg:hidden");
+  });
+
+  it("a tela cheia cobre tudo, identifica o chamado e já traz o campo", async () => {
+    await montar({ papel: "client", identificacao: <span>HS-2026-0024</span> });
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByText("HS-2026-0024")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Expandir a conversa" }));
+
+    const tela = screen.getByRole("dialog", { name: "Conversa do chamado" });
+    expect(tela).toHaveAttribute("aria-modal", "true");
+    expect(tela).toHaveClass("fixed", "inset-0");
+    expect(within(tela).getByText("HS-2026-0024")).toBeInTheDocument();
+    expect(within(tela).getByRole("textbox")).toBeInTheDocument();
+    expect(within(tela).getByRole("button", { name: "Voltar ao chamado" })).toHaveFocus();
+  });
+
+  it("na tela cheia a caixa de mensagens perde a altura fixa e ocupa o espaço", async () => {
+    await montar();
+    const lista = screen.getByTestId("mensagens-do-chat");
+    expect(lista).toHaveClass("h-[320px]");
+
+    fireEvent.click(screen.getByRole("button", { name: "Expandir a conversa" }));
+
+    expect(lista).not.toHaveClass("h-[320px]");
+    expect(lista).toHaveClass("flex-1", "min-h-0");
+  });
+
+  it("Voltar ao chamado fecha a tela cheia e devolve o foco ao botão de expandir", async () => {
+    await montar();
+    fireEvent.click(screen.getByRole("button", { name: "Expandir a conversa" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Voltar ao chamado" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Expandir a conversa" }),
+    ).toHaveFocus();
+  });
+
+  it("abrir o chamado não puxa o foco para o botão de expandir (StrictMode roda o efeito 2 vezes)", async () => {
+    vi.mocked(getChatMessages).mockResolvedValue({
+      items: [],
+    } as unknown as Awaited<ReturnType<typeof getChatMessages>>);
+    render(
+      <StrictMode>
+        <ChatPanel ticketId="t-1" currentUserId="eu" currentUserRole="client" />
+      </StrictMode>,
+    );
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Expandir a conversa" })).not.toHaveFocus();
+  });
+
+  it("Escape também fecha a tela cheia", async () => {
+    await montar();
+    fireEvent.click(screen.getByRole("button", { name: "Expandir a conversa" }));
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("no computador, Enter envia e Shift+Enter não", async () => {
+    telaDeToque(false);
+    const ws = await montar();
+    await abre(ws);
+    const campo = screen.getByRole("textbox");
+    fireEvent.change(campo, { target: { value: "oi" } });
+
+    await act(async () => {
+      fireEvent.keyDown(campo, { key: "Enter", shiftKey: true });
+    });
+    expect(ws.enviados).toHaveLength(0);
+
+    await act(async () => {
+      fireEvent.keyDown(campo, { key: "Enter" });
+    });
+    expect(ws.enviados).toHaveLength(1);
+    expect(screen.getByText(/Enter para enviar/)).toBeInTheDocument();
+  });
+
+  it("no celular, Enter pula linha e só o botão envia", async () => {
+    telaDeToque(true);
+    const ws = await montar({ papel: "client" });
+    await abre(ws);
+    const campo = screen.getByRole("textbox");
+    fireEvent.change(campo, { target: { value: "oi" } });
+
+    let seguiu = false;
+    await act(async () => {
+      seguiu = fireEvent.keyDown(campo, { key: "Enter" });
+    });
+    // Não prevenido: quem pula a linha é o próprio navegador.
+    expect(seguiu).toBe(true);
+    expect(ws.enviados).toHaveLength(0);
+
+    // Celular não tem Shift: a dica de teclado sai, e o campo não promete Enter.
+    expect(screen.queryByText(/Enter para enviar/)).not.toBeInTheDocument();
+    expect(campo).toHaveAttribute("placeholder", "Escreva uma mensagem…");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Enviar mensagem" }));
+    });
+    expect(ws.enviados).toHaveLength(1);
   });
 });

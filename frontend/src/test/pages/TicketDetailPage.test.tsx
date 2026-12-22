@@ -188,6 +188,13 @@ describe("TicketDetailPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("a tela cheia do chat no celular identifica o chamado: protocolo e status", async () => {
+    await montar();
+    const { container } = render(<>{propsDoChat.identificacao as ReactNode}</>);
+    expect(within(container).getByText("HS-2026-0001")).toBeInTheDocument();
+    expect(within(container).getByText("Aberto")).toBeInTheDocument();
+  });
+
   it("Editar ticket é um LINK, e não um botão", async () => {
     // Navegação é link. O botão tirava dele abrir em aba nova, menu de
     // contexto, destino na barra de status e o anúncio certo.
