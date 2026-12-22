@@ -21,8 +21,18 @@ export function Perguntas() {
         <div className="mt-9 border-t border-hs-line">
           {FAQ.map((p) => (
             <details key={p.pergunta} className="group border-b border-hs-line">
-              <summary className="relative cursor-pointer list-none rounded py-5 pr-10 text-[17px] font-bold after:absolute after:right-1.5 after:top-1/2 after:-translate-y-1/2 after:text-2xl after:font-medium after:text-hs-blue after:content-['+'] group-open:after:content-['−'] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue [&::-webkit-details-marker]:hidden">
+              <summary className="relative cursor-pointer list-none rounded py-5 pr-10 text-[17px] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue [&::-webkit-details-marker]:hidden">
                 {p.pergunta}
+                {/* Enfeite, fora do que o leitor de tela lê: o <details> já
+                    diz se está aberto. Como `content` de um ::after, o sinal
+                    podia ser lido ("mais, recolhido"). */}
+                <span
+                  aria-hidden="true"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-2xl font-medium text-hs-blue"
+                >
+                  <span className="group-open:hidden">+</span>
+                  <span className="hidden group-open:inline">−</span>
+                </span>
               </summary>
               <p className="pb-5 text-hs-muted">
                 {p.resposta.map((trecho, i) => (

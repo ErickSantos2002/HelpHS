@@ -36,7 +36,8 @@ export function Comparativo() {
                   <span className="sr-only">Critério</span>
                 </th>
                 <th scope="col" className={`${CABECALHO} w-[36%] bg-white text-hs-muted`}>
-                  WhatsApp / e-mail
+                  {/* Sem quebrar no hífen: no celular saía "E-" numa linha e "MAIL" na outra. */}
+                  WhatsApp / <span className="whitespace-nowrap">e-mail</span>
                 </th>
                 <th
                   scope="col"

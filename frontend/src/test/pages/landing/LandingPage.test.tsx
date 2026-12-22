@@ -200,6 +200,14 @@ describe("LandingPage — comparativo", () => {
         .getAllByRole("columnheader")
         .map((c) => c.textContent)
     ).toEqual(["Critério", "WhatsApp / e-mail", "Help"]);
+  });
+
+  // No celular o cabeçalho quebrava no hífen: "E-" numa linha e "MAIL" na
+  // outra (conferência na tela, Tarefa 12).
+  it("no celular, 'e-mail' não quebra no hífen", () => {
+    montar();
+    const cabecalho = within(tabela()).getByRole("columnheader", { name: "WhatsApp / e-mail" });
+    expect(within(cabecalho).getByText("e-mail")).toHaveClass("whitespace-nowrap");
     expect(
       within(tabela())
         .getAllByRole("rowheader")
@@ -308,13 +316,30 @@ describe("LandingPage — depoimentos", () => {
   });
 });
 
+/** O texto de um elemento sem o que está escondido do leitor de tela. */
+function textoParaOLeitor(el: Element) {
+  const copia = el.cloneNode(true) as Element;
+  copia.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove());
+  return copia.textContent?.trim();
+}
+
 describe("LandingPage — perguntas", () => {
   it("as 8 perguntas, na ordem do conteúdo, em <details> (P9)", () => {
     const { container } = montar();
-    const resumos = [...container.querySelectorAll("details > summary")].map((s) =>
-      s.textContent?.trim()
-    );
+    const resumos = [...container.querySelectorAll("details > summary")].map(textoParaOLeitor);
     expect(resumos).toEqual(FAQ.map((p) => p.pergunta));
+  });
+
+  // O "+"/"−" era `content` de um ::after, e leitor de tela pode ler esse
+  // texto ("mais, recolhido"). Agora é um span com aria-hidden (revisão final).
+  it("o + e o − são enfeite: ficam fora do que o leitor de tela lê", () => {
+    const { container } = montar();
+    for (const resumo of container.querySelectorAll("details > summary")) {
+      expect(resumo.className).not.toMatch(/after:content-/);
+      const sinal = resumo.querySelector('[aria-hidden="true"]');
+      expect(sinal).toHaveTextContent("+");
+      expect(sinal).toHaveTextContent("−");
+    }
   });
 
   it("a resposta do certificado leva à consulta", () => {

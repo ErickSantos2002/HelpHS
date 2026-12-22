@@ -25,7 +25,9 @@ export function Video({ id, titulo }: VideoProps) {
 
   return (
     <figure>
-      <div className="relative aspect-video overflow-hidden rounded-xl bg-black">
+      {/* O anel de foco fica na moldura: o overflow-hidden dos cantos cortava o
+          anel do botão e o contorno do iframe. */}
+      <div className="relative aspect-video overflow-hidden rounded-xl bg-black has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-hs-blue">
         {tocando ? (
           <iframe
             ref={player}
@@ -33,14 +35,14 @@ export function Video({ id, titulo }: VideoProps) {
             title={titulo}
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
             allowFullScreen
-            className="absolute inset-0 h-full w-full"
+            className="absolute inset-0 h-full w-full focus-visible:outline-none"
           />
         ) : (
           <button
             type="button"
             onClick={() => setTocando(true)}
             aria-label={`Assistir: ${titulo}`}
-            className="group absolute inset-0 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-hs-sky"
+            className="group absolute inset-0 focus-visible:outline-none"
           >
             <img
               src={miniaturaDoVideo(id)}

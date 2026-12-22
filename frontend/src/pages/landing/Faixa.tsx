@@ -64,6 +64,14 @@ export function Faixa<T>({
       aria-label={rotulo}
       tabIndex={0}
       onClick={() => setPausada((p) => !p)}
+      onKeyDown={(e) => {
+        // O mesmo que o toque, pelo teclado: o foco já pausa, e assim a faixa
+        // continua parada depois que o foco sai.
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          setPausada((p) => !p);
+        }
+      }}
       className={cn(
         "group overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue",
         "motion-reduce:overflow-x-auto",

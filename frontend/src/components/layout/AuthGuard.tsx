@@ -4,8 +4,7 @@ import { Spinner } from "../ui";
 import { useAuth } from "../../contexts/AuthContext";
 
 /**
- * A landing é um chunk à parte: quem está logado nunca baixa o código dela
- * nem a fonte que ela usa.
+ * A landing é um chunk à parte: quem está logado nunca baixa o código dela.
  */
 const LandingPage = lazy(() => import("../../pages/landing/LandingPage"));
 

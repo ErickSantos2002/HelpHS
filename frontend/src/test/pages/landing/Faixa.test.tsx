@@ -63,6 +63,18 @@ describe("Faixa", () => {
     expect(trilho().style.animationPlayState).toBe("");
   });
 
+  // Pelo teclado, o foco já pausa. Enter e Espaço fazem o mesmo que o toque,
+  // para a faixa continuar parada depois que o foco sai (revisão final).
+  it("Enter e Espaço pausam e retomam, como o toque", async () => {
+    montar();
+    const regiao = screen.getByRole("region", { name: "Faixa de teste" });
+    regiao.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(trilho().style.animationPlayState).toBe("paused");
+    await userEvent.keyboard(" ");
+    expect(trilho().style.animationPlayState).toBe("");
+  });
+
   // Na tela de toque o `:hover` gruda depois do toque, até tocar em outro
   // lugar. Com a pausa do hover valendo ali, o segundo toque tiraria a pausa
   // do clique mas o hover grudado seguraria a faixa parada (revisão final).

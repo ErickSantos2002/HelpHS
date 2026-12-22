@@ -25,4 +25,19 @@ describe("Video", () => {
     expect(iframe).toHaveAttribute("title", TITULO);
     expect(iframe).toHaveFocus();
   });
+
+  // A moldura corta o que passa da borda (cantos arredondados). O anel de foco
+  // do botão e o contorno do iframe ficavam cortados: quem usa o teclado não
+  // via onde estava. Agora o anel é da moldura, por fora (revisão final).
+  it("o foco do teclado aparece na moldura, por fora do recorte", async () => {
+    const { container } = render(<Video id="abc123" titulo={TITULO} />);
+    const botao = screen.getByRole("button", { name: `Assistir: ${TITULO}` });
+    const moldura = botao.parentElement as HTMLElement;
+    expect(moldura).toHaveClass("overflow-hidden");
+    expect(moldura.className).toContain("has-[:focus-visible]:ring-4");
+    expect(botao).toHaveClass("focus-visible:outline-none");
+
+    await userEvent.click(botao);
+    expect(container.querySelector("iframe")).toHaveClass("focus-visible:outline-none");
+  });
 });
