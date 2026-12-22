@@ -24,6 +24,9 @@ import {
 } from "../../../pages/landing/conteudo";
 import { CONSULTA_CERTIFICADOS_URL } from "../../../lib/linksExternos";
 
+const PRODUCAO = "helphs.healthsafetytech.com";
+const HOMOLOGACAO = "homo-helphs.healthsafetytech.com";
+
 function EspiaLogin() {
   const { state } = useLocation();
   return (
@@ -31,11 +34,11 @@ function EspiaLogin() {
   );
 }
 
-function montar() {
+function montar(host = PRODUCAO) {
   return render(
     <MemoryRouter initialEntries={["/"]}>
       <Routes>
-        <Route path="/" element={<LandingPage />} />
+        <Route path="/" element={<LandingPage host={host} />} />
         <Route path="/login" element={<EspiaLogin />} />
       </Routes>
     </MemoryRouter>,
@@ -49,6 +52,7 @@ const TITULOS_DAS_SECOES: string[] = [
   "Suporte para toda a linha",
   "Além do chamado",
   "Veja os aparelhos em ação",
+  "Na palavra de quem usa",
 ];
 
 describe("LandingPage — títulos", () => {
@@ -60,7 +64,8 @@ describe("LandingPage — títulos", () => {
   });
 
   it("as seções com título usam h2, na ordem do spec", () => {
-    montar();
+    // Na homologação, para a seção dos depoimentos (de exemplo) entrar na conta.
+    montar(HOMOLOGACAO);
     expect(screen.queryAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(
       TITULOS_DAS_SECOES,
     );
@@ -255,6 +260,23 @@ describe("LandingPage — vídeos", () => {
     const players = container.querySelectorAll("iframe");
     expect(players).toHaveLength(1);
     expect(players[0].getAttribute("src")).toContain(`/embed/${VIDEOS[1].id}?`);
+  });
+});
+
+describe("LandingPage — depoimentos", () => {
+  it("na produção, sem depoimento real, a seção não existe (P8)", () => {
+    montar(PRODUCAO);
+    expect(
+      screen.queryByRole("heading", { name: "Na palavra de quem usa" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Texto de exemplo/)).not.toBeInTheDocument();
+  });
+
+  it("na homologação, os exemplos aparecem com o selo de exemplo", () => {
+    montar(HOMOLOGACAO);
+    const secao = screen.getByRole("region", { name: "Na palavra de quem usa" });
+    expect(within(secao).getByText("Exemplos: aparecem só na homologação")).toBeInTheDocument();
+    expect(within(secao).getAllByText(/Texto de exemplo/)).toHaveLength(3);
   });
 });
 

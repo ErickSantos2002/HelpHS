@@ -4,6 +4,9 @@ import { Aparelhos } from "./Aparelhos";
 import { Clientes } from "./Clientes";
 import { ComoFunciona } from "./ComoFunciona";
 import { Comparativo } from "./Comparativo";
+import { DEPOIMENTOS_EXEMPLO, DEPOIMENTOS_REAIS } from "./conteudo";
+import { depoimentosParaExibir } from "./depoimentos";
+import { NaPalavraDeQuemUsa } from "./NaPalavraDeQuemUsa";
 import { Numeros } from "./Numeros";
 import { Segmentos } from "./Segmentos";
 import { Servicos } from "./Servicos";
@@ -19,10 +22,15 @@ import { VideosEmAcao } from "./VideosEmAcao";
  * `index.html` põe na raiz não muda nada aqui. A fonte é importada neste
  * chunk, e quem está logado não a baixa.
  *
+ * `host` é o endereço da página. Os testes trocam, para provar a regra dos
+ * depoimentos em cada ambiente.
+ *
  * O canto inferior direito fica vazio nesta etapa: o lugar é da Helô
  * (etapa 2).
  */
-export default function LandingPage() {
+export default function LandingPage({ host = window.location.hostname }: { host?: string }) {
+  const depoimentos = depoimentosParaExibir(host, DEPOIMENTOS_REAIS, DEPOIMENTOS_EXEMPLO);
+
   return (
     <div className="min-h-screen overflow-x-clip bg-white font-hs leading-relaxed text-hs-ink antialiased [color-scheme:light]">
       <Topo />
@@ -36,6 +44,7 @@ export default function LandingPage() {
         <Servicos />
         <Segmentos />
         <VideosEmAcao />
+        {depoimentos && <NaPalavraDeQuemUsa {...depoimentos} />}
       </main>
     </div>
   );
