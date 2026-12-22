@@ -1,0 +1,114 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+
+// A página lê DEPOIMENTOS_REAIS. O teste fixa a lista vazia para continuar
+// valendo depois que os depoimentos reais entrarem. A regra com lista
+// preenchida é provada em depoimentos.test.ts.
+vi.mock("../../../pages/landing/conteudo", async (original) => ({
+  ...(await original<typeof import("../../../pages/landing/conteudo")>()),
+  DEPOIMENTOS_REAIS: [],
+}));
+
+import LandingPage from "../../../pages/landing/LandingPage";
+
+function EspiaLogin() {
+  const { state } = useLocation();
+  return (
+    <p>tela de login, volta para: {(state as { from?: string } | null)?.from ?? "(nenhuma)"}</p>
+  );
+}
+
+function montar() {
+  return render(
+    <MemoryRouter initialEntries={["/"]}>
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/login" element={<EspiaLogin />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+/** Os `<h2>` das seções, na ordem do spec. */
+const TITULOS_DAS_SECOES: string[] = [];
+
+describe("LandingPage — títulos", () => {
+  it("tem um h1 só, com o título aprovado (P1)", () => {
+    montar();
+    const h1 = screen.getAllByRole("heading", { level: 1 });
+    expect(h1).toHaveLength(1);
+    expect(h1[0]).toHaveTextContent("Aparelho parado é operação parada. O suporte começa aqui.");
+  });
+
+  it("as seções com título usam h2, na ordem do spec", () => {
+    montar();
+    expect(screen.queryAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(
+      TITULOS_DAS_SECOES,
+    );
+  });
+});
+
+describe("LandingPage — caminhos para o login", () => {
+  it("o Entrar leva ao login", () => {
+    montar();
+    const entrar = screen.getAllByRole("link", { name: "Entrar" });
+    expect(entrar).toHaveLength(1);
+    for (const link of entrar) expect(link).toHaveAttribute("href", "/login");
+  });
+
+  it("Abrir um chamado passa pelo login e volta para o chamado novo", async () => {
+    montar();
+    await userEvent.click(screen.getByRole("link", { name: "Abrir um chamado" }));
+    expect(
+      await screen.findByText("tela de login, volta para: /tickets/new"),
+    ).toBeInTheDocument();
+  });
+
+  it("não oferece criar conta (P2)", () => {
+    montar();
+    expect(screen.queryByRole("link", { name: /criar conta|cadastr/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("LandingPage — nada sai para o Google antes do clique", () => {
+  it("sem iframe e sem endereço do YouTube ou do Google em nenhum src", () => {
+    const { container } = montar();
+    expect(container.querySelector("iframe")).toBeNull();
+    const fontes = [...container.querySelectorAll("[src]")].map((e) => e.getAttribute("src") ?? "");
+    expect(fontes.filter((s) => /youtube|ytimg|google|gstatic/i.test(s))).toEqual([]);
+  });
+
+  it("toda imagem é local e declara o tamanho, e só as do topo carregam sem lazy", () => {
+    const { container } = montar();
+    const imagens = [...container.querySelectorAll("img")];
+    for (const img of imagens) {
+      expect(img.getAttribute("src")).toMatch(/^\/landing\//);
+      expect(img).toHaveAttribute("width");
+      expect(img).toHaveAttribute("height");
+    }
+    expect(
+      imagens.filter((i) => i.getAttribute("loading") !== "lazy").map((i) => i.getAttribute("src")),
+    ).toEqual(["/landing/logo-hs-branco.png", "/landing/topo-phoebus.webp"]);
+  });
+});
+
+describe("LandingPage — isolada do tema do sistema", () => {
+  const DIR = resolve(process.cwd(), "src/pages/landing");
+  const fontes = readdirSync(DIR)
+    .filter((n) => /\.tsx?$/.test(n))
+    .map((n) => [n, readFileSync(resolve(DIR, n), "utf-8")] as const);
+
+  it.each(fontes)("%s não usa dark: nem token semântico do tema", (_nome, texto) => {
+    expect(texto).not.toMatch(/\bdark:/);
+    expect(texto).not.toMatch(/\b(?:bg|text|border|ring)-(?:surface|conteudo|borda|primary|action)\b/);
+  });
+
+  it("o invólucro fixa o esquema claro", () => {
+    const { container } = montar();
+    expect(container.firstElementChild?.className).toContain("[color-scheme:light]");
+  });
+});
