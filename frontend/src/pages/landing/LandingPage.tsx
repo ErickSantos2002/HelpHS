@@ -5,6 +5,7 @@ import { Clientes } from "./Clientes";
 import { ComoFunciona } from "./ComoFunciona";
 import { Comparativo } from "./Comparativo";
 import { Numeros } from "./Numeros";
+import { Segmentos } from "./Segmentos";
 import { Servicos } from "./Servicos";
 import { Topo } from "./Topo";
 
@@ -32,6 +33,7 @@ export default function LandingPage() {
         <Comparativo />
         <Aparelhos />
         <Servicos />
+        <Segmentos />
       </main>
     </div>
   );

@@ -14,7 +14,13 @@ vi.mock("../../../pages/landing/conteudo", async (original) => ({
 }));
 
 import LandingPage from "../../../pages/landing/LandingPage";
-import { APARELHOS, COMPARATIVO, LOGOS, SITE_HS_URL } from "../../../pages/landing/conteudo";
+import {
+  APARELHOS,
+  COMPARATIVO,
+  LOGOS,
+  SEGMENTOS,
+  SITE_HS_URL,
+} from "../../../pages/landing/conteudo";
 import { CONSULTA_CERTIFICADOS_URL } from "../../../lib/linksExternos";
 
 function EspiaLogin() {
@@ -220,6 +226,18 @@ describe("LandingPage — serviços", () => {
       "href",
       CONSULTA_CERTIFICADOS_URL,
     );
+  });
+});
+
+describe("LandingPage — segmentos", () => {
+  it("os 8 segmentos, só com ícone e nome, e o ícone é decorativo (P5)", () => {
+    montar();
+    const secao = screen.getByRole("region", { name: "Segmentos atendidos" });
+    const itens = within(secao).getAllByRole("listitem");
+    expect(itens.map((li) => li.textContent)).toEqual(SEGMENTOS.map((s) => s.nome));
+    for (const li of itens) {
+      expect(li.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    }
   });
 });
 
