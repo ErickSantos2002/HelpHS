@@ -341,7 +341,12 @@ export const CHAMADA_FINAL = {
 export const RODAPE = {
   assinatura: "Suporte técnico dos aparelhos Health & Safety.",
   whatsapp: "WhatsApp (81) 9 9118-9612",
-  email: "cs@healthsafety.com.br",
+  // O suporte responde dúvidas; o CS agenda serviço, recebe aparelho e cuida
+  // da manutenção (definido em 22/12/2026).
+  emails: [
+    { rotulo: "Suporte e dúvidas", endereco: "suporte@healthsafety.com.br" },
+    { rotulo: "Serviços e manutenção", endereco: "cs@healthsafety.com.br" },
+  ],
   horario: "Segunda a sexta, das 8h às 17h",
   instagram: "Instagram @healthsafety.oficial",
   youtube: "YouTube @healthsafety.oficial",

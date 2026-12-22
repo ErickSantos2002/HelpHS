@@ -35,7 +35,7 @@ export function NaPalavraDeQuemUsa({
             <li
               key={i}
               className={cn(
-                "rounded-[14px] border bg-white p-[26px]",
+                "rounded-[14px] border bg-white p-[26px] text-center lg:text-left",
                 exemplo ? "border-dashed border-hs-haze" : "border-hs-line"
               )}
             >

@@ -18,7 +18,7 @@ export function Rodape() {
   return (
     <footer className="bg-hs-footer pb-8 pt-12 text-sm text-hs-line">
       <div className={LARGURA}>
-        <div className="flex flex-wrap items-start justify-between gap-7 [&_p]:mb-1.5">
+        <div className="flex flex-col items-center gap-7 text-center md:flex-row md:flex-wrap md:items-start md:justify-between md:text-left [&_p]:mb-1.5">
           <div>
             <img
               src={IMAGENS.logoBranco}
@@ -26,7 +26,7 @@ export function Rodape() {
               width={359}
               height={220}
               loading="lazy"
-              className="mb-3 h-[34px] w-auto"
+              className="mx-auto mb-3 h-[34px] w-auto md:mx-0"
             />
             <p>{RODAPE.assinatura}</p>
           </div>
@@ -35,7 +35,11 @@ export function Rodape() {
               <strong className="text-white">Atendimento</strong>
             </p>
             <p>{RODAPE.whatsapp}</p>
-            <p>{RODAPE.email}</p>
+            {RODAPE.emails.map((email) => (
+              <p key={email.endereco}>
+                {email.rotulo}: {email.endereco}
+              </p>
+            ))}
             <p>{RODAPE.horario}</p>
           </div>
           <div>
@@ -51,7 +55,7 @@ export function Rodape() {
             <p>{RODAPE.youtube}</p>
           </div>
         </div>
-        <div className="mt-8 flex flex-wrap justify-between gap-x-5 gap-y-2 border-t border-white/10 pt-5">
+        <div className="mt-8 flex flex-col items-center gap-x-5 gap-y-2 border-t border-white/10 pt-5 text-center md:flex-row md:flex-wrap md:justify-between md:text-left">
           <span>© {new Date().getFullYear()} Health &amp; Safety · HelpHS</span>
           <span>
             <Link to="/privacidade" className={LINK}>

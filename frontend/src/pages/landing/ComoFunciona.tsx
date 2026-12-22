@@ -22,10 +22,10 @@ export function ComoFunciona() {
         />
         <ol className="mt-12 grid gap-7 sm:grid-cols-2 lg:grid-cols-4">
           {PASSOS.map((passo, i) => (
-            <li key={passo.titulo}>
+            <li key={passo.titulo} className="text-center sm:text-left">
               <span
                 aria-hidden="true"
-                className="mb-4 grid h-11 w-11 place-items-center rounded-full bg-hs-navy font-extrabold text-white"
+                className="mx-auto mb-4 grid h-11 w-11 place-items-center rounded-full sm:mx-0 bg-hs-navy font-extrabold text-white"
               >
                 {i + 1}
               </span>

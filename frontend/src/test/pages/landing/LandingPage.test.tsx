@@ -369,7 +369,10 @@ describe("LandingPage — rodapé", () => {
     montar();
     const rodape = screen.getByRole("contentinfo");
     expect(rodape).toHaveTextContent("WhatsApp (81) 9 9118-9612");
-    expect(rodape).toHaveTextContent("cs@healthsafety.com.br");
+    // Dois e-mails: o do suporte para dúvidas e o do CS para agendar serviço,
+    // mandar aparelho ou manutenção (pedido de 22/12/2026).
+    expect(rodape).toHaveTextContent("Suporte e dúvidas: suporte@healthsafety.com.br");
+    expect(rodape).toHaveTextContent("Serviços e manutenção: cs@healthsafety.com.br");
     expect(rodape).toHaveTextContent("Segunda a sexta, das 8h às 17h");
     expect(within(rodape).getByRole("link", { name: "Política de Privacidade" })).toHaveAttribute(
       "href",
@@ -385,6 +388,72 @@ describe("LandingPage — rodapé", () => {
     montar();
     expect(screen.getByRole("contentinfo").textContent).not.toMatch(
       /\bCEP\b|\bRua\b|\bAv\.|Recife/
+    );
+  });
+});
+
+/**
+ * No celular, o que fica um embaixo do outro vem centralizado (pedido de
+ * 22/12/2026, com prints). Cada seção volta à esquerda na largura em que a
+ * grade abre colunas, para o computador ficar como estava.
+ */
+describe("LandingPage — no celular, o que fica empilhado vem centralizado", () => {
+  const classes = (el: Element | null) => (el?.className ?? "").split(/\s+/);
+
+  it("os passos de como funciona, até abrirem duas colunas (sm)", () => {
+    const { container } = montar();
+    const passos = container.querySelectorAll("#como-funciona li");
+    expect(passos).toHaveLength(4);
+    for (const passo of passos) {
+      expect(classes(passo)).toEqual(expect.arrayContaining(["text-center", "sm:text-left"]));
+      expect(classes(passo.firstElementChild)).toEqual(
+        expect.arrayContaining(["mx-auto", "sm:mx-0"])
+      );
+    }
+  });
+
+  it("os cards de serviço, até abrirem três colunas (md)", () => {
+    montar();
+    const secao = screen.getByRole("region", { name: "Além do chamado" });
+    const titulos = within(secao).getAllByRole("heading", { level: 3 });
+    expect(titulos).toHaveLength(4);
+    for (const titulo of titulos) {
+      const icone = titulo.previousElementSibling;
+      expect(classes(icone)).toEqual(expect.arrayContaining(["mx-auto", "md:mx-0"]));
+      const card = titulo.closest('[class*="rounded-[14px]"]');
+      expect(classes(card)).toEqual(expect.arrayContaining(["text-center", "md:text-left"]));
+    }
+  });
+
+  it("os depoimentos, até abrirem três colunas (lg)", () => {
+    montar(HOMOLOGACAO);
+    const secao = screen.getByRole("region", { name: "Na palavra de quem usa" });
+    const cards = within(secao).getAllByRole("listitem");
+    expect(cards.length).toBeGreaterThan(0);
+    for (const card of cards) {
+      expect(classes(card)).toEqual(expect.arrayContaining(["text-center", "lg:text-left"]));
+    }
+  });
+
+  it("o rodapé, até as colunas caberem lado a lado (md)", () => {
+    montar();
+    const rodape = screen.getByRole("contentinfo");
+    const colunas = rodape.querySelector("div > div");
+    expect(classes(colunas)).toEqual(
+      expect.arrayContaining([
+        "flex-col",
+        "items-center",
+        "text-center",
+        "md:flex-row",
+        "md:text-left",
+      ])
+    );
+    expect(classes(within(rodape).getByRole("img"))).toEqual(
+      expect.arrayContaining(["mx-auto", "md:mx-0"])
+    );
+    const linhaDeBaixo = within(rodape).getByText(/© \d{4} Health & Safety/).parentElement;
+    expect(classes(linhaDeBaixo)).toEqual(
+      expect.arrayContaining(["flex-col", "items-center", "text-center", "md:flex-row"])
     );
   });
 });

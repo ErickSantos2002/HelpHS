@@ -7,7 +7,7 @@ import { Titulo } from "./Titulo";
 /** O quadrado azul-claro com o ícone de cada serviço. Os traços são os da prévia. */
 function Icone({ children }: { children: ReactNode }) {
   return (
-    <span className="mb-3.5 grid h-11 w-11 place-items-center rounded-[10px] bg-hs-ice text-hs-blue">
+    <span className="mx-auto mb-3.5 grid h-11 w-11 place-items-center rounded-[10px] bg-hs-ice text-hs-blue md:mx-0">
       <svg
         width="22"
         height="22"
@@ -44,7 +44,7 @@ const ICONES_DOS_CARDS: ReactNode[] = [
   </>,
 ];
 
-const CARD = "rounded-[14px] border border-hs-line bg-white p-7";
+const CARD = "rounded-[14px] border border-hs-line bg-white p-7 text-center md:text-left";
 
 /**
  * Seção 8: "Além do chamado" (P5). Calibração & Reparos ocupa a largura toda,
