@@ -40,6 +40,7 @@ const TITULOS_DAS_SECOES: string[] = [
   "Do chamado aberto ao aparelho funcionando",
   "Suporte com começo, meio e fim",
   "Suporte para toda a linha",
+  "Além do chamado",
 ];
 
 describe("LandingPage — títulos", () => {
@@ -81,7 +82,7 @@ describe("LandingPage — caminhos para o login", () => {
 });
 
 /** Os links para fora do Help, na ordem em que aparecem na página. */
-const LINKS_DE_FORA: string[] = [CONSULTA_CERTIFICADOS_URL, SITE_HS_URL];
+const LINKS_DE_FORA: string[] = [CONSULTA_CERTIFICADOS_URL, SITE_HS_URL, CONSULTA_CERTIFICADOS_URL];
 
 describe("LandingPage — links de fora", () => {
   it("os links de fora, na ordem da página", () => {
@@ -198,6 +199,27 @@ describe("LandingPage — aparelhos", () => {
     expect(
       screen.getByRole("link", { name: /Conheça a linha completa no site da Health & Safety/ }),
     ).toHaveAttribute("href", SITE_HS_URL);
+  });
+});
+
+describe("LandingPage — serviços", () => {
+  it("Calibração & Reparos em destaque, com a foto do módulo, e os três cards (P5)", () => {
+    montar();
+    const secao = screen.getByRole("region", { name: "Além do chamado" });
+    expect(within(secao).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+      "Calibração & Reparos",
+      "Cursos de Utilização",
+      "App de Gestão",
+      "Integração",
+    ]);
+    expect(within(secao).getByRole("img", { name: "Módulo de medição trocável do Phoebus" })).toHaveAttribute(
+      "src",
+      "/landing/modulo-calibracao.jpg",
+    );
+    expect(within(secao).getByRole("link", { name: /Consultar certificado/ })).toHaveAttribute(
+      "href",
+      CONSULTA_CERTIFICADOS_URL,
+    );
   });
 });
 
