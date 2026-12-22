@@ -210,10 +210,38 @@ export default {
           DEFAULT: tk("--border-color"),
           muted: tk("--border-muted"),
         },
+
+        // Paleta da landing (spec de 21/12/2026). São cores FIXAS, fora dos tokens
+        // de tema: a landing é sempre clara e não muda com o modo escuro do
+        // sistema. O prefixo `hs-` não colide com os tokens semânticos. Os pares
+        // usados são medidos em src/test/pages/landing/paleta.test.ts, porque a
+        // varredura de contraste não vê estas classes.
+        hs: {
+          ink: "#0F1E2E",
+          muted: "#4A5B6D",
+          navy: "#081E33",
+          "navy-2": "#0D2E4D",
+          glow: "#12406A",
+          mist: "#EDF2F7",
+          ice: "#E3EEF7",
+          blue: "#1A71A8",
+          "blue-dark": "#155C89",
+          sky: "#7CC0EC",
+          haze: "#C9D6E3",
+          line: "#D8E1EA",
+          footer: "#06172A",
+          green: "#5FD08A",
+          aviso: "#FFF4D6",
+          "aviso-texto": "#5C4300",
+          "aviso-borda": "#F0DDA6",
+        },
       },
       fontFamily: {
         sans: ["var(--font-sans)"],
         mono: ["var(--font-mono)"],
+        // Só a landing usa. A fonte é importada no chunk dela, então o sistema
+        // não a baixa.
+        hs: ['"Plus Jakarta Sans Variable"', "system-ui", "sans-serif"],
       },
       borderRadius: {
         lg: "var(--radius-lg)",
@@ -228,9 +256,17 @@ export default {
           "0%, 100%": { transform: "scale(1)", filter: "drop-shadow(0 0 0px rgba(14,165,233,0))" },
           "50%": { transform: "scale(1.06)", filter: "drop-shadow(0 0 10px rgba(14,165,233,0.55))" },
         },
+        // As faixas que passam na landing. A lista é renderizada duas vezes: ir
+        // até -50% é andar exatamente uma cópia, e o loop não tem emenda.
+        faixa: {
+          from: { transform: "translateX(0)" },
+          to: { transform: "translateX(-50%)" },
+        },
       },
       animation: {
         "logo-pulse": "logo-pulse 3s ease-in-out infinite",
+        "faixa-logos": "faixa 45s linear infinite",
+        "faixa-aparelhos": "faixa 60s linear infinite reverse",
       },
       // O corpo dos artigos da Base de Conhecimento (`ArtigoMarkdown`). Antes
       // do plugin, as classes `prose-*` das telas não geravam CSS nenhum, e o

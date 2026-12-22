@@ -122,5 +122,18 @@ export function contraste(
   return (maior + 0.05) / (menor + 0.05);
 }
 
+/**
+ * Razão de contraste entre duas cores literais e opacas (`#RRGGBB`).
+ *
+ * Para a paleta fixa da landing (`hs-*`), que não passa pelos tokens do
+ * design system e por isso não tem tema.
+ */
+export function contrasteEntreCores(fundo: string, texto: string): number {
+  const [maior, menor] = [luminancia(paraRGBA(fundo)), luminancia(paraRGBA(texto))].sort(
+    (a, b) => b - a,
+  );
+  return (maior + 0.05) / (menor + 0.05);
+}
+
 /** Piso da §21 para texto normal. */
 export const AA = 4.5;
