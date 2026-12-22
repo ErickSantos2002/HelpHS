@@ -31,7 +31,7 @@
 
 ---
 
-### Tarefa 1: barra fixa com as 4 seções
+### Task 1: barra fixa com as 4 seções
 
 **Arquivos:**
 - Criar: `frontend/src/pages/landing/BarraDoTopo.tsx`
@@ -108,7 +108,7 @@ it("quem recarrega no meio da página já vê a barra sólida", () => {
 
 - [ ] **Passo 5: commit.** `feat: topo da landing fixo, com as quatro seções`.
 
-### Tarefa 2: menu ☰ no celular
+### Task 2: menu ☰ no celular
 
 **Arquivos:**
 - Alterar: `frontend/src/pages/landing/BarraDoTopo.tsx`
@@ -144,7 +144,7 @@ it("quem recarrega no meio da página já vê a barra sólida", () => {
 
 - [ ] **Passo 5: commit.** `feat: menu das seções no celular, no topo da landing`.
 
-### Tarefa 3: seção atual marcada e rolagem que não esconde o título
+### Task 3: seção atual marcada e rolagem que não esconde o título
 
 **Arquivos:**
 - Alterar:
@@ -183,7 +183,7 @@ it("quem recarrega no meio da página já vê a barra sólida", () => {
 
 - [ ] **Passo 5: commit.** `feat: topo da landing marca a seção na tela e não cobre o título`.
 
-### Tarefa 4: conferência no navegador
+### Task 4: conferência no navegador
 
 Sem código novo, a menos que a conferência ache algo. Nesse caso, o achado ganha teste que falha primeiro e um commit `fix:` próprio.
 
