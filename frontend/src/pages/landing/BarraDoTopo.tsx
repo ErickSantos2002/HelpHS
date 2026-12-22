@@ -58,12 +58,13 @@ function useRolagem(ids: readonly string[]) {
  * seções brancas.
  *
  * Abaixo de `md` (768px) as seções vão para o menu ☰, que abre logo abaixo
- * da barra e fecha ao tocar numa seção, no ✕ ou com Esc. O "Entrar" continua
- * à vista. Decidido em 22/12/2026.
+ * da barra e fecha ao tocar numa seção, no ✕, com Esc ou ao tocar fora da
+ * barra. O "Entrar" continua à vista. Decidido em 22/12/2026.
  */
 export function BarraDoTopo() {
   const { rolou, secaoAtual } = useRolagem(IDS_DO_MENU);
   const [menuAberto, setMenuAberto] = useState(false);
+  const barra = useRef<HTMLDivElement>(null);
   const botaoDoMenu = useRef<HTMLButtonElement>(null);
   const idDoPainel = useId();
 
@@ -74,12 +75,22 @@ export function BarraDoTopo() {
       setMenuAberto(false);
       botaoDoMenu.current?.focus();
     };
+    // Tocar fora da barra (o painel mora dentro dela) fecha o menu, sem
+    // mexer no foco: o toque segue para o que estiver embaixo.
+    const aoTocar = (e: PointerEvent) => {
+      if (!barra.current?.contains(e.target as Node)) setMenuAberto(false);
+    };
     document.addEventListener("keydown", aoTeclar);
-    return () => document.removeEventListener("keydown", aoTeclar);
+    document.addEventListener("pointerdown", aoTocar);
+    return () => {
+      document.removeEventListener("keydown", aoTeclar);
+      document.removeEventListener("pointerdown", aoTocar);
+    };
   }, [menuAberto]);
 
   return (
     <div
+      ref={barra}
       data-testid="barra-do-topo"
       className={cn(
         "fixed inset-x-0 top-0 z-50 transition-[background-color,box-shadow] motion-reduce:transition-none",
@@ -167,8 +178,11 @@ export function BarraDoTopo() {
                   aria-current={secaoAtual === id ? "location" : undefined}
                   onClick={() => setMenuAberto(false)}
                   className={cn(
-                    "block px-[18px] py-4 text-[17px] font-semibold hover:bg-white/10 hover:text-white hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white",
-                    secaoAtual === id ? "text-hs-sky" : "text-white"
+                    "relative block px-[18px] py-4 text-[17px] font-semibold hover:bg-white/10 hover:text-white hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white",
+                    // A seção marcada ganha um traço do lado, e não só a cor.
+                    secaoAtual === id
+                      ? "text-hs-sky before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-hs-sky"
+                      : "text-white"
                   )}
                 >
                   {rotulo}

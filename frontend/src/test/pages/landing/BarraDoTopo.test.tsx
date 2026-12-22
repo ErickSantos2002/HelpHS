@@ -180,6 +180,24 @@ describe("Topo fixo — o menu do celular", () => {
     expect(painel()).toBeNull();
   });
 
+  // Pedido em 22/12/2026: tocar fora do menu também fecha.
+  it("tocar fora do menu fecha", async () => {
+    montar();
+    await userEvent.click(botaoDoMenu());
+    await userEvent.click(screen.getByRole("heading", { level: 1 }));
+    expect(botaoDoMenu()).toHaveAttribute("aria-expanded", "false");
+    expect(painel()).toBeNull();
+  });
+
+  it("tocar na própria barra (no logo) não fecha o menu", async () => {
+    montar();
+    await userEvent.click(botaoDoMenu());
+    await userEvent.click(
+      within(screen.getByTestId("barra-do-topo")).getByAltText("Health & Safety")
+    );
+    expect(botaoDoMenu()).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("o ✕ fecha o menu", async () => {
     montar();
     await userEvent.click(botaoDoMenu());
@@ -291,6 +309,24 @@ describe("Topo fixo — a seção na tela", () => {
     await userEvent.click(botao);
     const painel = document.getElementById(botao.getAttribute("aria-controls")!)!;
     expect(marcados(painel)).toEqual(["Dúvidas"]);
+  });
+
+  // Pedido em 22/12/2026: no menu do celular a seção marcada não fica só
+  // na cor (azul-claro contra branco quase não se distingue para quem tem
+  // dificuldade com cores). Ganha um traço do lado, como o de baixo no
+  // computador.
+  it("no menu do celular a seção marcada tem um traço, não só a cor", async () => {
+    montar();
+    seccaoNaTela("aparelhos");
+    rolarAte(1500);
+    const botao = screen.getByRole("button", { name: "Menu" });
+    await userEvent.click(botao);
+    const painel = document.getElementById(botao.getAttribute("aria-controls")!)!;
+    const comTraco = within(painel)
+      .getAllByRole("link")
+      .filter((l) => classes(l).includes("before:bg-hs-sky"))
+      .map((l) => l.textContent);
+    expect(comTraco).toEqual(["Aparelhos"]);
   });
 
   it("o invólucro da landing tem a marca que o CSS da rolagem usa", () => {
