@@ -20,6 +20,7 @@ import {
   FAQ,
   LOGOS,
   SEGMENTOS,
+  SELOS,
   SITE_HS_URL,
   VIDEOS,
 } from "../../../pages/landing/conteudo";
@@ -55,6 +56,7 @@ const TITULOS_DAS_SECOES: string[] = [
   "Veja os aparelhos em ação",
   "Na palavra de quem usa",
   "Perguntas frequentes",
+  "Certificações da Health & Safety",
 ];
 
 describe("LandingPage — títulos", () => {
@@ -306,6 +308,20 @@ describe("LandingPage — perguntas", () => {
     expect(screen.getByRole("link", { name: /^consulta de certificados/ })).toHaveAttribute(
       "href",
       CONSULTA_CERTIFICADOS_URL,
+    );
+  });
+});
+
+describe("LandingPage — selos", () => {
+  it("os 3 selos, cada um com a imagem e a legenda", () => {
+    montar();
+    const secao = screen.getByRole("region", { name: "Certificações da Health & Safety" });
+    const figuras = within(secao).getAllByRole("figure");
+    expect(figuras.map((f) => within(f).getByRole("img").getAttribute("alt"))).toEqual(
+      SELOS.map((s) => s.alt),
+    );
+    expect(figuras.map((f) => f.querySelector("figcaption")?.textContent)).toEqual(
+      SELOS.map((s) => s.nome),
     );
   });
 });

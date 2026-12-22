@@ -10,6 +10,7 @@ import { NaPalavraDeQuemUsa } from "./NaPalavraDeQuemUsa";
 import { Numeros } from "./Numeros";
 import { Perguntas } from "./Perguntas";
 import { Segmentos } from "./Segmentos";
+import { Selos } from "./Selos";
 import { Servicos } from "./Servicos";
 import { Topo } from "./Topo";
 import { VideosEmAcao } from "./VideosEmAcao";
@@ -47,6 +48,7 @@ export default function LandingPage({ host = window.location.hostname }: { host?
         <VideosEmAcao />
         {depoimentos && <NaPalavraDeQuemUsa {...depoimentos} />}
         <Perguntas />
+        <Selos />
       </main>
     </div>
   );
