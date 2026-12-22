@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Aparelhos } from "./Aparelhos";
 import { AtalhoCertificados } from "./AtalhoCertificados";
 import { ChamadaFinal } from "./ChamadaFinal";
@@ -37,11 +38,26 @@ import { VideosEmAcao } from "./VideosEmAcao";
  * `data-landing` é a marca que o `index.css` usa para a rolagem até uma
  * seção parar abaixo do topo fixo.
  *
+ * Quem abre um endereço com a seção (`/#duvidas`) cai nela: o navegador
+ * procura a âncora antes de a landing carregar (ela vem em partes) e abria
+ * a página no alto, então a landing leva até lá quando monta, sem animação.
+ * A barra fixa não cobre o título, por causa do `scroll-padding-top`.
+ *
  * O canto inferior direito fica vazio nesta etapa: o lugar é da Helô
  * (etapa 2).
  */
 export default function LandingPage({ host = window.location.hostname }: { host?: string }) {
   const depoimentos = depoimentosParaExibir(host, DEPOIMENTOS_REAIS, DEPOIMENTOS_EXEMPLO);
+
+  useEffect(() => {
+    let id: string;
+    try {
+      id = decodeURIComponent(window.location.hash.slice(1));
+    } catch {
+      return; // `#%` e afins: endereço malformado, a página abre no alto.
+    }
+    if (id) document.getElementById(id)?.scrollIntoView({ behavior: "instant" });
+  }, []);
 
   return (
     <div

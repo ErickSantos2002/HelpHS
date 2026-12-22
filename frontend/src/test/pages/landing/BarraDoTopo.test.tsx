@@ -334,3 +334,47 @@ describe("Topo fixo — a seção na tela", () => {
     expect(container.firstElementChild).toHaveAttribute("data-landing");
   });
 });
+
+/**
+ * Endereço com a seção (`/#duvidas`) aberto do zero: o navegador procura a
+ * âncora antes de a landing carregar (ela vem em partes), e a página abria no
+ * alto. A landing leva até a seção quando monta. Pedido em 22/12/2026.
+ */
+describe("Topo fixo — link direto para uma seção", () => {
+  function rolagensAte(hash: string) {
+    window.history.replaceState(null, "", `/${hash}`);
+    const alvos: { id: string; opcoes: unknown }[] = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
+      this: Element,
+      opcoes?: boolean | ScrollIntoViewOptions
+    ) {
+      alvos.push({ id: this.id, opcoes });
+    });
+    montar();
+    return alvos;
+  }
+
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("quem abre o endereço com #duvidas cai direto na seção, sem animação", () => {
+    expect(rolagensAte("#duvidas")).toContainEqual({
+      id: "duvidas",
+      opcoes: { behavior: "instant" },
+    });
+  });
+
+  it("sem # no endereço, a página abre no alto", () => {
+    expect(rolagensAte("")).toEqual([]);
+  });
+
+  it("um # que não é de nenhuma seção não faz nada", () => {
+    expect(rolagensAte("#nao-existe")).toEqual([]);
+  });
+
+  it("um # malformado não quebra a página", () => {
+    expect(rolagensAte("#%")).toEqual([]);
+    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
+  });
+});
