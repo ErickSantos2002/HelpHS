@@ -4,7 +4,7 @@ import { LARGURA } from "./layout";
 import { LinkExterno } from "./LinkExterno";
 
 const LINK =
-  "rounded text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white";
+  "rounded text-white hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white";
 
 /**
  * Seção 15: o rodapé.

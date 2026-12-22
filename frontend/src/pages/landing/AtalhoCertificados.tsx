@@ -32,7 +32,7 @@ export function AtalhoCertificados() {
         <span>{ATALHO_CERTIFICADOS.texto}</span>
         <LinkExterno
           href={ATALHO_CERTIFICADOS.href}
-          className="rounded font-bold text-hs-blue hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue"
+          className="rounded font-bold text-hs-blue hover:text-hs-blue hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue"
         >
           {ATALHO_CERTIFICADOS.link} <span aria-hidden="true">→</span>
         </LinkExterno>

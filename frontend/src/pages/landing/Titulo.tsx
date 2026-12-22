@@ -21,7 +21,7 @@ export function Titulo({
       <p className="text-[13px] font-bold uppercase tracking-[0.12em] text-hs-blue">{rotulo}</p>
       <h2
         id={id}
-        className="mt-3 text-[26px] font-extrabold leading-[1.2] tracking-[-0.01em] md:text-[32px] lg:text-[36px]"
+        className="mt-3 text-[26px] font-extrabold text-hs-ink leading-[1.2] tracking-[-0.01em] md:text-[32px] lg:text-[36px]"
       >
         {titulo}
       </h2>

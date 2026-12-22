@@ -428,4 +428,37 @@ describe("LandingPage — isolada do tema do sistema", () => {
     const { container } = montar();
     expect(container.firstElementChild?.className).toContain("[color-scheme:light]");
   });
+
+  // O `base.css` do design system pinta `h1, h2, h3, h4` com a cor de título
+  // do tema. Herdar a cor da seção não basta: a regra do título vence a
+  // herança, e no tema escuro o título saía quase branco sobre o fundo branco.
+  // Achado na conferência na tela da Tarefa 12, porque o happy-dom não carrega
+  // o CSS global. Por isso cada título declara a própria cor.
+  it("todo título declara a própria cor, da paleta da landing", () => {
+    const { container } = montar(HOMOLOGACAO);
+    const titulos = [...container.querySelectorAll("h1, h2, h3, h4")];
+    expect(titulos.length).toBeGreaterThan(0);
+    for (const titulo of titulos) {
+      expect(titulo.className, titulo.textContent ?? "").toMatch(
+        /(^|\s)text-(hs-[a-z0-9-]+|white)(\s|$)/
+      );
+    }
+  });
+
+  // O mesmo `base.css` pinta `a:hover` com a cor de link do tema e sublinha.
+  // Uma classe solta como `text-white` perde para `a:hover`, que é mais
+  // específico. Por isso cada link declara a cor do hover, e também se ganha
+  // ou não o sublinhado, porque botão sublinhado no hover destoa da prévia.
+  it("todo link declara a cor e o sublinhado do hover", () => {
+    const { container } = montar(HOMOLOGACAO);
+    const links = [...container.querySelectorAll("a")];
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) {
+      const nome = link.textContent ?? "";
+      expect(link.className, nome).toMatch(/(^|\s)hover:text-(hs-[a-z0-9-]+|white)(\s|$)/);
+      expect(link.className, nome).toMatch(
+        /(^|\s)(underline|hover:underline|hover:no-underline)(\s|$)/
+      );
+    }
+  });
 });

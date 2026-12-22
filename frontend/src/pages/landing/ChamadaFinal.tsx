@@ -14,7 +14,7 @@ export function ChamadaFinal() {
       <div className={`${COLUNA} px-[18px]`}>
         <h2
           id="chamada-final-titulo"
-          className="text-[26px] font-extrabold leading-[1.2] tracking-[-0.01em] md:text-[32px] lg:text-[36px]"
+          className="text-[26px] font-extrabold text-white leading-[1.2] tracking-[-0.01em] md:text-[32px] lg:text-[36px]"
         >
           {CHAMADA_FINAL.titulo}
         </h2>

@@ -32,7 +32,7 @@ export function Perguntas() {
                     ) : (
                       <LinkExterno
                         href={trecho.href}
-                        className="rounded font-semibold text-hs-blue underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue"
+                        className="rounded font-semibold text-hs-blue underline underline-offset-2 hover:text-hs-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue"
                       >
                         {trecho.texto}
                       </LinkExterno>

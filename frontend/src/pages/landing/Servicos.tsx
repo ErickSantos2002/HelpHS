@@ -68,12 +68,12 @@ export function Servicos() {
               <Icone>
                 <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z" />
               </Icone>
-              <h3 className="text-[19px] font-bold">{destaque.titulo}</h3>
+              <h3 className="text-[19px] font-bold text-hs-ink">{destaque.titulo}</h3>
               <p className="mt-2 text-[15px] text-hs-muted">{destaque.texto}</p>
               <p className="mt-2.5">
                 <LinkExterno
                   href={destaque.href}
-                  className="rounded font-bold text-hs-blue hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue"
+                  className="rounded font-bold text-hs-blue hover:text-hs-blue hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue"
                 >
                   {destaque.link} <span aria-hidden="true">→</span>
                 </LinkExterno>
@@ -91,7 +91,7 @@ export function Servicos() {
           {cards.map((card, i) => (
             <div key={card.titulo} className={CARD}>
               <Icone>{ICONES_DOS_CARDS[i]}</Icone>
-              <h3 className="text-[19px] font-bold">{card.titulo}</h3>
+              <h3 className="text-[19px] font-bold text-hs-ink">{card.titulo}</h3>
               <p className="mt-2 text-[15px] text-hs-muted">{card.texto}</p>
             </div>
           ))}

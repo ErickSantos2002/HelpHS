@@ -49,7 +49,7 @@ export function Aparelhos() {
       <p className="mt-8 px-[18px] text-center">
         <LinkExterno
           href={SITE_HS_URL}
-          className="rounded font-bold text-hs-blue hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue"
+          className="rounded font-bold text-hs-blue hover:text-hs-blue hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue"
         >
           {SECOES.aparelhos.maisLink} <span aria-hidden="true">→</span>
         </LinkExterno>

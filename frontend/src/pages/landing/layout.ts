@@ -12,14 +12,19 @@ export const COLUNA = "mx-auto w-full max-w-[704px]";
 /** Espaço vertical de uma seção comum. */
 export const SECAO = "py-16 lg:py-[88px]";
 
+/*
+ * O `base.css` do sistema pinta `a:hover` com a cor de link do tema e
+ * sublinha, e essa regra vence uma classe solta como `text-white`. Por isso o
+ * botão diz `hover:no-underline` e cada variante repete a cor no `hover:`.
+ */
 const BOTAO =
-  "inline-flex items-center justify-center gap-2 rounded-[10px] px-6 py-3.5 font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2";
+  "inline-flex items-center justify-center gap-2 rounded-[10px] px-6 py-3.5 font-bold transition-colors hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2";
 
 /** Botão azul, sobre o fundo escuro do topo. */
-export const BOTAO_PRINCIPAL = `${BOTAO} bg-hs-blue text-white hover:bg-hs-blue-dark focus-visible:ring-white focus-visible:ring-offset-hs-navy`;
+export const BOTAO_PRINCIPAL = `${BOTAO} bg-hs-blue text-white hover:bg-hs-blue-dark hover:text-white focus-visible:ring-white focus-visible:ring-offset-hs-navy`;
 
 /** Botão branco, sobre o fundo escuro da chamada final. */
-export const BOTAO_BRANCO = `${BOTAO} bg-white text-hs-navy hover:bg-hs-mist focus-visible:ring-white focus-visible:ring-offset-hs-navy`;
+export const BOTAO_BRANCO = `${BOTAO} bg-white text-hs-navy hover:bg-hs-mist hover:text-hs-navy focus-visible:ring-white focus-visible:ring-offset-hs-navy`;
 
 /**
  * O fundo escuro do topo e da chamada final: o azul-escuro em degradê, com

@@ -29,7 +29,7 @@ export function ComoFunciona() {
               >
                 {i + 1}
               </span>
-              <h3 className="text-lg font-bold">{passo.titulo}</h3>
+              <h3 className="text-lg font-bold text-hs-ink">{passo.titulo}</h3>
               <p className="mt-1.5 text-[15px] text-hs-muted">{passo.texto}</p>
             </li>
           ))}
