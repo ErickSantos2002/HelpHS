@@ -17,6 +17,7 @@ import LandingPage from "../../../pages/landing/LandingPage";
 import {
   APARELHOS,
   COMPARATIVO,
+  FAQ,
   LOGOS,
   SEGMENTOS,
   SITE_HS_URL,
@@ -53,6 +54,7 @@ const TITULOS_DAS_SECOES: string[] = [
   "Além do chamado",
   "Veja os aparelhos em ação",
   "Na palavra de quem usa",
+  "Perguntas frequentes",
 ];
 
 describe("LandingPage — títulos", () => {
@@ -95,7 +97,12 @@ describe("LandingPage — caminhos para o login", () => {
 });
 
 /** Os links para fora do Help, na ordem em que aparecem na página. */
-const LINKS_DE_FORA: string[] = [CONSULTA_CERTIFICADOS_URL, SITE_HS_URL, CONSULTA_CERTIFICADOS_URL];
+const LINKS_DE_FORA: string[] = [
+  CONSULTA_CERTIFICADOS_URL,
+  SITE_HS_URL,
+  CONSULTA_CERTIFICADOS_URL,
+  CONSULTA_CERTIFICADOS_URL,
+];
 
 describe("LandingPage — links de fora", () => {
   it("os links de fora, na ordem da página", () => {
@@ -111,6 +118,11 @@ describe("LandingPage — links de fora", () => {
       expect(a.getAttribute("rel")).toContain("noopener");
       expect(a).toHaveTextContent("(abre em outra aba)");
     }
+  });
+
+  it("a consulta de certificados aparece 3 vezes: atalho, serviços e perguntas (P11)", () => {
+    const { container } = montar();
+    expect(container.querySelectorAll(`a[href="${CONSULTA_CERTIFICADOS_URL}"]`)).toHaveLength(3);
   });
 
   it("o atalho dos certificados fica logo abaixo do topo (P11)", () => {
@@ -277,6 +289,24 @@ describe("LandingPage — depoimentos", () => {
     const secao = screen.getByRole("region", { name: "Na palavra de quem usa" });
     expect(within(secao).getByText("Exemplos: aparecem só na homologação")).toBeInTheDocument();
     expect(within(secao).getAllByText(/Texto de exemplo/)).toHaveLength(3);
+  });
+});
+
+describe("LandingPage — perguntas", () => {
+  it("as 8 perguntas, na ordem do conteúdo, em <details> (P9)", () => {
+    const { container } = montar();
+    const resumos = [...container.querySelectorAll("details > summary")].map((s) =>
+      s.textContent?.trim(),
+    );
+    expect(resumos).toEqual(FAQ.map((p) => p.pergunta));
+  });
+
+  it("a resposta do certificado leva à consulta", () => {
+    montar();
+    expect(screen.getByRole("link", { name: /^consulta de certificados/ })).toHaveAttribute(
+      "href",
+      CONSULTA_CERTIFICADOS_URL,
+    );
   });
 });
 

@@ -8,6 +8,7 @@ import { DEPOIMENTOS_EXEMPLO, DEPOIMENTOS_REAIS } from "./conteudo";
 import { depoimentosParaExibir } from "./depoimentos";
 import { NaPalavraDeQuemUsa } from "./NaPalavraDeQuemUsa";
 import { Numeros } from "./Numeros";
+import { Perguntas } from "./Perguntas";
 import { Segmentos } from "./Segmentos";
 import { Servicos } from "./Servicos";
 import { Topo } from "./Topo";
@@ -45,6 +46,7 @@ export default function LandingPage({ host = window.location.hostname }: { host?
         <Segmentos />
         <VideosEmAcao />
         {depoimentos && <NaPalavraDeQuemUsa {...depoimentos} />}
+        <Perguntas />
       </main>
     </div>
   );
