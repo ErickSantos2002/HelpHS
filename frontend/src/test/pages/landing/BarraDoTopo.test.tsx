@@ -82,6 +82,22 @@ describe("Topo fixo — a barra", () => {
     expect(classes(lista)).toEqual(expect.arrayContaining(["hidden", "md:flex"]));
   });
 
+  // Pedido em 22/12/2026: na barra fina, o Entrar do tamanho dos botões do
+  // topo (48px) parecia grande demais. Fica com 36px. O `cn` do projeto só
+  // junta classes (não é o tailwind-merge): se o tamanho grande do botão base
+  // continuasse na lista, ele venceria o pequeno no CSS.
+  it("o Entrar da barra é compacto, sem o tamanho grande do botão base", () => {
+    montar();
+    const entrar = within(screen.getByTestId("barra-do-topo")).getByRole("link", {
+      name: "Entrar",
+    });
+    expect(classes(entrar)).toEqual(
+      expect.arrayContaining(["px-4", "py-2", "text-sm", "leading-5"])
+    );
+    expect(classes(entrar)).not.toContain("px-6");
+    expect(classes(entrar)).not.toContain("py-3.5");
+  });
+
   it("o topo abre espaço para a barra, para o título não ficar embaixo dela", () => {
     montar();
     expect(classes(screen.getByRole("banner"))).toEqual(

@@ -24,15 +24,28 @@ export const ESPACO_DA_BARRA = "pt-[60px] md:pt-16";
  * O `base.css` do sistema pinta `a:hover` com a cor de link do tema e
  * sublinha, e essa regra vence uma classe solta como `text-white`. Por isso o
  * botão diz `hover:no-underline` e cada variante repete a cor no `hover:`.
+ *
+ * O tamanho fica fora do `BOTAO`: o `cn` do projeto só junta classes (não é
+ * o tailwind-merge), então um `py-2` somado a um `py-3.5` não troca um pelo
+ * outro — vence o que o CSS gerar por último.
  */
 const BOTAO =
-  "inline-flex items-center justify-center gap-2 rounded-[10px] px-6 py-3.5 font-bold transition-colors hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2";
+  "inline-flex items-center justify-center gap-2 rounded-[10px] font-bold transition-colors hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2";
+const TAMANHO = "px-6 py-3.5";
+const AZUL =
+  "bg-hs-blue text-white hover:bg-hs-blue-dark hover:text-white focus-visible:ring-white focus-visible:ring-offset-hs-navy";
 
 /** Botão azul, sobre o fundo escuro do topo. */
-export const BOTAO_PRINCIPAL = `${BOTAO} bg-hs-blue text-white hover:bg-hs-blue-dark hover:text-white focus-visible:ring-white focus-visible:ring-offset-hs-navy`;
+export const BOTAO_PRINCIPAL = `${BOTAO} ${TAMANHO} ${AZUL}`;
+
+/**
+ * O botão azul pequeno (36px) do "Entrar" no topo fixo, que tem 60–64px.
+ * Pedido em 22/12/2026.
+ */
+export const BOTAO_PRINCIPAL_COMPACTO = `${BOTAO} px-4 py-2 text-sm leading-5 ${AZUL}`;
 
 /** Botão branco, sobre o fundo escuro da chamada final. */
-export const BOTAO_BRANCO = `${BOTAO} bg-white text-hs-navy hover:bg-hs-mist hover:text-hs-navy focus-visible:ring-white focus-visible:ring-offset-hs-navy`;
+export const BOTAO_BRANCO = `${BOTAO} ${TAMANHO} bg-white text-hs-navy hover:bg-hs-mist hover:text-hs-navy focus-visible:ring-white focus-visible:ring-offset-hs-navy`;
 
 /**
  * O fundo escuro do topo e da chamada final: o azul-escuro em degradê, com

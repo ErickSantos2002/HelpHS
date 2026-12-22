@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/utils";
 import { IMAGENS, MENU_DA_LANDING } from "./conteudo";
-import { ALTURA_DA_BARRA, BOTAO_PRINCIPAL, LARGURA } from "./layout";
+import { ALTURA_DA_BARRA, BOTAO_PRINCIPAL_COMPACTO, LARGURA } from "./layout";
 
 const IDS_DO_MENU = MENU_DA_LANDING.map(({ id }) => id);
 
@@ -118,7 +118,7 @@ export function BarraDoTopo() {
         </nav>
 
         <div className="flex items-center gap-2">
-          <Link to="/login" className={cn(BOTAO_PRINCIPAL, "px-5 py-2.5 text-[15px]")}>
+          <Link to="/login" className={BOTAO_PRINCIPAL_COMPACTO}>
             Entrar
           </Link>
           <button
