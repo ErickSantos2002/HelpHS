@@ -54,7 +54,7 @@ const CARD = "rounded-[14px] border border-hs-line bg-white p-7 text-center md:t
 export function Servicos() {
   const { destaque, cards } = SERVICOS;
   return (
-    <section aria-labelledby="servicos-titulo" className={`bg-hs-mist ${SECAO}`}>
+    <section id="servicos" aria-labelledby="servicos-titulo" className={`bg-hs-mist ${SECAO}`}>
       <div className={LARGURA}>
         <Titulo
           id="servicos-titulo"

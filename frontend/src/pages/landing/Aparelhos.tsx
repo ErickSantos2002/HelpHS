@@ -11,7 +11,7 @@ import { Titulo } from "./Titulo";
  */
 export function Aparelhos() {
   return (
-    <section aria-labelledby="aparelhos-titulo" className={`bg-white ${SECAO}`}>
+    <section id="aparelhos" aria-labelledby="aparelhos-titulo" className={`bg-white ${SECAO}`}>
       <div className={LARGURA}>
         <Titulo
           id="aparelhos-titulo"

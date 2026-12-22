@@ -327,6 +327,19 @@ export const SECOES = {
   },
 } as const;
 
+/**
+ * As seções do menu do topo fixo, na ordem da página, com o `id` de cada
+ * `<section>`. Ficaram de fora os depoimentos (somem na produção sem
+ * depoimento real), o contato e os certificados (já têm a faixa logo abaixo
+ * do topo). Decidido em 22/12/2026.
+ */
+export const MENU_DA_LANDING = [
+  { id: "como-funciona", rotulo: "Como funciona" },
+  { id: "aparelhos", rotulo: "Aparelhos" },
+  { id: "servicos", rotulo: "Serviços" },
+  { id: "duvidas", rotulo: "Dúvidas" },
+] as const;
+
 export const CHAMADA_FINAL = {
   titulo: "Precisa de suporte?",
   texto: "Entre no Help e abra um chamado. Um técnico da Health & Safety assume o seu caso.",

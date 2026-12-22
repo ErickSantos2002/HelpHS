@@ -12,6 +12,14 @@ export const COLUNA = "mx-auto w-full max-w-[704px]";
 /** Espaço vertical de uma seção comum. */
 export const SECAO = "py-16 lg:py-[88px]";
 
+/**
+ * A altura do topo fixo: 60px no celular e 64px a partir de `md`, abaixo de
+ * um décimo da tela. O topo da página abre o mesmo espaço em cima, para o
+ * título não começar embaixo da barra.
+ */
+export const ALTURA_DA_BARRA = "h-[60px] md:h-16";
+export const ESPACO_DA_BARRA = "pt-[60px] md:pt-16";
+
 /*
  * O `base.css` do sistema pinta `a:hover` com a cor de link do tema e
  * sublinha, e essa regra vence uma classe solta como `text-white`. Por isso o

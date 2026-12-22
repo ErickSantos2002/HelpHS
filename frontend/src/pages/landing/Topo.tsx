@@ -1,32 +1,23 @@
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/utils";
+import { BarraDoTopo } from "./BarraDoTopo";
 import { IMAGENS, TOPO } from "./conteudo";
-import { BOTAO_PRINCIPAL, DEGRADE_TOPO, LARGURA } from "./layout";
+import { BOTAO_PRINCIPAL, DEGRADE_TOPO, ESPACO_DA_BARRA, LARGURA } from "./layout";
 
 /**
  * Seção 1: o topo, com os dois caminhos para o login.
+ *
+ * O logo e o "Entrar" ficam na `BarraDoTopo`, fixa no alto da tela; o topo
+ * abre em cima o espaço da altura dela.
  *
  * "Abrir um chamado" passa pelo login com `from = /tickets/new`: o
  * `LoginPage` já devolve a pessoa para o `from` depois de entrar.
  */
 export function Topo() {
   return (
-    <header className={cn(DEGRADE_TOPO, "pb-16 text-white lg:pb-24")}>
+    <header className={cn(DEGRADE_TOPO, ESPACO_DA_BARRA, "pb-16 text-white lg:pb-24")}>
+      <BarraDoTopo />
       <div className={LARGURA}>
-        <div className="flex items-center justify-between gap-4 py-[22px]">
-          {/* 359×220 é o tamanho do arquivo; a altura na tela vem da classe. */}
-          <img
-            src={IMAGENS.logoBranco}
-            alt="Health & Safety"
-            width={359}
-            height={220}
-            className="h-8 w-auto sm:h-[38px]"
-          />
-          <Link to="/login" className={cn(BOTAO_PRINCIPAL, "px-5 py-2.5 text-[15px]")}>
-            Entrar
-          </Link>
-        </div>
-
         <div className="grid items-center gap-9 pt-6 lg:grid-cols-[1.05fr_1fr] lg:gap-14 lg:pt-14">
           <div>
             <p className="text-[13px] font-bold uppercase tracking-[0.12em] text-hs-sky">
