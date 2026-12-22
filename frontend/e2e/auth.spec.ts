@@ -54,6 +54,16 @@ test.describe("Autenticação", () => {
     await expect(page).toHaveURL((url) => url.pathname === "/");
   });
 
+  // Sair de `/` sempre deu certo. De outra página, o AuthGuard mandava para
+  // `/login` antes de o "Sair" chegar em `/` (revisão final da landing).
+  test("logout de outra página também leva à landing", async ({ page }) => {
+    await login(page, "admin");
+    await page.goto("/tickets");
+    await expect(page).toHaveURL((url) => url.pathname === "/tickets");
+    await logout(page);
+    await expect(page).toHaveURL((url) => url.pathname === "/");
+  });
+
   test("após login não acessa /login novamente (redireciona para /)", async ({
     page,
   }) => {

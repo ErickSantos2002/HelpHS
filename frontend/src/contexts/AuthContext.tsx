@@ -1,5 +1,6 @@
 import {
   createContext,
+  startTransition,
   useContext,
   useState,
   useEffect,
@@ -131,8 +132,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     await logoutApi();
     tokenStorage.clear();
-    setToken(null);
-    setUser(null);
+    // Numa transição, e não como atualização comum: o roteador põe toda
+    // navegação num `startTransition`, e o "Sair" navega logo depois daqui.
+    // Como atualização comum, o React desenharia a sessão encerrada ainda na
+    // página antiga, o AuthGuard mandaria para `/login`, e isso passaria por
+    // cima do `/` pedido pelo "Sair" (só de `/` dava certo). Na mesma
+    // transição, as duas mudanças são desenhadas juntas. O storage já foi
+    // limpo acima, então nenhum pedido sai com o token velho nesse meio-tempo.
+    startTransition(() => {
+      setToken(null);
+      setUser(null);
+    });
   }, []);
 
   const markOnboardingComplete = useCallback(() => {
