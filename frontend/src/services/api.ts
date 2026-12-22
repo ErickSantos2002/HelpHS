@@ -16,6 +16,18 @@ import {
   ehAceitePoliticaPendente,
 } from "./aceitePolitica";
 
+declare module "axios" {
+  interface AxiosRequestConfig {
+    /**
+     * Sessão vencida de vez neste pedido: limpa os tokens e devolve o erro,
+     * sem mandar ao /login à força. Usado pelo AuthContext ao conferir a
+     * sessão salva quando a página abre: ali quem decide é o AuthGuard (em
+     * `/` a landing, nas outras rotas o login com a rota de volta).
+     */
+    semIrAoLogin?: boolean;
+  }
+}
+
 const BASE_URL = import.meta.env.VITE_API_URL ?? "/api/v1";
 
 export const api = axios.create({
@@ -140,7 +152,7 @@ api.interceptors.response.use(
     if (!refreshToken) {
       isRefreshing = false;
       tokenStorage.clear();
-      window.location.href = "/login";
+      if (!original.semIrAoLogin) window.location.href = "/login";
       return Promise.reject(error);
     }
 
@@ -163,7 +175,7 @@ api.interceptors.response.use(
     } catch (refreshError) {
       processQueue(refreshError, null);
       tokenStorage.clear();
-      window.location.href = "/login";
+      if (!original.semIrAoLogin) window.location.href = "/login";
       return Promise.reject(refreshError);
     } finally {
       isRefreshing = false;

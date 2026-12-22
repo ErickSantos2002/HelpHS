@@ -130,6 +130,20 @@ describe("AuthProvider — session restore", () => {
     expect(mockTokenStorage.clear).toHaveBeenCalled();
     expect(screen.getByTestId("auth")).toHaveTextContent("no");
   });
+
+  // Sessão salva vencida de vez: o interceptador não manda ao /login à força
+  // neste pedido, e quem decide é o AuthGuard (em `/`, a landing).
+  it("confere a sessão salva sem o interceptador mandar ao /login", async () => {
+    mockTokenStorage.getAccess.mockReturnValue("stored-token");
+    mockGetMeApi.mockRejectedValue(new Error("401 Unauthorized"));
+
+    renderWithProvider();
+
+    await waitFor(() =>
+      expect(screen.getByTestId("loading")).toHaveTextContent("ready"),
+    );
+    expect(mockGetMeApi).toHaveBeenCalledWith({ semIrAoLogin: true });
+  });
 });
 
 describe("AuthProvider — login", () => {

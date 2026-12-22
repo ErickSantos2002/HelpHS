@@ -79,8 +79,12 @@ export async function verifyMfaApi(mfaToken: string, code: string): Promise<Toke
  * diferentes, o caminho relativo era buscado no domínio do front, e a foto só
  * aparecia até o primeiro recarregamento depois de um upload.
  */
-export async function getMeApi(): Promise<MeResponse> {
-  const { data } = await api.get<MeResponse>("/users/me");
+/**
+ * `semIrAoLogin`: ao conferir a sessão salva quando a página abre, uma sessão
+ * vencida de vez não manda ao /login à força (quem decide é o AuthGuard).
+ */
+export async function getMeApi(opcoes: { semIrAoLogin?: boolean } = {}): Promise<MeResponse> {
+  const { data } = await api.get<MeResponse>("/users/me", opcoes);
   return { ...data, avatar_url: resolveFileUrl(data.avatar_url) };
 }
 

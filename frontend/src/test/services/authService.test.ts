@@ -68,8 +68,16 @@ describe("getMeApi", () => {
 
     const result = await getMeApi();
 
-    expect(mockGet).toHaveBeenCalledWith("/users/me");
+    expect(mockGet).toHaveBeenCalledWith("/users/me", {});
     expect(result).toEqual(user);
+  });
+
+  it("repassa semIrAoLogin ao pedido, para a sessão vencida não ir ao /login à força", async () => {
+    mockGet.mockResolvedValue({ data: { id: "u1" } });
+
+    await getMeApi({ semIrAoLogin: true });
+
+    expect(mockGet).toHaveBeenCalledWith("/users/me", { semIrAoLogin: true });
   });
 
   it("a foto sai como URL completa, e não como caminho relativo", async () => {

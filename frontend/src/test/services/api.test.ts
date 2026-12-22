@@ -291,6 +291,36 @@ describe("response interceptor — refresh e retry", () => {
     expect(locationMock.href).toBe("/login");
   });
 
+  // Ao abrir a página, o AuthContext confere a sessão salva com o pedido
+  // marcado. Se ela venceu de vez, quem decide para onde ir é o AuthGuard: em
+  // `/` a landing, nas outras rotas o login guardando a rota de volta. Ir ao
+  // /login à força daqui piscava a landing e perdia a rota pedida (revisão
+  // final da landing, 22/12/2026).
+  it("pedido marcado semIrAoLogin: refresh falhando limpa a sessão e fica onde está", async () => {
+    const { axios, api, tokenStorage, respond } = await freshApi();
+    tokenStorage.set("expirado", "refresh-invalido");
+    vi.spyOn(axios, "post").mockRejectedValue(new Error("refresh recusado"));
+    respond(401);
+
+    await expect(api.get("/users/me", { semIrAoLogin: true })).rejects.toThrow("refresh recusado");
+
+    expect(tokenStorage.getAccess()).toBeNull();
+    expect(tokenStorage.getRefresh()).toBeNull();
+    expect(locationMock.href).toBe("");
+  });
+
+  it("pedido marcado semIrAoLogin, sem refresh token: limpa a sessão e fica onde está", async () => {
+    const { api, tokenStorage, respond } = await freshApi();
+    tokenStorage.set("expirado", "refresh-1");
+    localStorage.removeItem("helphs_refresh_token");
+    respond(401);
+
+    await expect(api.get("/users/me", { semIrAoLogin: true })).rejects.toBeTruthy();
+
+    expect(tokenStorage.getAccess()).toBeNull();
+    expect(locationMock.href).toBe("");
+  });
+
   it("um 401 no retry propaga em vez de tentar refresh de novo", async () => {
     // `_retry` marca a requisição já reexecutada: se o token novo também for
     // recusado, o erro sobe — sem a marca, seria refresh em loop.

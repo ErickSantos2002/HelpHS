@@ -64,7 +64,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       try {
         setToken(stored);
-        const me = await getMeApi();
+        // Sessão vencida de vez: sem ir ao /login à força. O catch abaixo
+        // limpa a sessão e o AuthGuard decide (em `/`, a landing).
+        const me = await getMeApi({ semIrAoLogin: true });
         setUser({
           id: me.id,
           name: me.name,
