@@ -21,8 +21,11 @@ import { VideosEmAcao } from "./VideosEmAcao";
  * sem sessão. Quem decide isso é o `AuthGuard`.
  *
  * Isolada do tema do sistema: só a paleta `hs-*`, nenhuma variante do modo
- * escuro e `color-scheme: light` no invólucro. Assim, a classe `dark` que o
- * `index.html` põe na raiz não muda nada aqui.
+ * escuro e `color-scheme: light` no invólucro. O `base.css` do design system
+ * ainda pinta títulos e `a:hover` com as cores do tema e põe 14px no `body`,
+ * então cada título e cada link declaram a própria cor, e o invólucro fixa
+ * os 16px da prévia. Assim, a classe `dark` que o `index.html` põe na raiz
+ * não muda nada aqui.
  *
  * A fonte é a Plus Jakarta Sans que o design system já serve para o sistema
  * inteiro (`tokens/typography.css`, pesos 300 a 800, sem Google): a landing
@@ -38,7 +41,7 @@ export default function LandingPage({ host = window.location.hostname }: { host?
   const depoimentos = depoimentosParaExibir(host, DEPOIMENTOS_REAIS, DEPOIMENTOS_EXEMPLO);
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-white font-sans leading-relaxed text-hs-ink antialiased [color-scheme:light]">
+    <div className="min-h-screen overflow-x-clip bg-white font-sans text-base leading-relaxed text-hs-ink antialiased [color-scheme:light]">
       <Topo />
       <main>
         <AtalhoCertificados />

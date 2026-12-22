@@ -429,6 +429,18 @@ describe("LandingPage — isolada do tema do sistema", () => {
     expect(container.firstElementChild?.className).toContain("[color-scheme:light]");
   });
 
+  // O `base.css` põe 14px no `body` do sistema. A prévia aprovada não punha
+  // tamanho no `body` e ficava com os 16px do navegador, então o texto sem
+  // tamanho próprio (respostas das perguntas, depoimentos) saía 2px menor que
+  // o aprovado (revisão final).
+  it("o invólucro fixa o texto em 16px, como na prévia, sem perder a entrelinha", () => {
+    const { container } = montar();
+    const classes = (container.firstElementChild?.className ?? "").split(/\s+/);
+    expect(classes).toContain("text-base");
+    expect(classes).toContain("leading-relaxed");
+    expect(classes.indexOf("text-base")).toBeLessThan(classes.indexOf("leading-relaxed"));
+  });
+
   // O `base.css` do design system pinta `h1, h2, h3, h4` com a cor de título
   // do tema. Herdar a cor da seção não basta: a regra do título vence a
   // herança, e no tema escuro o título saía quase branco sobre o fundo branco.
