@@ -876,3 +876,52 @@ describe("ProfilePage — erro de validação do servidor não derruba a tela", 
     expect(await screen.findByText("Imagem inválida.")).toBeInTheDocument();
   });
 });
+
+/**
+ * Olhinho para mostrar a senha, como já havia no login e na redefinição de
+ * senha. Decidido em 23/12/2026: todo campo de senha do sistema ganha o botão.
+ */
+describe("ProfilePage — mostrar a senha", () => {
+  it.each([
+    ["Senha atual", "Mostrar senha atual"],
+    ["Nova senha", "Mostrar nova senha"],
+    ["Confirmar nova senha", "Mostrar confirmação da nova senha"],
+  ])("na troca de senha, o olhinho de \"%s\" mostra só aquele campo", async (rotulo, nomeDoBotao) => {
+    await montar();
+    await userEvent.click(screen.getByRole("button", { name: "Alterar senha" }));
+
+    const campo = screen.getByLabelText(rotulo);
+    const olho = screen.getByRole("button", { name: nomeDoBotao });
+    expect(campo).toHaveAttribute("type", "password");
+    expect(olho).toHaveAttribute("aria-pressed", "false");
+    // Botão comum: clicar no olho não pode enviar o formulário
+    expect(olho).toHaveAttribute("type", "button");
+
+    await userEvent.click(olho);
+    expect(campo).toHaveAttribute("type", "text");
+    expect(olho).toHaveAttribute("aria-pressed", "true");
+    const outros = ["Senha atual", "Nova senha", "Confirmar nova senha"].filter((r) => r !== rotulo);
+    for (const outro of outros) {
+      expect(screen.getByLabelText(outro)).toHaveAttribute("type", "password");
+    }
+    expect(userService.changePassword).not.toHaveBeenCalled();
+
+    await userEvent.click(olho);
+    expect(campo).toHaveAttribute("type", "password");
+  });
+
+  it("ao desligar o segundo fator, o olhinho mostra a senha digitada", async () => {
+    await montar({}, { enabled: true, pending: false, available: true });
+    await userEvent.click(await screen.findByRole("button", { name: "Desativar" }));
+
+    const campo = screen.getByLabelText("Sua senha atual");
+    const olho = screen.getByRole("button", { name: "Mostrar senha" });
+    expect(campo).toHaveAttribute("type", "password");
+    expect(olho).toHaveAttribute("type", "button");
+
+    await userEvent.click(olho);
+    expect(campo).toHaveAttribute("type", "text");
+    expect(olho).toHaveAttribute("aria-pressed", "true");
+    expect(authService.disableMfaApi).not.toHaveBeenCalled();
+  });
+});

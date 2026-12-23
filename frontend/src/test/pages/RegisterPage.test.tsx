@@ -43,3 +43,45 @@ describe("RegisterPage — os documentos da caixa de aceite", () => {
     expect(caixa).not.toBeChecked();
   });
 });
+
+/**
+ * O olhinho da senha, pedido em 23/12/2026: o login e a tela de nova senha já
+ * tinham, o cadastro não. Mesmo padrão da tela de nova senha: nome fixo no
+ * botão e o estado no `aria-pressed`, e cada campo com o seu.
+ */
+describe("RegisterPage — mostrar a senha", () => {
+  function monta() {
+    render(
+      <MemoryRouter>
+        <RegisterPage />
+      </MemoryRouter>,
+    );
+  }
+
+  it.each([
+    ["Senha", "Mostrar senha", "Confirmar senha"],
+    ["Confirmar senha", "Mostrar confirmação de senha", "Senha"],
+  ])("o olhinho do campo %s mostra e esconde só ele", async (campo, botao, outro) => {
+    monta();
+    const senha = screen.getByLabelText(campo);
+    const vizinho = screen.getByLabelText(outro);
+    const olho = screen.getByRole("button", { name: botao });
+    expect(senha).toHaveAttribute("type", "password");
+    expect(olho).toHaveAttribute("aria-pressed", "false");
+
+    await userEvent.click(olho);
+    expect(senha).toHaveAttribute("type", "text");
+    expect(olho).toHaveAttribute("aria-pressed", "true");
+    expect(vizinho).toHaveAttribute("type", "password");
+
+    await userEvent.click(olho);
+    expect(senha).toHaveAttribute("type", "password");
+    expect(olho).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("o olhinho não envia o formulário", () => {
+    monta();
+    const olho = screen.getByRole("button", { name: "Mostrar senha" });
+    expect(olho).toHaveAttribute("type", "button");
+  });
+});

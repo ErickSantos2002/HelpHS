@@ -105,6 +105,51 @@ function SectionAction({
   );
 }
 
+/**
+ * Campo de senha com o olhinho, como no login, no cadastro e na redefinição
+ * de senha (decidido em 23/12/2026). O botão tem nome fixo e o estado vai no
+ * `aria-pressed`; cada campo tem o seu, então mostrar um não mostra os outros.
+ * O `bottom-0` ancora o botão sobre o campo, que é o último elemento do
+ * bloco do Input.
+ */
+function CampoDeSenha({
+  label,
+  nomeDoOlho,
+  value,
+  onChange,
+  autoComplete,
+}: {
+  label: string;
+  nomeDoOlho: string;
+  value: string;
+  onChange: (v: string) => void;
+  autoComplete: string;
+}) {
+  const [ver, setVer] = useState(false);
+  return (
+    <div className="relative">
+      <Input
+        label={label}
+        type={ver ? "text" : "password"}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        autoComplete={autoComplete}
+        className="pr-10"
+      />
+      <button
+        type="button"
+        onClick={() => setVer((v) => !v)}
+        aria-pressed={ver}
+        aria-label={nomeDoOlho}
+        title={nomeDoOlho}
+        className="absolute bottom-0 right-0 flex h-[38px] w-10 items-center justify-center rounded-r-lg text-conteudo-muted transition-colors hover:text-conteudo focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+      >
+        <Icon name={ver ? "eyeOff" : "eye"} size={16} strokeWidth={2} />
+      </button>
+    </div>
+  );
+}
+
 // ── Sub-components ────────────────────────────────────────────
 
 /**
@@ -360,11 +405,11 @@ function MfaSection() {
             <p className="text-sm text-conteudo-muted">
               Confirme sua senha para desativar. Todas as sessões abertas serão encerradas.
             </p>
-            <Input
+            <CampoDeSenha
               label="Sua senha atual"
-              type="password"
+              nomeDoOlho="Mostrar senha"
               value={senha}
-              onChange={(e) => setSenha(e.target.value)}
+              onChange={setSenha}
               autoComplete="current-password"
             />
             <div className="flex gap-2 justify-end">
@@ -692,17 +737,17 @@ function ChangePasswordForm({ onDone }: { onDone: () => void }) {
       {error && <Alert variant="danger">{error}</Alert>}
       {(
         [
-          ["Senha atual", current, setCurrent],
-          ["Nova senha", next, setNext],
-          ["Confirmar nova senha", confirm, setConfirm],
-        ] as [string, string, (v: string) => void][]
-      ).map(([label, val, setter]) => (
-        <Input
+          ["Senha atual", "Mostrar senha atual", current, setCurrent],
+          ["Nova senha", "Mostrar nova senha", next, setNext],
+          ["Confirmar nova senha", "Mostrar confirmação da nova senha", confirm, setConfirm],
+        ] as [string, string, string, (v: string) => void][]
+      ).map(([label, nomeDoOlho, val, setter]) => (
+        <CampoDeSenha
           key={label}
           label={label}
-          type="password"
+          nomeDoOlho={nomeDoOlho}
           value={val}
-          onChange={(e) => setter(e.target.value)}
+          onChange={setter}
           autoComplete="off"
         />
       ))}

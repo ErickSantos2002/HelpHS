@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { TextoDoAceite } from "../../components/lgpd/TextoDoAceite";
-import { Alert, Button, Checkbox, Input } from "../../components/ui";
+import { Alert, Button, Checkbox, Icon, Input } from "../../components/ui";
 import { getApiError } from "../../lib/apiError";
 import {
   ERRO_TELEFONE,
@@ -54,6 +54,8 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [verSenha, setVerSenha] = useState(false);
+  const [verConfirmacao, setVerConfirmacao] = useState(false);
   const [phone, setPhone] = useState("");
   const [department, setDepartment] = useState("");
   const [lgpd, setLgpd] = useState(false);
@@ -285,24 +287,54 @@ export default function RegisterPage() {
               autoComplete="email"
               required
             />
-            <Input
-              label="Senha"
-              type="password"
-              placeholder="Mín. 8 caracteres, 1 maiúscula, 1 número"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="new-password"
-              required
-            />
-            <Input
-              label="Confirmar senha"
-              type="password"
-              placeholder="••••••••"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              autoComplete="new-password"
-              required
-            />
+            {/* O olhinho segue o da tela de nova senha (ResetPasswordPage):
+                nome fixo no botão, estado no `aria-pressed`, um por campo, e
+                `bottom-0` ancorando o botão sobre o campo, que é o último
+                elemento do bloco do Input. */}
+            <div className="relative">
+              <Input
+                label="Senha"
+                type={verSenha ? "text" : "password"}
+                placeholder="Mín. 8 caracteres, 1 maiúscula, 1 número"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="new-password"
+                className="pr-10"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setVerSenha((v) => !v)}
+                aria-pressed={verSenha}
+                aria-label="Mostrar senha"
+                title="Mostrar senha"
+                className="absolute bottom-0 right-0 flex h-[38px] w-10 items-center justify-center rounded-r-lg text-conteudo-muted transition-colors hover:text-conteudo focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+              >
+                <Icon name={verSenha ? "eyeOff" : "eye"} size={16} strokeWidth={2} />
+              </button>
+            </div>
+            <div className="relative">
+              <Input
+                label="Confirmar senha"
+                type={verConfirmacao ? "text" : "password"}
+                placeholder="••••••••"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                autoComplete="new-password"
+                className="pr-10"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setVerConfirmacao((v) => !v)}
+                aria-pressed={verConfirmacao}
+                aria-label="Mostrar confirmação de senha"
+                title="Mostrar confirmação de senha"
+                className="absolute bottom-0 right-0 flex h-[38px] w-10 items-center justify-center rounded-r-lg text-conteudo-muted transition-colors hover:text-conteudo focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+              >
+                <Icon name={verConfirmacao ? "eyeOff" : "eye"} size={16} strokeWidth={2} />
+              </button>
+            </div>
 
             <div className="grid grid-cols-2 gap-3">
               <Input
