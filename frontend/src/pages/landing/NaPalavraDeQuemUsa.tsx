@@ -29,6 +29,7 @@ export function NaPalavraDeQuemUsa({
           id="depoimentos-titulo"
           rotulo={SECOES.depoimentos.rotulo}
           titulo={SECOES.depoimentos.titulo}
+          apoio={SECOES.depoimentos.apoio}
         />
         <ul className="mt-9 grid gap-5 lg:grid-cols-3">
           {itens.map((d, i) => (
@@ -43,12 +44,7 @@ export function NaPalavraDeQuemUsa({
                 <blockquote>
                   <p>“{d.texto}”</p>
                 </blockquote>
-                <figcaption className="mt-[18px]">
-                  <strong className="block">{d.nome}</strong>
-                  <span className="text-sm text-hs-muted">
-                    {d.cargo} · {d.empresa}
-                  </span>
-                </figcaption>
+                <figcaption className="mt-[18px] font-bold text-hs-ink">{d.empresa}</figcaption>
               </figure>
             </li>
           ))}

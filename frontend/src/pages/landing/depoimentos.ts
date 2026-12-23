@@ -10,10 +10,14 @@
  * A pergunta é "é ambiente de teste?", e nunca "é produção?". Assim, um
  * domínio novo da produção cai do lado seguro.
  */
+
+/**
+ * Cada depoimento junta o que as pessoas de uma empresa escreveram nas
+ * avaliações. Por isso leva só a empresa: sem nome de quem respondeu e sem
+ * cargo (decidido em 23/12/2026).
+ */
 export interface Depoimento {
   texto: string;
-  nome: string;
-  cargo: string;
   empresa: string;
 }
 

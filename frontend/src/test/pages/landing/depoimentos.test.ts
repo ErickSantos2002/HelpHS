@@ -13,14 +13,10 @@ import {
  */
 const REAL: Depoimento = {
   texto: "Resolveram no mesmo dia.",
-  nome: "Fulana",
-  cargo: "Coordenadora",
   empresa: "Empresa X",
 };
 const EXEMPLO: Depoimento = {
   texto: "Texto de exemplo.",
-  nome: "Nome do cliente",
-  cargo: "Cargo",
   empresa: "Empresa",
 };
 

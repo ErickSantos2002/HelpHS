@@ -35,10 +35,16 @@ export const ATALHO_CERTIFICADOS = {
   href: CONSULTA_CERTIFICADOS_URL,
 } as const;
 
+/**
+ * A nota é a média de satisfação geral no formulário de avaliação dos
+ * clientes, 9,85 em 94 respostas de abril de 2023 a abril de 2026. Fica 9,8
+ * para não arredondar para cima (decidido em 23/12/2026).
+ */
 export const NUMEROS = [
   { valor: "23 milhões+", rotulo: "testes registrados" },
   { valor: "200 mil+", rotulo: "colaboradores cadastrados" },
   { valor: "12 meses", rotulo: "de garantia nos aparelhos" },
+  { valor: "9,8", rotulo: "de 10 na avaliação dos clientes" },
 ] as const;
 
 export interface Logo {
@@ -240,29 +246,45 @@ export const FAQ: readonly Pergunta[] = [
   },
 ];
 
-/** Preenchida com os depoimentos que o Welton mandar. Vazia, a produção não mostra a seção. */
-export const DEPOIMENTOS_REAIS: readonly Depoimento[] = [];
+/**
+ * Cada um junta o que as pessoas da empresa escreveram no formulário de
+ * avaliação do atendimento da Health & Safety, com um polimento no texto e
+ * sem acrescentar nada que ninguém disse. Os clientes autorizaram o uso das
+ * avaliações. Vão sem nome de quem respondeu, sem cargo e sem nome de
+ * funcionário (decidido em 23/12/2026). Vazia, a produção não mostra a seção.
+ */
+export const DEPOIMENTOS_REAIS: readonly Depoimento[] = [
+  {
+    texto:
+      "A equipe é solícita 100% das vezes e está sempre pronta para resolver o que vier. As dúvidas são atendidas com agilidade e eficiência, e o suporte ainda vai além, explicando o que for preciso para nenhuma questão ficar sem resposta. Isso passa confiança e tranquilidade.",
+    empresa: "Rumo",
+  },
+  {
+    texto:
+      "Uma empresa muito eficiente, que nos ajuda bastante junto aos nossos colaboradores. Os canais de atendimento funcionam bem, e a equipe é muito solícita e educada.",
+    empresa: "InterCement",
+  },
+  {
+    texto:
+      "O atendimento é sempre rápido e eficaz, com um tempo de resposta incrível e certeiro. E, além do ótimo atendimento, o custo e o prazo de entrega também fazem diferença.",
+    empresa: "EuroChem",
+  },
+];
 
-/** Só aparecem na homologação e na máquina local (`depoimentos.ts`). */
+/** Só aparecem na homologação e na máquina local, quando não há depoimento real (`depoimentos.ts`). */
 export const DEPOIMENTOS_EXEMPLO: readonly Depoimento[] = [
   {
     texto:
       "Texto de exemplo. Aqui entra o depoimento real de um cliente sobre o atendimento pelo Help.",
-    nome: "Nome do cliente",
-    cargo: "Cargo",
     empresa: "Empresa",
   },
   {
     texto:
       "Texto de exemplo. Um segundo depoimento real, de preferência falando de prazo ou de acompanhamento.",
-    nome: "Nome do cliente",
-    cargo: "Cargo",
     empresa: "Empresa",
   },
   {
     texto: "Texto de exemplo. Um terceiro depoimento real, de outra empresa ou de outro aparelho.",
-    nome: "Nome do cliente",
-    cargo: "Cargo",
     empresa: "Empresa",
   },
 ];
@@ -316,6 +338,7 @@ export const SECOES = {
   depoimentos: {
     rotulo: "Depoimentos",
     titulo: "Na palavra de quem usa",
+    apoio: "O que as equipes dos nossos clientes disseram nas avaliações do atendimento.",
     seloExemplo: "Exemplos: aparecem só na homologação",
   },
   perguntas: { rotulo: "Dúvidas", titulo: "Perguntas frequentes" },

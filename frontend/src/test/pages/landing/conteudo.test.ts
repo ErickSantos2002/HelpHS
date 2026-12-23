@@ -83,16 +83,27 @@ describe("conteúdo da landing", () => {
     });
   });
 
-  it("6 critérios no comparativo, 8 segmentos e 3 números", () => {
+  it("6 critérios no comparativo, 8 segmentos e 4 números", () => {
     expect(COMPARATIVO).toHaveLength(6);
     expect(SEGMENTOS).toHaveLength(8);
-    expect(NUMEROS.map((n) => n.valor)).toEqual(["23 milhões+", "200 mil+", "12 meses"]);
+    expect(NUMEROS.map((n) => n.valor)).toEqual(["23 milhões+", "200 mil+", "12 meses", "9,8"]);
   });
 
   it("exemplo se anuncia como exemplo, e nenhum exemplo vira real", () => {
     expect(DEPOIMENTOS_EXEMPLO).toHaveLength(3);
     for (const d of DEPOIMENTOS_EXEMPLO) expect(d.texto).toMatch(/^Texto de exemplo/);
     for (const d of DEPOIMENTOS_REAIS) expect(d.texto).not.toMatch(/Texto de exemplo/);
+  });
+
+  it("os depoimentos reais são da Rumo, da InterCement e da EuroChem, nessa ordem", () => {
+    expect(DEPOIMENTOS_REAIS.map((d) => d.empresa)).toEqual(["Rumo", "InterCement", "EuroChem"]);
+  });
+
+  it("depoimento leva só o texto e a empresa: sem nome de quem respondeu e sem cargo", () => {
+    for (const d of [...DEPOIMENTOS_REAIS, ...DEPOIMENTOS_EXEMPLO]) {
+      expect(Object.keys(d).sort()).toEqual(["empresa", "texto"]);
+      expect(d.texto.trim()).not.toBe("");
+    }
   });
 
   it("toda imagem citada existe em public/", () => {
