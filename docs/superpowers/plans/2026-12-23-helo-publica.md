@@ -500,7 +500,7 @@ Ao dar um procedimento, cite a fonte numa linha ao final:
 - Alterar:
   - `backend/app/main.py`: incluir o router;
   - `backend/app/core/config.py`: `rate_limit_helo_publica: str = "30/hour"`, com comentário: o toque em botão também conta, e uma conversa comum gasta de 4 a 8;
-  - `docs/decisoes-e-regras.md`: nova seção "A Helô pública na landing (desde 23/12/2026)", com o que é guardado e o que não é, as marcas, o interruptor, os tetos e o "nunca WhatsApp no lugar do chamado".
+  - `docs/decisoes-e-regras.md`: nova seção "A Helô pública na landing (desde 23/12/2026)", com o que é guardado e o que não é, as marcas, o interruptor, os tetos e o "nunca WhatsApp no lugar do chamado". Registra também que a fonte é só o artigo da Base de Conhecimento: o PDF da Biblioteca serve para comparar e completar o artigo, não para a Helô ler.
 - Testar: `backend/tests/test_publico_helo.py`, com cliente ASGI, mais um teste em `backend/tests/test_rate_limit.py`, no padrão que liga o limiter.
 
 **Interfaces:**
@@ -784,6 +784,8 @@ Nada aqui roda sem o OK dele para push e deploy. Antes de pedir:
 - [ ] **Step 1: push e deploy, com o OK.** Primeiro a API (`erick-homo/helphs-api`), porque a migration roda no boot; depois o front (`erick-homo/helphs-sistema`). Conferir de fora: o `/api/v1/health` reiniciado e o pacote novo do front servido.
 - [ ] **Step 2: proxy.** Nos logs de boot da API da homologação, procurar o aviso "FORWARDED_ALLOW_IPS não configurado". Se aparecer, o limite por IP vira um só para todos: avisar o Welton antes de ligar a Helô. Nunca mostrar valor de variável; para saber se ela existe, usar só leitura mascarada.
 - [ ] **Step 3: medir o teto.**
+  - Fonte única: o artigo da Base de Conhecimento. A Helô não lê PDF (decidido em 23/12/2026).
+  - Antes de medir, comparar o PDF da Biblioteca de cada aparelho com o artigo dele. O Welton põe os PDFs na pasta dos manuais, fora do repositório. Entregar a ele a lista do que o PDF tem e o artigo não tem. Nada dessa lista entra no repositório. A equipe atualiza os artigos, e só então a medição roda.
   - Escrever as perguntas fora do repositório, em `C:\Users\Welton\Documents\HelpHS-base-helo\perguntas-do-teto.json`: 4 com resposta e 2 sem resposta por aparelho. Elas saem dos manuais da Base de Conhecimento, que são a versão atualizada dos aparelhos.
   - Rodar `python -m scripts.mede_teto_da_helo < perguntas.json` no console da API da homologação (EasyPanel). O próprio script primeiro mostra se os 8 manuais estão publicados, com `helo_pode_ler` e o vínculo ao produto. Se faltar algum, parar e avisar o Welton.
   - Registrar o resultado no comentário do `TETO_DE_DISTANCIA` e no `decisoes-e-regras.md`.
