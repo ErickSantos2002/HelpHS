@@ -4,7 +4,7 @@
 
 **Objetivo:** a bolinha da Helô no canto da landing abre um chat que resolve o certificado e as dúvidas dos manuais, leva ao chamado o que ela não resolve e guarda cada conversa, anônima, com a marca de como terminou.
 
-**Arquitetura:** o backend é o dono da conversa. Cada toque num botão e cada mensagem escrita vão para um endpoint público, sem login. Ele grava a mensagem, decide o próximo passo (resposta pronta, lista de aparelhos ou pergunta ao modelo) e devolve a fala da Helô com os botões seguintes. Quem decide é uma função pura (`decide`), testada sem banco. A parte que grava e chama a IA reaproveita a Helô do chamado: embedding, busca nos manuais com todos os filtros e DeepSeek. A diferença é um prompt próprio, sem cadastro. O front só desenha o que recebe e não guarda nenhum texto da Helô, além da reserva que recebe ao abrir a página. Um interruptor próprio, guardado no banco e mudado na nova tela de Configurações do admin, diz se a bolinha aparece.
+**Arquitetura:** o backend é o dono da conversa. Cada toque num botão e cada mensagem escrita vão para um endpoint público, sem login. Ele grava a mensagem, decide o próximo passo (resposta pronta, lista de aparelhos ou pergunta ao modelo) e devolve a fala da Helô com os botões seguintes. Quem decide é uma função pura (`decide`), testada sem banco. A parte que grava e chama a IA reaproveita a Helô do chamado: embedding, busca nos manuais com todos os filtros e DeepSeek. A diferença é um prompt próprio, sem cadastro. O front só desenha o que recebe e não guarda nenhum texto da Helô, além da reserva que recebe ao abrir a página. Um interruptor próprio, guardado no banco, diz se a bolinha aparece. Ele é mudado pelo admin em Configurações, que é a tela de SLA de hoje, transformada numa tela com seções.
 
 **Tecnologia:** FastAPI, SQLAlchemy async, Alembic, pgvector, slowapi e pytest no back. React 19, Tailwind 3.4, Vitest 4 com happy-dom e Testing Library no front.
 
@@ -723,32 +723,53 @@ Ao dar um procedimento, cite a fonte numa linha ao final:
 
 ---
 
-### Task 13: tela de Configurações com o interruptor
+### Task 13: a tela de SLA vira Configurações, com seções
+
+Decidido em 23/12/2026. A tela "Configuração SLA" vira **Configurações**, com seções em abas no alto. A primeira é **SLA**, que é a tela de hoje, sem mudar nada dentro dela. A segunda é **Helô pública**, com o interruptor. A tela fica pronta para receber outras seções: a próxima prevista é a Helô logada. Uma seção nova é uma linha na lista e um componente.
 
 **Arquivos:**
-- Criar: `frontend/src/pages/configuracoes/ConfiguracoesPage.tsx`
+- Criar:
+  - `frontend/src/pages/configuracoes/ConfiguracoesPage.tsx`;
+  - `frontend/src/pages/configuracoes/SecaoHeloPublica.tsx`.
+- Mover:
+  - `frontend/src/pages/sla/SlaConfigPage.tsx` vai, com `git mv`, para `frontend/src/pages/configuracoes/SecaoSla.tsx` (export `SecaoSla`);
+  - `frontend/src/test/pages/SlaConfigPage.test.tsx` vai, também com `git mv`, para `frontend/src/test/pages/configuracoes/SecaoSla.test.tsx`.
 - Alterar:
-  - `frontend/src/App.tsx`: `/configuracoes` dentro do `RoleGuard roles={["admin"]}`, ao lado de `/sla-config`, com `lazy`;
-  - `frontend/src/components/layout/Sidebar.tsx`: `{ label: "Configurações", path: "/configuracoes", icon: "settings", roles: ["admin"] }` no grupo Administração, logo depois de "Configuração SLA".
-- Testar: `frontend/src/test/pages/ConfiguracoesPage.test.tsx`, mais o teste do Sidebar se já houver um que liste os itens do admin.
+  - `frontend/src/App.tsx`: `/configuracoes` dentro do `RoleGuard roles={["admin"]}`, com `lazy`. A `/sla-config` vira `<Navigate to="/configuracoes?secao=sla" replace />`, para link e favorito antigos continuarem funcionando;
+  - `frontend/src/components/layout/Sidebar.tsx`: o item "Configuração SLA" vira `{ label: "Configurações", path: "/configuracoes", icon: "settings", roles: ["admin"] }`, no mesmo lugar;
+  - `frontend/src/test/components/Sidebar.test.tsx`: troca "Configuração SLA" por "Configurações";
+  - `frontend/e2e/admin.spec.ts`: o teste "admin acessa /sla-config" passa a conferir que cai em Configurações, na seção SLA.
+- Testar: `frontend/src/test/pages/configuracoes/ConfiguracoesPage.test.tsx` e `SecaoHeloPublica.test.tsx`.
 
 **Interfaces:**
-- Consome: `leHeloPublica` e `defineHeloPublica` (Task 10), e `Card`, `Switch`, `Alert` e `getApiError`.
-- A tela, com os tokens do sistema (não é landing):
-  - `h1` "Configurações" e o apoio "Ajustes gerais do HelpHS. Só o administrador vê esta tela.";
-  - um `Card` "Helô na página inicial", com o `Switch` "Mostrar a Helô na página inicial" e o texto "Com a Helô ligada, a bolinha dela aparece no canto da página inicial para quem ainda não entrou no sistema. A Helô dentro dos chamados não muda.";
-  - embaixo, "Última mudança: dd/mm/aaaa hh:mm, por {nome}" ou "Ainda não foi ligada.".
-- Tocar no `Switch` grava na hora, com o `Switch` desabilitado enquanto salva. Em erro, volta ao estado anterior e mostra o `Alert` de perigo com `getApiError`.
+- Consome: `leHeloPublica` e `defineHeloPublica` (Task 10), `Tabs`, `TabsList`, `TabsTrigger`, `TabsContent`, `Card`, `Switch`, `Alert` e `getApiError`.
+- Produz, em `ConfiguracoesPage.tsx`:
+  - `SECOES_DE_CONFIGURACAO: readonly { id: string; rotulo: string; Componente: ComponentType }[]`, hoje com `{ id: "sla", rotulo: "SLA", Componente: SecaoSla }` e `{ id: "helo-publica", rotulo: "Helô pública", Componente: SecaoHeloPublica }`, nesta ordem;
+  - a seção aberta mora na URL, em `?secao=<id>`, pelo `useSearchParams`. Sem `secao`, ou com uma desconhecida, abre a primeira;
+  - um `h1` só na página, "Configurações", com o apoio "Ajustes gerais do HelpHS. Só o administrador vê esta tela.". Cada seção abre com um `h2` com o nome dela.
+- `SecaoSla`: é a `SlaConfigPage` de hoje. O `h1` "Configurações de SLA" vira `h2` "SLA", e o apoio de seg–sex, 08h–17h fica. O resto não muda.
+- `SecaoHeloPublica`:
+  - `h2` "Helô pública" e um `Card` com o `Switch` "Mostrar a Helô na página inicial";
+  - o texto "Com a Helô ligada, a bolinha dela aparece no canto da página inicial para quem ainda não entrou no sistema. A Helô dentro dos chamados não muda.";
+  - embaixo, "Última mudança: dd/mm/aaaa hh:mm, por {nome}" ou "Ainda não foi ligada.";
+  - tocar no `Switch` grava na hora, com o `Switch` desabilitado enquanto salva. Em erro, volta ao estado anterior e mostra o `Alert` de perigo com `getApiError`.
 
-- [ ] **Step 1: escrever os testes que falham:**
-  - `mostra o estado do banco e quem mudou por último`;
-  - `ligar chama defineHeloPublica(true) e atualiza a linha da última mudança`;
-  - `erro ao salvar volta o interruptor e mostra o motivo`;
-  - `o item Configurações só aparece para o admin` (Sidebar).
-- [ ] **Step 2: rodar e ver falhar.**
-- [ ] **Step 3: implementar.**
-- [ ] **Step 4: rodar os testes, depois a suíte inteira do front (`npx vitest run --testTimeout=20000`), `npm run build` e `npm run lint`.** Esperado: verde.
-- [ ] **Step 5: commit** `feat: tela de Configurações do admin, com o interruptor da Helô pública`
+- [ ] **Step 1: mover a tela e o teste do SLA.** Usar `git mv`, trocar o `h1` pelo `h2` e o export, e ajustar os imports do teste movido, sem mudar o que ele confere (só o título). Rodar `src/test/pages/configuracoes/SecaoSla.test.tsx`. Esperado: PASS.
+- [ ] **Step 2: escrever os testes que falham:**
+  - `abre na seção SLA quando não há secao na URL`;
+  - `tocar na aba Helô pública troca a URL para ?secao=helo-publica e mostra o interruptor`;
+  - `abrir /configuracoes?secao=helo-publica cai direto na seção`;
+  - `secao desconhecida abre a SLA`;
+  - `a /sla-config antiga leva a Configurações, na seção SLA`;
+  - em `SecaoHeloPublica.test.tsx`:
+    - `mostra o estado do banco e quem mudou por último`;
+    - `ligar chama defineHeloPublica(true) e atualiza a linha da última mudança`;
+    - `erro ao salvar volta o interruptor e mostra o motivo`;
+  - Sidebar: `o item Configurações só aparece para o admin, e Configuração SLA não existe mais`.
+- [ ] **Step 3: rodar e ver falhar.**
+- [ ] **Step 4: implementar.**
+- [ ] **Step 5: rodar os testes, depois a suíte inteira do front (`npx vitest run --testTimeout=20000`), `npm run build` e `npm run lint`.** Esperado: verde.
+- [ ] **Step 6: commit** `feat: a tela de SLA vira Configurações, com as seções SLA e Helô pública`
 
 ---
 
@@ -786,4 +807,5 @@ Nada aqui roda sem o OK dele para push e deploy. Antes de pedir:
 ## Fora deste plano
 
 - Helô logada (etapa 3), quadro nos Relatórios e versão/changelog: ficam para quando o Welton pedir.
+- Configurações editáveis pela tela, sem mexer em código (por exemplo, os tetos da Helô): a tabela `configuracoes` da Task 1 e a lista de seções da Task 13 são o lugar, mas isso fica para depois, a pedido do Welton.
 - Produção: só com o OK do Welton, depois da homologação.
