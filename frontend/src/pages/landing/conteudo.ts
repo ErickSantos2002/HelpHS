@@ -29,6 +29,69 @@ export const TOPO = {
   fotoAlt: "Pessoa usando um terminal Phoebus em um pátio de caminhões",
 } as const;
 
+/**
+ * GUARDADO E DESLIGADO (ver Baralho.tsx): as cartas do leque da capa, no
+ * computador. A primeira é a foto de sempre do topo. `posicao` é o
+ * `object-position` do recorte em pé. `zoom` aproxima a foto a partir de
+ * `origem`: na do topo, tira do recorte os nomes CRACHÁ, ROSTO e SOPRO, o
+ * "AGORA" e o logo, que vêm gravados na foto (no celular, a foto fica inteira).
+ * `inteira` afasta mais que o recorte permite: a foto deitada fica com
+ * `largura`% da carta, puxada `esquerda`% para a esquerda, sobre ela mesma
+ * desfocada.
+ */
+export const BARALHO = [
+  {
+    arquivo: IMAGENS.topo,
+    alt: TOPO.fotoAlt,
+    posicao: "55% 50%",
+    zoom: 1.3,
+    origem: "50% 25%",
+    inteira: false,
+    largura: 100,
+    esquerda: 0,
+  },
+  {
+    arquivo: "/landing/baralho/reconhecimento.webp",
+    alt: "Tela do Phoebus mostrando o rosto de quem está soprando",
+    posicao: "38% 50%",
+    zoom: 1,
+    origem: "50% 50%",
+    inteira: false,
+    largura: 100,
+    esquerda: 0,
+  },
+  {
+    arquivo: "/landing/baralho/portaria.webp",
+    alt: "Trabalhadora de capacete soprando no Phoebus antes de passar pela catraca",
+    posicao: "56% 50%",
+    zoom: 1,
+    origem: "50% 50%",
+    inteira: false,
+    largura: 100,
+    esquerda: 0,
+  },
+  {
+    arquivo: "/landing/baralho/painel-gestao.webp",
+    alt: "Pessoa acompanhando no computador o painel de gestão da Health & Safety",
+    posicao: "40% 50%",
+    zoom: 1,
+    origem: "50% 50%",
+    inteira: false,
+    largura: 100,
+    esquerda: 0,
+  },
+  {
+    arquivo: "/landing/baralho/ponto-de-entrada.webp",
+    alt: "Trabalhadoras de capacete fazendo o teste passivo antes da catraca",
+    posicao: "42% 50%",
+    zoom: 1,
+    origem: "50% 50%",
+    inteira: false,
+    largura: 100,
+    esquerda: 0,
+  },
+] as const;
+
 export const ATALHO_CERTIFICADOS = {
   texto: "Procurando o certificado de calibração?",
   link: "Consulte pelo CNPJ ou pelo número de série",

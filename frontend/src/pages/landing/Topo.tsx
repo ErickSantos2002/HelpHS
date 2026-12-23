@@ -42,6 +42,15 @@ export function Topo() {
             </div>
           </div>
 
+          {/*
+            LEQUE DE FOTOS: GUARDADO E DESLIGADO. Protótipo de 23/12/2026; no mesmo
+            dia ficou decidido manter a foto parada. Está pronto em `Baralho.tsx`, com
+            as cartas em `BARALHO` (conteudo.ts) e as fotos em public/landing/baralho/.
+            Para religar: pôr `lg:hidden` nesta <img> e, logo abaixo dela,
+            `<Baralho className="hidden lg:block" />`. No celular a foto continua esta.
+            Ao religar, fechar a versão final com testes (fotos com width/height e
+            cartas pelo teclado).
+          */}
           {/* 1280×720 é o tamanho do arquivo (Tarefa 2): declarado para a página não pular. */}
           <img
             src={IMAGENS.topo}
