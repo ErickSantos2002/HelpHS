@@ -10,6 +10,7 @@ import {
   IMAGENS,
   LOGOS,
   NUMEROS,
+  RODAPE,
   SEGMENTOS,
   SELOS,
   VIDEOS,
@@ -81,6 +82,14 @@ describe("conteúdo da landing", () => {
       texto: "consulta de certificados",
       href: CONSULTA_CERTIFICADOS_URL,
     });
+  });
+
+  it("calibração, manutenção e orçamento vão para o e-mail do CS; defeito, para o chamado", () => {
+    const resposta = FAQ[4].resposta.join("");
+    const cs = RODAPE.emails.find((e) => e.rotulo === "Serviços e manutenção")!.endereco;
+    expect(resposta).toContain(`Para calibração, manutenção ou orçamento`);
+    expect(resposta).toContain(cs);
+    expect(resposta).toContain("Se o aparelho está com defeito, abra um chamado");
   });
 
   it("6 critérios no comparativo, 8 segmentos e 4 números", () => {

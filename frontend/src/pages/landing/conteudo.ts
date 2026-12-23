@@ -283,8 +283,11 @@ export const FAQ: readonly Pergunta[] = [
   },
   {
     pergunta: "Meu aparelho precisa de calibração ou está com defeito. O que faço?",
+    // Calibração, manutenção e orçamento são com o time de serviços, pelo e-mail
+    // do CS (o mesmo do rodapé); defeito continua com o técnico, no chamado.
+    // Decidido em 23/12/2026, junto com a mensagem da Helô pública.
     resposta: [
-      "Abra um chamado. O técnico avalia o caso e orienta o próximo passo, inclusive o envio do aparelho quando for preciso.",
+      "Para calibração, manutenção ou orçamento, fale com o time de serviços pelo e-mail cs@healthsafety.com.br. Se o aparelho está com defeito, abra um chamado: o técnico avalia o caso e orienta o próximo passo, inclusive o envio do aparelho quando for preciso.",
     ],
   },
   {
