@@ -98,18 +98,6 @@ export const ATALHO_CERTIFICADOS = {
   href: CONSULTA_CERTIFICADOS_URL,
 } as const;
 
-/**
- * A nota é a média de satisfação geral no formulário de avaliação dos
- * clientes, 9,85 em 94 respostas de abril de 2023 a abril de 2026. Fica 9,8
- * para não arredondar para cima (decidido em 23/12/2026).
- */
-export const NUMEROS = [
-  { valor: "23 milhões+", rotulo: "testes registrados" },
-  { valor: "200 mil+", rotulo: "colaboradores cadastrados" },
-  { valor: "12 meses", rotulo: "de garantia nos aparelhos" },
-  { valor: "9,8", rotulo: "de 10 na avaliação dos clientes" },
-] as const;
-
 export interface Logo {
   nome: string;
   arquivo: string;
@@ -413,7 +401,12 @@ export const SECOES = {
   depoimentos: {
     rotulo: "Depoimentos",
     titulo: "Na palavra de quem usa",
-    apoio: "O que as equipes dos nossos clientes disseram nas avaliações do atendimento.",
+    // A nota é a média de satisfação geral no formulário de avaliação dos
+    // clientes, 9,85 em 94 respostas de abril de 2023 a abril de 2026, e fica
+    // 9,8 para não arredondar para cima. Morava na faixa de números, que saiu
+    // da página em 23/12/2026.
+    apoio:
+      "Nota média de 9,8 de 10 nas avaliações do atendimento. Veja o que as equipes dos nossos clientes disseram.",
     seloExemplo: "Exemplos: aparecem só na homologação",
   },
   perguntas: { rotulo: "Dúvidas", titulo: "Perguntas frequentes" },

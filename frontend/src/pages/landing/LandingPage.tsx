@@ -8,7 +8,6 @@ import { Comparativo } from "./Comparativo";
 import { DEPOIMENTOS_EXEMPLO, DEPOIMENTOS_REAIS } from "./conteudo";
 import { depoimentosParaExibir } from "./depoimentos";
 import { NaPalavraDeQuemUsa } from "./NaPalavraDeQuemUsa";
-import { Numeros } from "./Numeros";
 import { Perguntas } from "./Perguntas";
 import { Rodape } from "./Rodape";
 import { Segmentos } from "./Segmentos";
@@ -45,6 +44,10 @@ import { VideosEmAcao } from "./VideosEmAcao";
  *
  * O canto inferior direito fica vazio nesta etapa: o lugar é da Helô
  * (etapa 2).
+ *
+ * Em 23/12/2026 saiu a faixa de números que ficava logo abaixo do atalho, e o
+ * "Como funciona" subiu para o lugar dela. A nota dos clientes foi para os
+ * depoimentos.
  */
 export default function LandingPage({ host = window.location.hostname }: { host?: string }) {
   const depoimentos = depoimentosParaExibir(host, DEPOIMENTOS_REAIS, DEPOIMENTOS_EXEMPLO);
@@ -67,9 +70,8 @@ export default function LandingPage({ host = window.location.hostname }: { host?
       <Topo />
       <main>
         <AtalhoCertificados />
-        <Numeros />
-        <Clientes />
         <ComoFunciona />
+        <Clientes />
         <Comparativo />
         <Aparelhos />
         <Servicos />

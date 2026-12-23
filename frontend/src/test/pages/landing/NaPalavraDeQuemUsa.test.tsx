@@ -80,11 +80,11 @@ describe("NaPalavraDeQuemUsa", () => {
     }
   });
 
-  it("a linha de apoio diz que os textos vêm das avaliações", () => {
+  it("a linha de apoio traz a nota média e diz que os textos vêm das avaliações", () => {
     const secao = montar();
     expect(
       within(secao).getByText(
-        "O que as equipes dos nossos clientes disseram nas avaliações do atendimento."
+        "Nota média de 9,8 de 10 nas avaliações do atendimento. Veja o que as equipes dos nossos clientes disseram."
       )
     ).toBeInTheDocument();
   });

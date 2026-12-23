@@ -139,44 +139,24 @@ describe("LandingPage — links de fora", () => {
   });
 });
 
-describe("LandingPage — números", () => {
-  it("os números da empresa e a nota dos clientes, com o rótulo de cada um (P3)", () => {
+// A faixa de números saiu em 23/12/2026, e o "Como funciona" subiu para o
+// lugar dela. A nota dos clientes (9,8) foi para a linha de apoio dos
+// depoimentos (ver conteudo.test.ts).
+describe("LandingPage — logo abaixo do atalho", () => {
+  it("não tem mais a faixa de números", () => {
     montar();
-    const regiao = screen.getByRole("region", { name: "A Health & Safety em números" });
     expect(
-      within(regiao)
-        .getAllByRole("listitem")
-        .map((li) => li.textContent)
-    ).toEqual([
-      "23 milhões+ testes registrados",
-      "200 mil+ colaboradores cadastrados",
-      "12 meses de garantia nos aparelhos",
-      "9,8 de 10 na avaliação dos clientes",
-    ]);
+      screen.queryByRole("region", { name: "A Health & Safety em números" })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("23 milhões+")).not.toBeInTheDocument();
   });
 
-  it("os quatro números: um por linha no celular, dois no sm e lado a lado no lg", () => {
-    montar();
-    const regiao = screen.getByRole("region", { name: "A Health & Safety em números" });
-    const lista = within(regiao).getByRole("list");
-    expect(lista.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(["grid", "sm:grid-cols-2", "lg:grid-cols-4"])
-    );
-    expect(lista.className).not.toContain("sm:grid-cols-3");
-  });
-
-  it("no lg, cada número cabe numa linha só da sua coluna", () => {
-    // "23 milhões+" mede 261px a 46px e quebrava na coluna de 250px. A 40px,
-    // com 16px entre as colunas, mede 227px e a coluna menor (tela de
-    // 1024px) tem 232px. Medido no Chrome em 23/12/2026.
-    montar();
-    const regiao = screen.getByRole("region", { name: "A Health & Safety em números" });
-    expect(within(regiao).getByRole("list").className.split(/\s+/)).toContain("lg:gap-4");
-    for (const valor of regiao.querySelectorAll("strong")) {
-      expect(valor.className.split(/\s+/)).toEqual(
-        expect.arrayContaining(["md:text-[46px]", "lg:text-[40px]"])
-      );
-    }
+  it("o Como funciona vem logo depois do atalho dos certificados, antes dos clientes", () => {
+    const { container } = montar();
+    const secoes = [...container.querySelector("main")!.children];
+    expect(secoes[0].textContent).toContain("Procurando o certificado de calibração?");
+    expect(secoes[1].id).toBe("como-funciona");
+    expect(secoes[2].querySelector("#clientes-rotulo")).not.toBeNull();
   });
 });
 

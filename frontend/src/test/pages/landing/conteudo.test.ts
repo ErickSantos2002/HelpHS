@@ -9,8 +9,8 @@ import {
   FAQ,
   IMAGENS,
   LOGOS,
-  NUMEROS,
   RODAPE,
+  SECOES,
   SEGMENTOS,
   SELOS,
   VIDEOS,
@@ -92,10 +92,14 @@ describe("conteúdo da landing", () => {
     expect(resposta).toContain("Se o aparelho está com defeito, abra um chamado");
   });
 
-  it("6 critérios no comparativo, 8 segmentos e 4 números", () => {
+  it("6 critérios no comparativo e 8 segmentos", () => {
     expect(COMPARATIVO).toHaveLength(6);
     expect(SEGMENTOS).toHaveLength(8);
-    expect(NUMEROS.map((n) => n.valor)).toEqual(["23 milhões+", "200 mil+", "12 meses", "9,8"]);
+  });
+
+  it("a nota média dos clientes abre a linha de apoio dos depoimentos", () => {
+    // Saiu da faixa de números, que deixou a página em 23/12/2026.
+    expect(SECOES.depoimentos.apoio).toMatch(/^Nota média de 9,8 de 10 nas avaliações/);
   });
 
   it("exemplo se anuncia como exemplo, e nenhum exemplo vira real", () => {
