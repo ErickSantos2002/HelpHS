@@ -587,6 +587,7 @@ Ao dar um procedimento, cite a fonte numa linha ao final:
     - conversas por desfecho e por motivo;
     - conversas por aparelho;
     - respostas da IA por dia.
+  - Com `--fora-da-base`, lista também as perguntas que terminaram com o motivo "fora da base", com o aparelho e a data. É a lista do que falta nos manuais da Base de Conhecimento, para a equipe completar com o tempo.
 
 - [ ] **Step 1: escrever os testes que falham:**
   - `test_resume_separa_os_grupos_e_acha_o_maior_corte_seguro`, com números feitos à mão;
@@ -783,7 +784,7 @@ Nada aqui roda sem o OK dele para push e deploy. Antes de pedir:
 - [ ] **Step 1: push e deploy, com o OK.** Primeiro a API (`erick-homo/helphs-api`), porque a migration roda no boot; depois o front (`erick-homo/helphs-sistema`). Conferir de fora: o `/api/v1/health` reiniciado e o pacote novo do front servido.
 - [ ] **Step 2: proxy.** Nos logs de boot da API da homologação, procurar o aviso "FORWARDED_ALLOW_IPS não configurado". Se aparecer, o limite por IP vira um só para todos: avisar o Welton antes de ligar a Helô. Nunca mostrar valor de variável; para saber se ela existe, usar só leitura mascarada.
 - [ ] **Step 3: medir o teto.**
-  - Escrever as perguntas fora do repositório, em `C:\Users\Welton\Documents\HelpHS-base-helo\perguntas-do-teto.json`: 4 com resposta e 2 sem resposta por aparelho, a partir dos 8 manuais.
+  - Escrever as perguntas fora do repositório, em `C:\Users\Welton\Documents\HelpHS-base-helo\perguntas-do-teto.json`: 4 com resposta e 2 sem resposta por aparelho. Elas saem dos manuais da Base de Conhecimento, que são a versão atualizada dos aparelhos.
   - Rodar `python -m scripts.mede_teto_da_helo < perguntas.json` no console da API da homologação (EasyPanel). O próprio script primeiro mostra se os 8 manuais estão publicados, com `helo_pode_ler` e o vínculo ao produto. Se faltar algum, parar e avisar o Welton.
   - Registrar o resultado no comentário do `TETO_DE_DISTANCIA` e no `decisoes-e-regras.md`.
   - Se 0,25 não barrar todas as perguntas sem resposta, criar `TETO_DE_DISTANCIA_PUBLICA` com o valor medido, usado só pela busca da pública. A Helô do chamado não muda. Fazer num commit próprio, com teste.
@@ -807,5 +808,5 @@ Nada aqui roda sem o OK dele para push e deploy. Antes de pedir:
 ## Fora deste plano
 
 - Helô logada (etapa 3), quadro nos Relatórios e versão/changelog: ficam para quando o Welton pedir.
-- Configurações editáveis pela tela, sem mexer em código (por exemplo, os tetos da Helô): a tabela `configuracoes` da Task 1 e a lista de seções da Task 13 são o lugar, mas isso fica para depois, a pedido do Welton.
+- Configurações editáveis pela tela, sem mexer em código nem no servidor. Fica para depois, a pedido do Welton. O primeiro caso são o teto diário de respostas da IA e o limite de mensagens por hora por IP, que vão para a seção Helô pública de Configurações; a Helô logada terá os dela na seção própria. Para essa mudança ser pequena, o código desta entrega lê os dois valores sempre pelo `get_settings()`, num lugar só cada um (`helo_publica.py` e `publico.py`). A tabela `configuracoes` da Task 1 e a lista de seções da Task 13 são o lugar.
 - Produção: só com o OK do Welton, depois da homologação.
