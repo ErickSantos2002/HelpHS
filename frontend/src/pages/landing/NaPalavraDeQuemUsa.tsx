@@ -36,15 +36,18 @@ export function NaPalavraDeQuemUsa({
             <li
               key={i}
               className={cn(
-                "rounded-[14px] border bg-white p-[26px] text-center lg:text-left",
+                "flex flex-col rounded-[14px] border bg-white p-[26px] text-center lg:text-left",
                 exemplo ? "border-dashed border-hs-haze" : "border-hs-line"
               )}
             >
-              <figure>
+              {/* A empresa fica no pé do card: os cards da linha têm a mesma altura e os textos não. */}
+              <figure className="flex flex-1 flex-col">
                 <blockquote>
                   <p>“{d.texto}”</p>
                 </blockquote>
-                <figcaption className="mt-[18px] font-bold text-hs-ink">{d.empresa}</figcaption>
+                <figcaption className="mt-auto pt-[18px] font-bold text-hs-ink">
+                  {d.empresa}
+                </figcaption>
               </figure>
             </li>
           ))}
