@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   APARELHOS,
-  COMPARATIVO,
   DEPOIMENTOS_EXEMPLO,
   DEPOIMENTOS_REAIS,
   FAQ,
@@ -92,8 +91,7 @@ describe("conteúdo da landing", () => {
     expect(resposta).toContain("Se o aparelho está com defeito, abra um chamado");
   });
 
-  it("6 critérios no comparativo e 8 segmentos", () => {
-    expect(COMPARATIVO).toHaveLength(6);
+  it("8 segmentos", () => {
     expect(SEGMENTOS).toHaveLength(8);
   });
 

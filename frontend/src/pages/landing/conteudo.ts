@@ -139,23 +139,6 @@ export const PASSOS = [
   },
 ] as const;
 
-export const COMPARATIVO = [
-  { criterio: "Protocolo", whatsapp: "Não tem", help: "Todo chamado tem número" },
-  { criterio: "Prazo", whatsapp: "Sem prazo combinado", help: "Prazo visível na tela" },
-  {
-    criterio: "Quem está cuidando",
-    whatsapp: "Depende de quem responde",
-    help: "Técnico responsável, com nome",
-  },
-  { criterio: "Histórico", whatsapp: "Espalhado em conversas", help: "Tudo registrado no chamado" },
-  {
-    criterio: "Fotos e vídeos",
-    whatsapp: "Perdidos no meio das mensagens",
-    help: "Guardados junto do chamado",
-  },
-  { criterio: "Avaliação", whatsapp: "Não tem", help: "Nota ao fim de cada atendimento" },
-] as const;
-
 export type TipoAparelho = "Bafômetro de acesso" | "Bafômetro passivo" | "Bafômetro profissional";
 
 export interface Aparelho {
@@ -375,11 +358,6 @@ export const SECOES = {
     rotulo: "Como funciona",
     titulo: "Do chamado aberto ao aparelho funcionando",
     apoio: "Tudo acontece num lugar só, com registro de cada passo.",
-  },
-  comparativo: {
-    rotulo: "Por que pelo Help",
-    titulo: "Suporte com começo, meio e fim",
-    apoio: "O que muda quando o atendimento sai da conversa solta e vira um chamado.",
   },
   aparelhos: {
     rotulo: "Aparelhos que atendemos",

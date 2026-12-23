@@ -16,7 +16,6 @@ vi.mock("../../../pages/landing/conteudo", async (original) => ({
 import LandingPage from "../../../pages/landing/LandingPage";
 import {
   APARELHOS,
-  COMPARATIVO,
   FAQ,
   LOGOS,
   SEGMENTOS,
@@ -54,7 +53,6 @@ afterEach(() => {
 /** Os `<h2>` das seções, na ordem do spec. */
 const TITULOS_DAS_SECOES: string[] = [
   "Do chamado aberto ao aparelho funcionando",
-  "Suporte com começo, meio e fim",
   "Suporte para toda a linha",
   "Além do chamado",
   "Veja os aparelhos em ação",
@@ -195,39 +193,22 @@ describe("LandingPage — como funciona", () => {
   });
 });
 
-describe("LandingPage — comparativo", () => {
-  const tabela = () => screen.getByRole("table", { name: /WhatsApp ou e-mail.*Help/ });
-
-  it("é uma tabela de verdade: o critério na linha, WhatsApp/e-mail e Help nas colunas", () => {
+// O comparativo "WhatsApp / e-mail × Help" saiu em 23/12/2026: a gestão não
+// quis a página comparando A com B. O Como funciona já conta o que o chamado
+// traz (técnico, prazo, chat, avaliação, registro de cada passo).
+describe("LandingPage — sem o comparativo", () => {
+  it("não tem a tabela nem a seção do comparativo", () => {
     montar();
-    expect(
-      within(tabela())
-        .getAllByRole("columnheader")
-        .map((c) => c.textContent)
-    ).toEqual(["Critério", "WhatsApp / e-mail", "Help"]);
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByText("Suporte com começo, meio e fim")).not.toBeInTheDocument();
+    expect(screen.queryByText("Por que pelo Help")).not.toBeInTheDocument();
   });
 
-  // No celular o cabeçalho quebrava no hífen: "E-" numa linha e "MAIL" na
-  // outra (conferência na tela, Tarefa 12).
-  it("no celular, 'e-mail' não quebra no hífen", () => {
+  it("depois dos clientes vêm os aparelhos", () => {
     montar();
-    const cabecalho = within(tabela()).getByRole("columnheader", { name: "WhatsApp / e-mail" });
-    expect(within(cabecalho).getByText("e-mail")).toHaveClass("whitespace-nowrap");
-    expect(
-      within(tabela())
-        .getAllByRole("rowheader")
-        .map((c) => c.textContent)
-    ).toEqual(COMPARATIVO.map((c) => c.criterio));
-    const protocolo = within(tabela()).getByRole("row", { name: /Protocolo/ });
-    expect(protocolo).toHaveTextContent("Não tem");
-    expect(protocolo).toHaveTextContent("Todo chamado tem número");
-  });
-
-  it("no celular a tabela cabe na tela: largura fixa e nada de rolar de lado", () => {
-    // Rolando de lado, a coluna do Help sumiria da tela.
-    montar();
-    expect(tabela().className).toContain("table-fixed");
-    expect(tabela().parentElement?.className ?? "").not.toMatch(/overflow-x-(auto|scroll)/);
+    const secoes = Array.from(document.querySelectorAll("main > *"));
+    const clientes = secoes.findIndex((s) => s.querySelector("#clientes-rotulo"));
+    expect(secoes[clientes + 1].id).toBe("aparelhos");
   });
 });
 

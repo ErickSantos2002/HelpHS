@@ -4,7 +4,6 @@ import { AtalhoCertificados } from "./AtalhoCertificados";
 import { ChamadaFinal } from "./ChamadaFinal";
 import { Clientes } from "./Clientes";
 import { ComoFunciona } from "./ComoFunciona";
-import { Comparativo } from "./Comparativo";
 import { DEPOIMENTOS_EXEMPLO, DEPOIMENTOS_REAIS } from "./conteudo";
 import { depoimentosParaExibir } from "./depoimentos";
 import { NaPalavraDeQuemUsa } from "./NaPalavraDeQuemUsa";
@@ -47,7 +46,9 @@ import { VideosEmAcao } from "./VideosEmAcao";
  *
  * Em 23/12/2026 saiu a faixa de números que ficava logo abaixo do atalho, e o
  * "Como funciona" subiu para o lugar dela. A nota dos clientes foi para os
- * depoimentos.
+ * depoimentos. No mesmo dia saiu o comparativo "WhatsApp / e-mail × Help":
+ * a gestão não quis a página comparando A com B, e o "Como funciona" já conta
+ * o que o chamado traz.
  */
 export default function LandingPage({ host = window.location.hostname }: { host?: string }) {
   const depoimentos = depoimentosParaExibir(host, DEPOIMENTOS_REAIS, DEPOIMENTOS_EXEMPLO);
@@ -72,7 +73,6 @@ export default function LandingPage({ host = window.location.hostname }: { host?
         <AtalhoCertificados />
         <ComoFunciona />
         <Clientes />
-        <Comparativo />
         <Aparelhos />
         <Servicos />
         <Segmentos />

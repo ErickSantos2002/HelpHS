@@ -1,6 +1,6 @@
 import { cn } from "../../lib/utils";
 
-/** O check verde (comparativo e chamada final). Decorativo: o texto ao lado diz tudo. */
+/** O check verde da chamada final. Decorativo: o texto ao lado diz tudo. */
 export function Check({ className }: { className?: string }) {
   return (
     <svg

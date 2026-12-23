@@ -8,7 +8,7 @@ const IDS_DO_MENU = MENU_DA_LANDING.map(({ id }) => id);
 
 /**
  * A seção do menu que atravessa a linha a 30% da altura da tela, ou `null`
- * quando a pessoa está entre duas delas (no comparativo, por exemplo): aí
+ * quando a pessoa está entre duas delas (nos clientes, por exemplo): aí
  * nenhuma fica marcada, em vez de marcar uma que já saiu da tela.
  */
 function secaoNaLinha(ids: readonly string[]): string | null {
