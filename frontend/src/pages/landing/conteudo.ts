@@ -252,22 +252,28 @@ export const FAQ: readonly Pergunta[] = [
  * sem acrescentar nada que ninguém disse. Os clientes autorizaram o uso das
  * avaliações. Vão sem nome de quem respondeu, sem cargo e sem nome de
  * funcionário (decidido em 23/12/2026). Vazia, a produção não mostra a seção.
+ *
+ * A nota é a média de satisfação geral nas avaliações da empresa, cortada na
+ * primeira casa, sem arredondar para cima.
  */
 export const DEPOIMENTOS_REAIS: readonly Depoimento[] = [
   {
     texto:
       "A equipe é solícita 100% das vezes e está sempre pronta para resolver o que vier. As dúvidas são atendidas com agilidade e eficiência, e o suporte ainda vai além, explicando o que for preciso para nenhuma questão ficar sem resposta. Isso passa confiança e tranquilidade.",
     empresa: "Rumo",
+    nota: 9.8,
   },
   {
     texto:
       "Uma empresa muito eficiente, que nos ajuda bastante junto aos nossos colaboradores. Os canais de atendimento funcionam bem, e a equipe é muito solícita e educada.",
     empresa: "InterCement",
+    nota: 10,
   },
   {
     texto:
       "O atendimento é sempre rápido e eficaz, com um tempo de resposta incrível e certeiro. E, além do ótimo atendimento, o custo e o prazo de entrega também fazem diferença.",
     empresa: "EuroChem",
+    nota: 9.6,
   },
 ];
 
@@ -277,15 +283,18 @@ export const DEPOIMENTOS_EXEMPLO: readonly Depoimento[] = [
     texto:
       "Texto de exemplo. Aqui entra o depoimento real de um cliente sobre o atendimento pelo Help.",
     empresa: "Empresa",
+    nota: 10,
   },
   {
     texto:
       "Texto de exemplo. Um segundo depoimento real, de preferência falando de prazo ou de acompanhamento.",
     empresa: "Empresa",
+    nota: 10,
   },
   {
     texto: "Texto de exemplo. Um terceiro depoimento real, de outra empresa ou de outro aparelho.",
     empresa: "Empresa",
+    nota: 10,
   },
 ];
 

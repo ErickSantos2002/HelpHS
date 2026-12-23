@@ -2,6 +2,7 @@ import { cn } from "../../lib/utils";
 import { SECOES } from "./conteudo";
 import type { Depoimento } from "./depoimentos";
 import { LARGURA, SECAO } from "./layout";
+import { NotaEmEstrelas } from "./NotaEmEstrelas";
 import { Titulo } from "./Titulo";
 
 /**
@@ -42,6 +43,7 @@ export function NaPalavraDeQuemUsa({
             >
               {/* A empresa fica no pé do card: os cards da linha têm a mesma altura e os textos não. */}
               <figure className="flex flex-1 flex-col">
+                <NotaEmEstrelas nota={d.nota} />
                 <blockquote>
                   <p>“{d.texto}”</p>
                 </blockquote>

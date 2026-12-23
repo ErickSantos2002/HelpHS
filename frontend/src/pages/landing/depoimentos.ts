@@ -19,6 +19,8 @@
 export interface Depoimento {
   texto: string;
   empresa: string;
+  /** De 0 a 10, como no formulário de avaliação. O card mostra em estrelas. */
+  nota: number;
 }
 
 export function ehAmbienteDeTeste(host: string): boolean {

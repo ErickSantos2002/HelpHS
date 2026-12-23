@@ -234,6 +234,9 @@ export default {
           aviso: "#FFF4D6",
           "aviso-texto": "#5C4300",
           "aviso-borda": "#F0DDA6",
+          // As estrelas da nota dos depoimentos: o dourado mais claro que
+          // passa dos 3:1 de elemento gráfico sobre o branco (3,07:1).
+          estrela: "#C98500",
         },
       },
       fontFamily: {

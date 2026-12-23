@@ -14,10 +14,12 @@ import {
 const REAL: Depoimento = {
   texto: "Resolveram no mesmo dia.",
   empresa: "Empresa X",
+  nota: 9.5,
 };
 const EXEMPLO: Depoimento = {
   texto: "Texto de exemplo.",
   empresa: "Empresa",
+  nota: 10,
 };
 
 describe("ehAmbienteDeTeste", () => {

@@ -99,11 +99,18 @@ describe("conteúdo da landing", () => {
     expect(DEPOIMENTOS_REAIS.map((d) => d.empresa)).toEqual(["Rumo", "InterCement", "EuroChem"]);
   });
 
-  it("depoimento leva só o texto e a empresa: sem nome de quem respondeu e sem cargo", () => {
+  it("depoimento leva o texto, a empresa e a nota: sem nome de quem respondeu e sem cargo", () => {
     for (const d of [...DEPOIMENTOS_REAIS, ...DEPOIMENTOS_EXEMPLO]) {
-      expect(Object.keys(d).sort()).toEqual(["empresa", "texto"]);
+      expect(Object.keys(d).sort()).toEqual(["empresa", "nota", "texto"]);
       expect(d.texto.trim()).not.toBe("");
+      expect(d.nota).toBeGreaterThanOrEqual(0);
+      expect(d.nota).toBeLessThanOrEqual(10);
     }
+  });
+
+  it("a nota de cada empresa é a média das avaliações, sem arredondar para cima", () => {
+    // Médias de satisfação geral: Rumo 9,88, InterCement 10 e EuroChem 9,6.
+    expect(DEPOIMENTOS_REAIS.map((d) => d.nota)).toEqual([9.8, 10, 9.6]);
   });
 
   it("toda imagem citada existe em public/", () => {

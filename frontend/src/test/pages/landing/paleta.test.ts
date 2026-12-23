@@ -57,4 +57,8 @@ describe("paleta da landing", () => {
   it("o check verde na coluna do Help passa dos 3:1 de elemento gráfico", () => {
     expect(contrasteEntreCores(hs("navy"), hs("green"))).toBeGreaterThanOrEqual(3);
   });
+
+  it("a estrela da nota dos depoimentos passa dos 3:1 de elemento gráfico", () => {
+    expect(contrasteEntreCores(BRANCO, hs("estrela"))).toBeGreaterThanOrEqual(3);
+  });
 });
