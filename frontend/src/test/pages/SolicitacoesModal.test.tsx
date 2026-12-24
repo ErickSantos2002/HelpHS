@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -130,7 +131,8 @@ const COM_EMPRESA: CompanySuggestion = {
   clients: [CLIENTE],
   existing_companies: [
     { id: "e-rumo", name: "Rumo Logística", group_id: "g-rumo", group_name: "Rumo" },
-  ],  same_root_companies: [],
+  ],
+  same_root_companies: [],
 };
 
 const SEM_EMPRESA: CompanySuggestion = {
@@ -141,7 +143,8 @@ const SEM_EMPRESA: CompanySuggestion = {
   address: null,
   client_count: 1,
   clients: [{ ...CLIENTE, id: "c2", name: "Cliente Dois", email: "dois@x.com" }],
-  existing_companies: [],  same_root_companies: [],
+  existing_companies: [],
+  same_root_companies: [],
 };
 
 /** Mesma raiz de CNPJ de uma empresa do grupo "Clientes novos": possível filial. */
@@ -405,6 +408,42 @@ describe("SolicitacoesModal", () => {
     expect(lookupCnpj).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("radio", { name: "Cadastrar como empresa nova" }));
     await waitFor(() => expect(lookupCnpj).toHaveBeenCalledTimes(1));
+  });
+
+  it("no modo estrito do React (o do npm run dev), a Receita responde e o botão solta", async () => {
+    vi.mocked(lookupCnpj).mockResolvedValue(RECEITA);
+    vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
+    render(
+      <StrictMode>
+        <SolicitacoesModal grupos={GRUPOS} onClose={() => {}} onMudou={() => {}} />
+      </StrictMode>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Cadastrar e vincular" }));
+    expect(
+      await screen.findByText('A empresa será criada como "PADARIA NOVA COMERCIO DE PAES LTDA".'),
+    ).toBeTruthy();
+    expect(criarEVincular().disabled).toBe(false);
+  });
+
+  it("trocar de empresa existente para nova enquanto a Receita consulta não trava o botão", async () => {
+    let responde!: (info: CnpjInfo) => void;
+    vi.mocked(lookupCnpj).mockReturnValue(
+      new Promise<CnpjInfo>((r) => {
+        responde = r;
+      }),
+    );
+    vi.mocked(getCompanySuggestions).mockResolvedValue([COM_EMPRESA]);
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Vincular" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Cadastrar como empresa nova" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Rumo Logística (grupo Rumo)" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Cadastrar como empresa nova" }));
+    responde({ ...RECEITA, company_name: "RUMO MALHA NORTE S.A." });
+    expect(
+      await screen.findByText('A empresa será criada como "RUMO MALHA NORTE S.A.".'),
+    ).toBeTruthy();
+    expect(criarEVincular().disabled).toBe(false);
+    expect(lookupCnpj).toHaveBeenCalledTimes(1);
   });
 
   it("sem CNPJ não consulta a Receita", async () => {

@@ -91,26 +91,23 @@ function useReceita(cnpj: string | null, ligado: boolean): Receita {
   });
   const consultou = useRef(false);
 
+  // Sem limpeza que descarte a resposta: com a ref barrando a 2ª consulta, a
+  // resposta descartada deixava o botão esperando para sempre (no modo estrito
+  // do React, que roda o efeito duas vezes, e ao trocar de empresa existente
+  // para nova no meio da consulta). Cada solicitação aberta tem o seu próprio
+  // componente (`key`), então a resposta atrasada não cai em outra.
   useEffect(() => {
     if (!ligado || !temCnpj || consultou.current) return;
     consultou.current = true;
-    let vivo = true;
     lookupCnpj(digitos)
-      .then((info) => {
-        if (vivo) {
-          setReceita({
-            estado: "pronta",
-            razaoSocial: (info.company_name ?? "").trim(),
-            fantasia: (info.trade_name ?? "").trim(),
-          });
-        }
-      })
-      .catch(() => {
-        if (vivo) setReceita({ estado: "falhou", razaoSocial: "", fantasia: "" });
-      });
-    return () => {
-      vivo = false;
-    };
+      .then((info) =>
+        setReceita({
+          estado: "pronta",
+          razaoSocial: (info.company_name ?? "").trim(),
+          fantasia: (info.trade_name ?? "").trim(),
+        }),
+      )
+      .catch(() => setReceita({ estado: "falhou", razaoSocial: "", fantasia: "" }));
   }, [ligado, temCnpj, digitos]);
 
   return receita;
