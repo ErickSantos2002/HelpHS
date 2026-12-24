@@ -33,6 +33,7 @@ from app.routers import (
     auth,
     calendar,
     chat,
+    configuracoes,
     dashboard,
     files,
     groups,
@@ -281,6 +282,7 @@ app.include_router(quick_replies.router, prefix=settings.api_prefix)
 app.include_router(files.router, prefix=settings.api_prefix)
 app.include_router(integrations.router, prefix=settings.api_prefix)
 app.include_router(library.router, prefix=settings.api_prefix)
+app.include_router(configuracoes.router, prefix=settings.api_prefix)
 
 
 # Quanto o readiness espera por cada dependência antes de chamá-la de fora.
