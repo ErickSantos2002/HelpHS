@@ -35,6 +35,22 @@ export const api = axios.create({
   headers: { "Content-Type": "application/json" },
 });
 
+/**
+ * A instância da Helô pública, na landing, para quem não tem conta.
+ *
+ * SEM NENHUM INTERCEPTADOR, de propósito: a chamada pública não leva token,
+ * não tenta renovar sessão num 401 e nunca manda ao /login. Um visitante que
+ * perguntou à Helô e recebeu erro tem que continuar na landing, com a
+ * mensagem de reserva, e não ser jogado na tela de entrar.
+ *
+ * O tempo de espera é maior que o normal porque a resposta pode passar pelo
+ * modelo de IA, que tem 30 s de limite no servidor.
+ */
+export const apiPublica = axios.create({
+  baseURL: BASE_URL,
+  timeout: 45000,
+});
+
 // ── Token helpers ─────────────────────────────────────────────
 
 const TOKEN_KEY = "helphs_access_token";
