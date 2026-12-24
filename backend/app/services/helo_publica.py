@@ -79,6 +79,7 @@ from app.services.helo_publica_textos import (
     QUAL_APARELHO,
     RESOLVIDA_PADRAO,
     SERVICOS,
+    TROCAR_DE_APARELHO,
     Botao,
     Parte,
     qual_duvida,
@@ -87,7 +88,9 @@ from app.services.llm import responde_como_helo
 from app.utils.sla import SP_TZ
 
 _NOME_DO_APARELHO = {a.chave: a.nome for a in APARELHOS}
-_ROTULO_DA_ACAO = {b.acao: b.rotulo for b in (*BOTOES_INICIAIS, *BOTOES_DE_APARELHO)}
+_ROTULO_DA_ACAO = {
+    b.acao: b.rotulo for b in (*BOTOES_INICIAIS, *BOTOES_DE_APARELHO, TROCAR_DE_APARELHO)
+}
 _PRONTAS: dict[str, tuple[Parte, ...]] = {
     "certificado": CERTIFICADO,
     "como_abrir_chamado": COMO_ABRIR_CHAMADO,
@@ -410,7 +413,7 @@ async def conversa(
     if passo.resposta in _PRONTAS:
         fim = _Desfecho(_PRONTAS[passo.resposta], "pronta", passo.desfecho, passo.motivo)
     elif passo.resposta == "qual_aparelho":
-        fim = _Desfecho(QUAL_APARELHO, "pronta")
+        fim = _Desfecho(QUAL_APARELHO, "pronta", passo.desfecho, passo.motivo)
         botoes = BOTOES_DE_APARELHO
     elif passo.resposta == "qual_duvida":
         fim = _Desfecho(qual_duvida(_NOME_DO_APARELHO[passo.aparelho or ""]), "pronta")
@@ -438,7 +441,10 @@ async def conversa(
         atual.desfecho = fim.desfecho
         atual.motivo = fim.motivo
         atual.encerrada_em = respondida_em
-        botoes = BOTOES_INICIAIS
+        # O "Trocar de aparelho" encerra mostrando a lista, não os três botões.
+        botoes = botoes or BOTOES_INICIAIS
+    elif not botoes and atual.aparelho is not None:
+        botoes = (TROCAR_DE_APARELHO,)
     await db.commit()
 
     return RespostaDaHelo(

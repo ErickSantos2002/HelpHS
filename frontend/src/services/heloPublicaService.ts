@@ -9,7 +9,11 @@ import { apiPublica } from "./api";
 /** Um pedaço de uma fala; com `href`, vira link. */
 export type ParteDaFala = { texto: string; href: string | null };
 
-export type BotaoDaHelo = { acao: string; rotulo: string };
+/**
+ * `secundario`: atalho, e não resposta à pergunta da Helô (o "Trocar de
+ * aparelho"). A janelinha desenha discreto e não põe o foco nele.
+ */
+export type BotaoDaHelo = { acao: string; rotulo: string; secundario?: boolean };
 
 export type FalaDaHelo = {
   /** Cada item é um balão, feito de pedaços de texto e links. */

@@ -15,8 +15,14 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.routers import publico
+from app.schemas.helo_publica import FalaSchema
 from app.services.helo_publica import Fala, RespostaDaHelo
-from app.services.helo_publica_textos import BOTOES_INICIAIS, CERTIFICADO, NAO_CONSIGO
+from app.services.helo_publica_textos import (
+    BOTOES_INICIAIS,
+    CERTIFICADO,
+    NAO_CONSIGO,
+    TROCAR_DE_APARELHO,
+)
 
 _STATUS = "/api/v1/publico/helo"
 _MENSAGENS = "/api/v1/publico/helo/mensagens"
@@ -218,3 +224,14 @@ async def test_endpoint_nao_exige_sessao_e_ignora_token_invalido(ligada, motor):
 
     assert status.status_code == 200, status.text
     assert mensagem.status_code == 200, mensagem.text
+
+
+def test_botao_secundario_viaja_marcado_para_o_front_desenhar_discreto():
+    corpo = FalaSchema.da_fala(Fala((CERTIFICADO,), (*BOTOES_INICIAIS, TROCAR_DE_APARELHO)))
+
+    assert [(b.acao, b.secundario) for b in corpo.botoes] == [
+        ("certificado", False),
+        ("aparelho", False),
+        ("como_abrir_chamado", False),
+        ("trocar_aparelho", True),
+    ]

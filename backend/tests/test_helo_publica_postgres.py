@@ -39,6 +39,7 @@ from app.services.helo_publica_regras import (
     MOTIVO_SEM_MOTIVO,
     MOTIVO_TETO_DE_TROCAS,
     MOTIVO_TETO_DIARIO,
+    MOTIVO_TROCOU_DE_APARELHO,
 )
 from app.services.helo_publica_textos import (
     ABERTURA,
@@ -49,6 +50,7 @@ from app.services.helo_publica_textos import (
     NAO_CONSIGO,
     QUAL_APARELHO,
     RESOLVIDA_PADRAO,
+    TROCAR_DE_APARELHO,
     Parte,
     qual_duvida,
 )
@@ -166,6 +168,7 @@ async def _com_titan_escolhido(db, antes_de=_T0):
         agora=antes_de - timedelta(seconds=55),
     )
     assert r.fala.mensagens == (qual_duvida("Titan"),)
+    assert r.fala.botoes == (TROCAR_DE_APARELHO,)
     return r.conversa_id
 
 
@@ -226,7 +229,7 @@ async def test_texto_sem_aparelho_mostra_a_lista_e_a_duvida_segue_depois_da_esco
 
     assert r2.conversa_id == r1.conversa_id
     assert r2.fala.mensagens == ((Parte(_RESPOSTA_DO_MODELO),),)
-    assert r2.fala.botoes == ()
+    assert r2.fala.botoes == (TROCAR_DE_APARELHO,)
     rede.embute_um.assert_awaited_once_with("o visor não acende")
     [aparelho_buscado, _vetor] = rede.busca.await_args.args[1:]
     assert (aparelho_buscado.chave, aparelho_buscado.produto_id) == ("titan", titan.id)
@@ -508,6 +511,55 @@ async def test_servicos_e_certificado_pelo_modelo_viram_a_resposta_pronta(
     esperada = {"servicos": SERVICOS, "certificado": CERTIFICADO}[fala]
     assert r.fala.mensagens == (esperada,)
     assert r.conversa_id is None
+
+
+@pytest.mark.asyncio
+async def test_trocar_de_aparelho_encerra_e_a_proxima_escolha_abre_outra_conversa(db, rede, titan):
+    """Histórico e contagem do aparelho anterior não vão para o novo (5.5)."""
+    antiga = await _com_titan_escolhido(db)
+    r = await conversa(db, conversa_id=antiga, acao=None, texto="o visor não acende", agora=_T0)
+    assert r.conversa_id == antiga
+
+    r = await conversa(
+        db,
+        conversa_id=antiga,
+        acao="trocar_aparelho",
+        texto=None,
+        agora=_T0 + timedelta(minutes=1),
+    )
+
+    assert r.conversa_id is None
+    assert r.fala.mensagens == (QUAL_APARELHO,)
+    assert r.fala.botoes == BOTOES_DE_APARELHO
+    c = await db.get(HeloPublicaConversa, antiga)
+    assert (c.desfecho, c.motivo, c.aparelho) == (
+        DESFECHO_SEM_FIM,
+        MOTIVO_TROCOU_DE_APARELHO,
+        "titan",
+    )
+    assert c.encerrada_em is not None
+    assert (await _mensagens(db, antiga))[-2:] == [
+        ("pessoa", "botao", "Trocar de aparelho"),
+        ("helo", "pronta", "Qual é o seu aparelho?"),
+    ]
+
+    r = await conversa(
+        db,
+        conversa_id=None,
+        acao="aparelho:mercury",
+        texto=None,
+        agora=_T0 + timedelta(minutes=2),
+    )
+
+    assert r.conversa_id not in (None, antiga)
+    assert r.fala.mensagens == (qual_duvida("Mercury"),)
+    assert r.fala.botoes == (TROCAR_DE_APARELHO,)
+    nova = await db.get(HeloPublicaConversa, r.conversa_id)
+    assert (nova.aparelho, nova.trocas, nova.desfecho) == ("mercury", 0, None)
+    assert await _mensagens(db, nova.id) == [
+        ("pessoa", "botao", "Mercury"),
+        ("helo", "pronta", _texto(qual_duvida("Mercury"))),
+    ]
 
 
 @pytest.mark.asyncio

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HeloPublica } from "../../../pages/landing/HeloPublica";
 import {
   enviaParaAHelo,
+  type BotaoDaHelo,
   type FalaDaHelo,
   type RespostaDaHelo,
 } from "../../../services/heloPublicaService";
@@ -42,7 +43,7 @@ const RESERVA: FalaDaHelo = {
 function resposta(
   texto: string,
   conversa_id: string | null,
-  botoes = BOTOES_INICIAIS
+  botoes: BotaoDaHelo[] = BOTOES_INICIAIS
 ): RespostaDaHelo {
   return {
     conversa_id,
@@ -301,6 +302,7 @@ describe("HeloPublica", () => {
       { acao: "aparelho:titan", rotulo: "Titan" },
       { acao: "aparelho:phoebus", rotulo: "Phoebus" },
     ];
+    const TROCAR = { acao: "trocar_aparelho", rotulo: "Trocar de aparelho", secundario: true };
 
     it("quem escreve na caixa continua na caixa, esperando e depois da resposta", async () => {
       const solta = respostaQueEspera();
@@ -352,6 +354,22 @@ describe("HeloPublica", () => {
       expect(caixa()).toHaveFocus();
     });
 
+    it("quem escolhe o aparelho vai à caixa: o Trocar de aparelho é secundário e não pega o foco", async () => {
+      const usuario = montar();
+      const painel = await abrir(usuario);
+      mockEnvia.mockResolvedValueOnce(resposta("Qual é o seu aparelho?", "c-1", APARELHOS));
+      await usuario.click(
+        within(painel).getByRole("button", { name: "Dúvida sobre meu aparelho" })
+      );
+
+      const solta = respostaQueEspera();
+      await usuario.click(within(painel).getByRole("button", { name: "Titan" }));
+      await solta(resposta("Certo, Titan. Qual é a sua dúvida?", "c-1", [TROCAR]));
+
+      expect(within(painel).getByRole("button", { name: "Trocar de aparelho" })).toBeVisible();
+      expect(caixa()).toHaveFocus();
+    });
+
     it("com toque principal, a resposta sem botões deixa o foco no painel, sem subir o teclado", async () => {
       vi.stubGlobal(
         "matchMedia",
@@ -371,6 +389,28 @@ describe("HeloPublica", () => {
 
       expect(painel).toHaveFocus();
     });
+  });
+
+  it("o Trocar de aparelho é discreto, sem o formato das respostas, e manda a ação com a conversa", async () => {
+    const usuario = montar();
+    const painel = await abrir(usuario);
+    mockEnvia.mockResolvedValueOnce(
+      resposta("Segure o botão por três segundos.", "c-1", [
+        { acao: "trocar_aparelho", rotulo: "Trocar de aparelho", secundario: true },
+      ])
+    );
+    await usuario.type(caixa(), "como ligo o Titan{Enter}");
+
+    const trocar = within(painel).getByRole("button", { name: "Trocar de aparelho" });
+    expect(trocar.className).not.toContain("rounded-full");
+
+    mockEnvia.mockResolvedValueOnce(
+      resposta("Qual é o seu aparelho?", null, [{ acao: "aparelho:titan", rotulo: "Titan" }])
+    );
+    await usuario.click(trocar);
+
+    expect(mockEnvia).toHaveBeenLastCalledWith({ conversa_id: "c-1", acao: "trocar_aparelho" });
+    expect(within(painel).getByText("Qual é o seu aparelho?")).toBeVisible();
   });
 
   it("dois toques no mesmo instante, antes de a tela redesenhar, mandam um pedido só", async () => {

@@ -59,6 +59,8 @@ class ParteSchema(BaseModel):
 class BotaoSchema(BaseModel):
     acao: str
     rotulo: str
+    # Atalho (o "Trocar de aparelho"): o front desenha discreto e não foca.
+    secundario: bool = False
 
 
 class FalaSchema(BaseModel):
@@ -73,7 +75,10 @@ class FalaSchema(BaseModel):
                 [ParteSchema(texto=p.texto, href=p.href) for p in partes]
                 for partes in fala.mensagens
             ],
-            botoes=[BotaoSchema(acao=b.acao, rotulo=b.rotulo) for b in fala.botoes],
+            botoes=[
+                BotaoSchema(acao=b.acao, rotulo=b.rotulo, secundario=b.secundario)
+                for b in fala.botoes
+            ],
             depois_dos_botoes=fala.depois_dos_botoes,
         )
 

@@ -42,6 +42,7 @@ MOTIVO_MODELO_ESCALOU = "o modelo escalou"
 MOTIVO_SEM_MOTIVO = "o modelo escalou sem dizer o motivo"
 MOTIVO_RESOLVIDA = "confirmou que resolveu"
 MOTIVO_SEM_FIM = "30 minutos sem mensagem"
+MOTIVO_TROCOU_DE_APARELHO = "trocou de aparelho"
 
 # Os motivos que o sistema escreve. Fora deles, o motivo é a linha ESCALAR: do
 # modelo, texto livre que pode repetir o que a pessoa contou: depois de
@@ -64,6 +65,7 @@ MOTIVOS_FIXOS = frozenset(
         MOTIVO_SEM_MOTIVO,
         MOTIVO_RESOLVIDA,
         MOTIVO_SEM_FIM,
+        MOTIVO_TROCOU_DE_APARELHO,
     }
 )
 
@@ -218,6 +220,13 @@ def _decide_acao(estado: Estado, acao: str) -> Passo:
         return _COMO_ABRIR
     if acao == "aparelho:outro":
         return Passo("nao_consigo", DESFECHO_CHAMADO, MOTIVO_OUTRO_APARELHO)
+    if acao == "trocar_aparelho":
+        # O aparelho novo é assunto novo: a conversa do anterior termina aqui e
+        # a escolha abre outra, com histórico e contagem do zero (5.5). Sem
+        # aparelho (o toque chegou depois de a conversa expirar), só a lista.
+        if estado.aparelho is None:
+            return Passo("qual_aparelho")
+        return Passo("qual_aparelho", DESFECHO_SEM_FIM, MOTIVO_TROCOU_DE_APARELHO)
     chave = acao.removeprefix("aparelho:")
     if acao.startswith("aparelho:") and chave in _CHAVES_DE_APARELHO:
         if estado.pergunta_pendente:

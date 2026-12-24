@@ -115,6 +115,11 @@ export function JanelaDaHelo({
   }, [falas.length, botoes.length, esperando]);
 
   const vazio = texto.trim() === "";
+  // As respostas à pergunta da Helô são os botões grandes, e o foco vai à
+  // primeira. O atalho ("Trocar de aparelho") fica discreto embaixo e nunca
+  // recebe o foco sozinho: um Enter de quem ia escrever trocaria o aparelho.
+  const respostas = botoes.filter((b) => !b.secundario);
+  const atalhos = botoes.filter((b) => b.secundario);
 
   function envia() {
     if (esperando || vazio) return;
@@ -207,9 +212,9 @@ export function JanelaDaHelo({
           ))}
         </div>
 
-        {botoes.length > 0 && (
+        {respostas.length > 0 && (
           <div className="flex flex-wrap gap-2">
-            {botoes.map((botao, i) => (
+            {respostas.map((botao, i) => (
               <button
                 key={botao.acao}
                 ref={i === 0 ? primeiroBotao : undefined}
@@ -217,6 +222,21 @@ export function JanelaDaHelo({
                 disabled={esperando}
                 onClick={() => toca(botao)}
                 className="rounded-full border border-hs-blue bg-white px-3.5 py-2 text-left text-sm font-semibold text-hs-blue hover:bg-hs-blue hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue focus-visible:ring-offset-2 disabled:opacity-60"
+              >
+                {botao.rotulo}
+              </button>
+            ))}
+          </div>
+        )}
+        {atalhos.length > 0 && (
+          <div className="flex flex-wrap gap-x-4">
+            {atalhos.map((botao) => (
+              <button
+                key={botao.acao}
+                type="button"
+                disabled={esperando}
+                onClick={() => toca(botao)}
+                className="py-1 text-sm font-medium text-hs-blue underline underline-offset-2 hover:text-hs-blue-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue focus-visible:ring-offset-2 disabled:opacity-60"
               >
                 {botao.rotulo}
               </button>

@@ -118,6 +118,13 @@ escolha de um dos 8:
 
 > Certo, <aparelho>. Qual é a sua dúvida?
 
+Embaixo dessa fala, e de cada resposta da Helô enquanto há um aparelho
+escolhido, vem o atalho discreto **Trocar de aparelho**. Ele encerra a conversa
+(marca **sem fim**, motivo: trocou de aparelho) e mostra a lista de novo; a
+escolha abre outra conversa, com histórico e contagem do zero, como em 5.5. Na
+janelinha ele não recebe o foco sozinho: um Enter de quem ia escrever trocaria
+o aparelho. Decidido em 24/12/2026.
+
 **Como abro um chamado?**
 
 > É rapidinho:

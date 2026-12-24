@@ -12,6 +12,7 @@ import pytest
 from app.services.helo_publica_regras import (
     DESFECHO_CHAMADO,
     DESFECHO_RESOLVIDA,
+    DESFECHO_SEM_FIM,
     DESFECHO_SERVICOS,
     MENSAGENS_MAXIMAS,
     MOTIVO_CERTIFICADO,
@@ -21,6 +22,7 @@ from app.services.helo_publica_regras import (
     MOTIVO_SERVICOS,
     MOTIVO_TETO_DE_MENSAGENS,
     MOTIVO_TETO_DE_TROCAS,
+    MOTIVO_TROCOU_DE_APARELHO,
     Estado,
     Guarda,
     Passo,
@@ -40,6 +42,8 @@ from app.services.helo_publica_textos import (
     QUAL_APARELHO,
     RESOLVIDA_PADRAO,
     SERVICOS,
+    TROCAR_DE_APARELHO,
+    Botao,
     qual_duvida,
 )
 
@@ -146,6 +150,22 @@ def test_outro_aparelho_vai_direto_ao_chamado():
     assert decide(_estado(), acao="aparelho:outro", texto=None) == Passo(
         resposta="nao_consigo", desfecho=DESFECHO_CHAMADO, motivo=MOTIVO_OUTRO_APARELHO
     )
+
+
+def test_trocar_de_aparelho_encerra_a_conversa_e_mostra_a_lista():
+    """O assunto novo é outra conversa: histórico e contagem recomeçam (5.5)."""
+    assert decide(_estado(aparelho="titan", trocas=3), acao="trocar_aparelho", texto=None) == (
+        Passo(
+            resposta="qual_aparelho",
+            desfecho=DESFECHO_SEM_FIM,
+            motivo=MOTIVO_TROCOU_DE_APARELHO,
+        )
+    )
+
+
+def test_trocar_de_aparelho_sem_aparelho_escolhido_so_mostra_a_lista():
+    """Toque atrasado, depois de a conversa expirar: nada a encerrar."""
+    assert decide(_estado(), acao="trocar_aparelho", texto=None) == Passo(resposta="qual_aparelho")
 
 
 def test_escolher_aparelho_sem_duvida_pendente_pergunta_a_duvida():
@@ -276,8 +296,13 @@ def test_botoes_iniciais_sao_os_tres_do_desenho():
     ]
 
 
+def test_trocar_de_aparelho_e_um_botao_secundario():
+    assert TROCAR_DE_APARELHO == Botao("trocar_aparelho", "Trocar de aparelho", secundario=True)
+    assert not any(b.secundario for b in (*BOTOES_INICIAIS, *BOTOES_DE_APARELHO))
+
+
 def test_toda_acao_dos_botoes_e_valida_e_so_elas():
-    acoes = {b.acao for b in (*BOTOES_INICIAIS, *BOTOES_DE_APARELHO)}
+    acoes = {b.acao for b in (*BOTOES_INICIAIS, *BOTOES_DE_APARELHO, TROCAR_DE_APARELHO)}
     assert acoes == ACOES_VALIDAS
     for acao in ACOES_VALIDAS:
         decide(_estado(), acao=acao, texto=None)  # nenhuma levanta

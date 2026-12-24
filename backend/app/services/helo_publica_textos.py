@@ -32,6 +32,9 @@ class Parte:
 class Botao:
     acao: str
     rotulo: str
+    # Atalho, não resposta à pergunta da Helô: a janelinha desenha discreto e
+    # não põe o foco nele.
+    secundario: bool = False
 
 
 @dataclass(frozen=True)
@@ -70,7 +73,14 @@ BOTOES_DE_APARELHO: tuple[Botao, ...] = (
     Botao("aparelho:outro", "Outro aparelho ou não sei"),
 )
 
-ACOES_VALIDAS: frozenset[str] = frozenset(b.acao for b in (*BOTOES_INICIAIS, *BOTOES_DE_APARELHO))
+# Embaixo de cada resposta enquanto há um aparelho escolhido. Decidido em
+# 24/12/2026: sem ele, quem quer perguntar de outro aparelho fica preso no
+# primeiro até a conversa terminar.
+TROCAR_DE_APARELHO = Botao("trocar_aparelho", "Trocar de aparelho", secundario=True)
+
+ACOES_VALIDAS: frozenset[str] = frozenset(
+    b.acao for b in (*BOTOES_INICIAIS, *BOTOES_DE_APARELHO, TROCAR_DE_APARELHO)
+)
 
 
 ABERTURA: tuple[Parte, ...] = (
