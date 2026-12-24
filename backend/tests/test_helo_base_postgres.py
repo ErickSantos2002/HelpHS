@@ -55,7 +55,11 @@ from app.models.models import (
 from app.services.helo_base import (
     NADA_ENCONTRADO,
     TETO_DE_DISTANCIA,
+    AparelhoEscolhido,
+    TrechoRecuperado,
     busca_trechos,
+    busca_trechos_do_aparelho,
+    distancia_do_mais_proximo,
     monta_base_tecnica,
 )
 from tests.test_dashboard_postgres import _sobe_postgres
@@ -589,3 +593,145 @@ async def test_chamado_sem_produto_nem_chega_a_consultar_o_banco():
     )
 
     assert await busca_trechos(SessaoQueRecusa(), _chamado(cliente, None), _vetor(0.0)) == []
+
+
+# ── A busca pelo aparelho escolhido (Helô pública) ────────────
+#
+# Na página inicial não há chamado: o aparelho vem do botão que a pessoa
+# tocou. Os filtros têm de ser os MESMOS da busca do chamado — publicado,
+# `helo_pode_ler`, produto ou sem vínculo, embutido e o teto —, e a variante só
+# aceita um dos 8 aparelhos da lista (decidido em 23/12/2026).
+
+
+async def _documentos_do_aparelho(db, chave, produto_id):
+    achados = await busca_trechos_do_aparelho(db, AparelhoEscolhido(chave, produto_id), _vetor(0.0))
+    return sorted(t.documento for t in achados)
+
+
+@pytest.mark.asyncio
+async def test_busca_do_aparelho_so_traz_artigo_daquele_produto_ou_sem_vinculo(db):
+    _, iblow, titan = await _monta_corpus(db)
+    await _trecho(
+        db,
+        titulo="Como higienizar o bocal",
+        secao="Higienização",
+        conteudo="Lave o bocal com água morna e sabão neutro.",
+        marca=0.0,
+    )
+
+    assert await _documentos_do_aparelho(db, "titan", titan.id) == sorted(
+        ["Como higienizar o bocal", _MANUAL_TITAN]
+    )
+    assert await _documentos_do_aparelho(db, "iblow10-pro", iblow.id) == sorted(
+        ["Como higienizar o bocal", _MANUAL_IBLOW]
+    )
+
+
+@pytest.mark.asyncio
+async def test_busca_do_aparelho_respeita_publicado_e_helo_pode_ler(db):
+    _, iblow, _ = await _monta_corpus(db)
+
+    achados = await busca_trechos_do_aparelho(
+        db, AparelhoEscolhido("iblow10-pro", iblow.id), _vetor(0.0)
+    )
+
+    assert [t.documento for t in achados] == [_MANUAL_IBLOW]
+    assert not any("R$" in t.conteudo for t in achados)
+
+
+@pytest.mark.asyncio
+async def test_busca_do_aparelho_respeita_o_teto_de_distancia(db):
+    _, _, titan = await _monta_corpus(db)
+    for secao, distancia in (("Dentro por pouco", 0.24), ("Fora por pouco", 0.26)):
+        await _trecho(
+            db,
+            titulo=_MANUAL_TITAN,
+            secao=secao,
+            conteudo="corpo",
+            marca=_marca_para_distancia(distancia),
+        )
+
+    secoes = [
+        t.secao
+        for t in await busca_trechos_do_aparelho(
+            db, AparelhoEscolhido("titan", titan.id), _vetor(0.0)
+        )
+    ]
+
+    assert "Dentro por pouco" in secoes
+    assert "Fora por pouco" not in secoes
+
+
+@pytest.mark.parametrize("chave", ["outro", "", "Titan", "iblow 10 pro"])
+def test_aparelho_fora_da_lista_nao_chega_a_buscar(chave):
+    with pytest.raises(ValueError):
+        AparelhoEscolhido(chave, uuid.uuid4())
+
+
+@pytest.mark.asyncio
+async def test_distancia_do_mais_proximo_ignora_so_o_teto(db):
+    """
+    Serve à medição do teto: precisa da distância do 1º colocado mesmo longe.
+
+    Os outros filtros continuam: o rascunho a 0,10 e o trecho de outro produto
+    a 0,05 não podem virar "o mais próximo", senão a medição mede o que a Helô
+    nunca leria.
+    """
+    produto = Product(id=uuid.uuid4(), name="Mercury")
+    outro = Product(id=uuid.uuid4(), name="Deimos")
+    db.add_all([produto, outro])
+    await db.flush()
+    await _trecho(
+        db,
+        titulo="Manual do Mercury",
+        produtos=[produto.id],
+        secao="1. Longe",
+        conteudo="corpo",
+        marca=_marca_para_distancia(0.45),
+    )
+    await _trecho(
+        db,
+        titulo="Rascunho do Mercury",
+        produtos=[produto.id],
+        status=KBArticleStatus.draft,
+        secao="Rascunho",
+        conteudo="corpo",
+        marca=_marca_para_distancia(0.10),
+    )
+    await _trecho(
+        db,
+        titulo="Manual do Deimos",
+        produtos=[outro.id],
+        secao="1. Perto, mas de outro aparelho",
+        conteudo="corpo",
+        marca=_marca_para_distancia(0.05),
+    )
+    aparelho = AparelhoEscolhido("mercury", produto.id)
+
+    assert await busca_trechos_do_aparelho(db, aparelho, _vetor(0.0)) == []
+    distancia = await distancia_do_mais_proximo(db, aparelho, _vetor(0.0))
+    assert distancia == pytest.approx(0.45, abs=1e-6)
+
+
+@pytest.mark.asyncio
+async def test_distancia_do_mais_proximo_sem_trecho_e_none(db):
+    produto = Product(id=uuid.uuid4(), name="Sem manual")
+    db.add(produto)
+    await db.flush()
+
+    assert (
+        await distancia_do_mais_proximo(db, AparelhoEscolhido("deimos", produto.id), _vetor(0.0))
+        is None
+    )
+
+
+def test_o_bloco_diz_por_onde_os_trechos_foram_filtrados():
+    trecho = TrechoRecuperado(
+        secao="1. Ligar", conteudo="Aperte o botão.", documento="M", distancia=0.1
+    )
+
+    assert "filtrados pelo produto do chamado." in monta_base_tecnica([trecho])
+    assert "filtrados pelo aparelho escolhido." in monta_base_tecnica(
+        [trecho], filtrados_por="pelo aparelho escolhido"
+    )
+    assert monta_base_tecnica([], filtrados_por="pelo aparelho escolhido") == NADA_ENCONTRADO

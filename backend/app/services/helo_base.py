@@ -41,10 +41,11 @@ fonte da Helô — a proteção deixou de ser um tipo que a busca recusa e passo
 ser a marcação `helo_pode_ler`, que alguém precisa desligar.
 """
 
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import exists, or_, select
+from sqlalchemy import exists, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.models import (
@@ -54,6 +55,7 @@ from app.models.models import (
     Ticket,
     kb_article_products,
 )
+from app.services.helo_publica_textos import APARELHOS
 
 # Quantos trechos vão para o contexto do modelo. Quatro é o teto do que cabe
 # num prompt sem afogar a pergunta: a base inteira tem 74 trechos, e as seções
@@ -196,10 +198,77 @@ async def busca_trechos(
     if ticket.product_id is None:
         return []
 
+    return await _consulta(db, ticket.product_id, vetor, k)
+
+
+_CHAVES_DOS_APARELHOS = frozenset(a.chave for a in APARELHOS)
+
+
+@dataclass(frozen=True)
+class AparelhoEscolhido:
+    """
+    O aparelho que a pessoa tocou na janelinha da Helô pública.
+
+    É o par do `Ticket` na busca da página inicial, onde não há chamado. Só
+    nasce para um dos 8 aparelhos da lista (decidido em 23/12/2026): "Outro
+    aparelho ou não sei" vai direto ao chamado e nunca chega a buscar, e não
+    existe jeito de pedir a busca para uma chave qualquer.
+    """
+
+    chave: str
+    produto_id: uuid.UUID
+
+    def __post_init__(self) -> None:
+        if self.chave not in _CHAVES_DOS_APARELHOS:
+            raise ValueError(f"aparelho fora da lista da Helô pública: {self.chave!r}")
+
+
+async def busca_trechos_do_aparelho(
+    db: AsyncSession,
+    aparelho: AparelhoEscolhido,
+    vetor: Sequence[float],
+    k: int = K_TRECHOS,
+) -> list[TrechoRecuperado]:
+    """
+    Os trechos publicados que servem ao aparelho escolhido na janelinha.
+
+    Os mesmos filtros e o mesmo teto da busca do chamado: a pessoa da página
+    inicial opera o mesmo instrumento de medição legal que o cliente logado.
+    """
+    return await _consulta(db, aparelho.produto_id, vetor, k)
+
+
+async def distancia_do_mais_proximo(
+    db: AsyncSession,
+    aparelho: AparelhoEscolhido,
+    vetor: Sequence[float],
+) -> float | None:
+    """
+    A distância do 1º colocado, com todos os filtros MENOS o teto.
+
+    Serve só à medição do teto (`scripts/mede_teto_da_helo.py`): para saber se
+    o corte barra a pergunta sem resposta, é preciso ver a distância mesmo
+    quando ela fica acima dele. Devolve número, nunca o texto — o que vai ao
+    modelo continua saindo só de `busca_trechos*`. None quando o aparelho não
+    tem trecho nenhum.
+    """
+    achados = await _consulta(db, aparelho.produto_id, vetor, 1, com_teto=False)
+    return achados[0].distancia if achados else None
+
+
+async def _consulta(
+    db: AsyncSession,
+    produto_id: uuid.UUID,
+    vetor: Sequence[float],
+    k: int,
+    *,
+    com_teto: bool = True,
+) -> list[TrechoRecuperado]:
+    """A consulta com os filtros, comum ao chamado e à página inicial."""
     tem_vinculo = exists().where(kb_article_products.c.article_id == KBArticle.id)
     vinculado_a_este_produto = exists().where(
         kb_article_products.c.article_id == KBArticle.id,
-        kb_article_products.c.product_id == ticket.product_id,
+        kb_article_products.c.product_id == produto_id,
     )
 
     consulta = (
@@ -225,7 +294,14 @@ async def busca_trechos(
             # a passo de ligar o aparelho como se fosse resposta. O modelo
             # recebe esse trecho num bloco que o prompt chama de "sua única
             # fonte de verdade técnica".
-            HeloChunk.embedding.cosine_distance(vetor) <= TETO_DE_DISTANCIA,
+            #
+            # Só a medição do teto (`distancia_do_mais_proximo`) liga sem ele,
+            # e ela devolve número, nunca o texto.
+            (
+                (HeloChunk.embedding.cosine_distance(vetor) <= TETO_DE_DISTANCIA)
+                if com_teto
+                else true()
+            ),
         )
         .order_by("distancia")
         .limit(k)
@@ -242,18 +318,23 @@ async def busca_trechos(
     ]
 
 
-def monta_base_tecnica(trechos: list[TrechoRecuperado]) -> str:
+def monta_base_tecnica(
+    trechos: list[TrechoRecuperado], *, filtrados_por: str = "pelo produto do chamado"
+) -> str:
     """
     O bloco BASE TÉCNICA que vai no prompt, com a fonte em cada trecho.
 
     A fonte não é enfeite: é o que permite ao cliente conferir, e é o que
     separa suporte de chute. Ela viaja com o trecho desde aqui para o modelo
     não precisar inventar de onde tirou.
+
+    `filtrados_por` diz ao modelo de onde veio o filtro: a Helô pública passa
+    "pelo aparelho escolhido", porque lá não há chamado.
     """
     if not trechos:
         return NADA_ENCONTRADO
 
-    partes = [f"{len(trechos)} trechos recuperados, filtrados pelo produto do chamado.", ""]
+    partes = [f"{len(trechos)} trechos recuperados, filtrados {filtrados_por}.", ""]
     for numero, t in enumerate(trechos, start=1):
         partes.append(f"--- trecho {numero} ---")
         partes.append(f"Fonte: {t.documento}, {t.secao}")
