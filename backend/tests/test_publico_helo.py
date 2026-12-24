@@ -186,6 +186,23 @@ async def test_texto_so_com_espacos_da_422(ligada, motor):
 
 
 @pytest.mark.asyncio
+async def test_caractere_de_controle_sai_do_texto_antes_do_motor(ligada, motor):
+    """O PostgreSQL recusa NUL num texto: antes, a mensagem dava 500."""
+    resp = await _chama("POST", _MENSAGENS, json={"texto": "o visor\u0000 não\u0007 acende\n"})
+
+    assert resp.status_code == 200, resp.text
+    assert motor.await_args.kwargs["texto"] == "o visor não acende"
+
+
+@pytest.mark.asyncio
+async def test_texto_so_com_caractere_de_controle_da_422(ligada, motor):
+    resp = await _chama("POST", _MENSAGENS, json={"texto": "\u0000 \u0000"})
+
+    assert resp.status_code == 422, resp.text
+    motor.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_conversa_id_que_nao_e_uuid_da_422(ligada, motor):
     resp = await _chama("POST", _MENSAGENS, json={"conversa_id": "abc", "acao": "certificado"})
 

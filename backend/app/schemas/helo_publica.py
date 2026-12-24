@@ -2,11 +2,12 @@
 Schemas dos endpoints públicos da Helô (página inicial, sem login).
 
 O pedido aceita exatamente um de `acao` (o botão tocado) ou `texto` (o que a
-pessoa escreveu). O texto vai de 1 a 1000 caracteres depois de tirar os espaços
-das pontas: a janelinha já limita a 1000, e o que passar disso é alguém
-mandando direto para a API.
+pessoa escreveu). O texto vai de 1 a 1000 caracteres depois de tirar os
+caracteres de controle e os espaços das pontas: a janelinha já limita a 1000, e
+o que passar disso é alguém mandando direto para a API.
 """
 
+import re
 import uuid
 from typing import Self
 
@@ -17,12 +18,24 @@ from app.services.helo_publica import Fala
 from app.services.helo_publica_textos import ACOES_VALIDAS
 
 TEXTO_MAXIMO = 1000
+# Os caracteres de controle C0 e o DEL, menos tab, quebra de linha e retorno.
+_CONTROLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 class PedidoDaPessoa(AppBaseModel):
     conversa_id: uuid.UUID | None = None
     acao: str | None = None
     texto: str | None = Field(default=None, min_length=1, max_length=TEXTO_MAXIMO)
+
+    @field_validator("texto", mode="before")
+    @classmethod
+    def _sem_caractere_de_controle(cls, valor: object) -> object:
+        # O PostgreSQL recusa NUL num texto, e caractere de controle não é fala
+        # de ninguém. Tab e quebra de linha ficam. Roda antes do tamanho mínimo:
+        # um texto só de controle vira vazio e dá 422.
+        if isinstance(valor, str):
+            return _CONTROLE.sub("", valor)
+        return valor
 
     @field_validator("acao")
     @classmethod
