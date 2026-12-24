@@ -407,6 +407,13 @@ class Settings(BaseSettings):
     # (`helo_publica.py`), para a tela de Configurações poder assumir depois.
     helo_publica_teto_diario_ia: int = 500
 
+    # De quanto em quanto tempo a limpeza da Helô pública roda
+    # (`app/services/helo_publica_limpeza.py`): marca "sem fim" nas conversas
+    # largadas há mais de 30 minutos e apaga o texto com mais de 12 meses. Dez
+    # minutos bastam: a marca carrega a hora em que a conversa foi largada, não
+    # a da rodada. Zero desliga.
+    helo_publica_limpeza_intervalo_segundos: int = 600
+
     # O serviço de embedding da Helô — um contêiner PRÓPRIO, não uma biblioteca
     # dentro desta API.
     #

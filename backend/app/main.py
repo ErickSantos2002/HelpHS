@@ -55,6 +55,7 @@ from app.services.chat_backplane import assinatura_ativa, start_chat_backplane
 from app.services.email_outbox import bloco_de_health as bloco_da_outbox_de_email
 from app.services.email_outbox import start_email_outbox_worker
 from app.services.helo_indexacao import start_helo_indexacao_worker
+from app.services.helo_publica_limpeza import start_helo_publica_limpeza_worker
 from app.services.sla_alertas import start_sla_warning_worker
 from app.services.sla_alertas import ultima_rodada_sem_erro as ultima_rodada_do_aviso_de_sla
 from app.services.ticket_lifecycle import start_auto_close_worker, ultima_rodada_sem_erro
@@ -144,6 +145,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # ou editado é indexado na rodada seguinte (app/services/helo_indexacao.py).
     helo_indexacao_task = start_helo_indexacao_worker()
 
+    # A Helô pública marca as conversas largadas e apaga o texto com mais de 12
+    # meses (app/services/helo_publica_limpeza.py).
+    helo_publica_limpeza_task = start_helo_publica_limpeza_worker()
+
     # Backplane do chat: sem ele, dois workers nao se enxergam e o sintoma e
     # silencioso (ver app/services/chat_backplane.py). Sobe sempre, inclusive
     # com --workers 1: assim ele fica exercitado em producao antes de o numero
@@ -172,6 +177,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         helo_indexacao_task.cancel()
         with suppress(asyncio.CancelledError):
             await helo_indexacao_task
+
+    if helo_publica_limpeza_task is not None:
+        helo_publica_limpeza_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await helo_publica_limpeza_task
 
     # Antes do close_redis, de proposito: o laco segura uma conexao de pub/sub
     # tirada do mesmo cliente singleton.
