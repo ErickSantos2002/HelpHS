@@ -493,6 +493,16 @@ describe("SolicitacoesModal", () => {
     expect(lookupCnpj).not.toHaveBeenCalled();
   });
 
+  it("sem CNPJ, o aviso diz que o cliente não informou o CNPJ", async () => {
+    // Dizia "Nenhuma empresa cadastrada com este CNPJ." numa solicitação que
+    // não tem CNPJ nenhum.
+    vi.mocked(getCompanySuggestions).mockResolvedValue([{ ...SEM_EMPRESA, cnpj: null }]);
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Cadastrar e vincular" }));
+    expect(await screen.findByText("O cliente não informou o CNPJ.")).toBeTruthy();
+    expect(screen.queryByText("Nenhuma empresa cadastrada com este CNPJ.")).toBeNull();
+  });
+
   it("grupo novo vem com o nome fantasia da Receita e o nome é editável", async () => {
     vi.mocked(lookupCnpj).mockResolvedValue(RECEITA);
     vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);

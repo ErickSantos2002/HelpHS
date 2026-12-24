@@ -415,7 +415,14 @@ function DetalheDaSolicitacao({
           ]}
         />
       ) : (
-        <Alert variant="info" title="Nenhuma empresa cadastrada com este CNPJ.">
+        <Alert
+          variant="info"
+          title={
+            solicitacao.cnpj
+              ? "Nenhuma empresa cadastrada com este CNPJ."
+              : "O cliente não informou o CNPJ."
+          }
+        >
           Escolha o grupo e a empresa será criada com os dados informados pelo cliente.
         </Alert>
       )}
