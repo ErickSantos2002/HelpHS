@@ -693,6 +693,21 @@ async def test_mesma_raiz_compara_so_os_digitos_do_cnpj_antigo_com_mascara(db, c
 
 
 @pytest.mark.asyncio
+async def test_empresa_antiga_com_mascara_e_o_mesmo_cnpj_aparece_como_ja_cadastrada(
+    db, cliente_http
+):
+    # A empresa antiga gravada com máscara e o cliente com o mesmo CNPJ só em
+    # dígitos: é a mesma empresa. Some das duas listas e a tela oferecia criar
+    # um grupo novo, duplicando o cliente.
+    g = await _grupo(db, "Padarias")
+    antiga = await _empresa(db, g, name="Padaria Nova", cnpj="11.222.333/0001-81")
+    await _cliente(db, company_name="Padaria Nova", cnpj="11222333000181")
+    [s] = await _sugestoes(cliente_http)
+    assert [e["id"] for e in s["existing_companies"]] == [str(antiga.id)]
+    assert s["same_root_companies"] == []
+
+
+@pytest.mark.asyncio
 async def test_mesmo_cnpj_fica_em_existentes_e_nao_repete_como_filial(db, cliente_http):
     g = await _grupo(db, "Padarias")
     await _empresa(db, g, name="Padaria Nova", cnpj="11222333000181")
@@ -1008,6 +1023,36 @@ async def test_contagem_de_solicitacoes_usa_o_criterio_das_sugestoes(db, cliente
     assert resp.json() == {"pending_clients": 3}
     sugestoes = (await cliente_http.get("/api/v1/companies/suggestions")).json()
     assert sum(s["client_count"] for s in sugestoes) == 3, "o número do menu e a lista concordam"
+
+
+@pytest.mark.asyncio
+async def test_vincular_sugeridos_aceita_empresa_antiga_com_mascara(db, cliente_http):
+    g = await _grupo(db)
+    antiga = await _empresa(db, g, name="Rumo Logística", cnpj="11.222.333/0001-81")
+    u = await _cliente(db, company_name="Rumo", cnpj=CNPJ_DIGITOS)
+    resp = await cliente_http.post(
+        f"/api/v1/groups/{g.id}/companies/{antiga.id}/link-suggested",
+        json={"client_ids": [str(u.id)]},
+    )
+    assert resp.status_code == 201
+    await db.refresh(u)
+    assert u.company_id == antiga.id
+
+
+@pytest.mark.asyncio
+async def test_criar_da_sugestao_reaproveita_empresa_antiga_com_mascara(db, cliente_http):
+    g = await _grupo(db)
+    antiga = await _empresa(db, g, name="Acme", cnpj="11.222.333/0001-81")
+    u = await _cliente(db, company_name="Acme", cnpj=CNPJ_DIGITOS)
+    resp = await cliente_http.post(
+        f"/api/v1/groups/{g.id}/companies/from-suggestion", json=await _sugestao_body([u])
+    )
+    assert resp.status_code == 201
+    corpo = resp.json()
+    assert corpo["company_created"] is False
+    assert corpo["company"]["id"] == str(antiga.id)
+    total = (await db.execute(select(func.count()).select_from(Company))).scalar_one()
+    assert total == 1
 
 
 @pytest.mark.asyncio
@@ -1355,3 +1400,17 @@ async def test_renomear_o_proprio_grupo_so_na_caixa_passa(db, cliente_http):
     resp = await cliente_http.put(f"/api/v1/groups/{g.id}", json={"name": "Padarias"})
     assert resp.status_code == 200
     assert resp.json()["name"] == "Padarias"
+
+
+@pytest.mark.asyncio
+async def test_grupo_antigo_com_nome_repetido_ainda_muda_a_descricao(db, cliente_http):
+    # Os repetidos que já existem ficam como estão: o formulário de editar
+    # manda o nome junto, e o nome de sempre não pode travar a descrição.
+    await _grupo(db, "Padarias")
+    g = await _grupo(db, "Padarias")
+    resp = await cliente_http.put(
+        f"/api/v1/groups/{g.id}", json={"name": "Padarias", "description": "Rede do Recife"}
+    )
+    assert resp.status_code == 200
+    await db.refresh(g)
+    assert g.description == "Rede do Recife"

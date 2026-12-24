@@ -372,7 +372,10 @@ async def update_group(
 ) -> GroupResponse:
     g = await _get_group_or_404(db, group_id)
     if body.name is not None:
-        await _recusa_nome_repetido(db, body.name, exceto=g.id)
+        # Só confere quando o nome muda: o editar manda o nome junto, e um grupo
+        # antigo que já divide o nome com outro tem de poder mudar a descrição.
+        if _chave_do_nome(body.name) != _chave_do_nome(g.name):
+            await _recusa_nome_repetido(db, body.name, exceto=g.id)
         g.name = body.name
     # `description` e `notes` precisam distinguir "não enviado" de "enviado como
     # nulo": são os campos nullable do modelo, e é nulo explícito que o front
@@ -1088,14 +1091,17 @@ async def get_company_suggestions(db: _DBDep, _: _AdminDep) -> list[CompanySugge
         sugestao.client_count += 1
 
     # Empresas já cadastradas com o CNPJ declarado, em QUALQUER grupo. Uma
-    # consulta para todas as sugestões, não uma por sugestão.
-    cnpjs = {s.cnpj for s in agrupadas.values() if s.cnpj}
+    # consulta para todas as sugestões, não uma por sugestão. Compara só os
+    # dígitos: a empresa antiga gravada com máscara é a mesma empresa, e sem
+    # isso a tela oferecia criar outra (e outro grupo) para o mesmo cliente.
+    cnpjs = {_digitos_do_cnpj(s.cnpj) for s in agrupadas.values()} - {""}
     if cnpjs:
+        digitos = _so_digitos(Company.cnpj)
         existentes = (
             await db.execute(
-                select(Company.id, Company.name, Company.cnpj, Group.id, Group.name)
+                select(Company.id, Company.name, digitos, Group.id, Group.name)
                 .join(Group, Group.id == Company.group_id)
-                .where(Company.cnpj.in_(cnpjs))
+                .where(digitos.in_(cnpjs))
                 .order_by(Company.name)
             )
         ).all()
@@ -1105,11 +1111,16 @@ async def get_company_suggestions(db: _DBDep, _: _AdminDep) -> list[CompanySugge
                 EmpresaJaCadastrada(id=cid, name=nome, group_id=gid, group_name=gnome)
             )
         for sugestao in agrupadas.values():
-            if sugestao.cnpj:
-                sugestao.existing_companies = por_cnpj.get(sugestao.cnpj, [])
+            if meus := _digitos_do_cnpj(sugestao.cnpj):
+                sugestao.existing_companies = por_cnpj.get(meus, [])
 
     await _preenche_mesma_raiz(db, list(agrupadas.values()))
     return list(agrupadas.values())
+
+
+def _digitos_do_cnpj(cnpj: str | None) -> str:
+    """O CNPJ só com os dígitos, do lado do Python (vazio quando não há)."""
+    return re.sub(r"\D", "", cnpj or "")
 
 
 def _so_digitos(coluna: InstrumentedAttribute[str | None]) -> ColumnElement[str]:
@@ -1135,7 +1146,7 @@ async def _preenche_mesma_raiz(db: AsyncSession, sugestoes: list[CompanySuggesti
     (mesmo CNPJ) não se repete aqui. Nada é vinculado: a tela só deixa o grupo
     escolhido.
     """
-    digitos_da = {id(s): re.sub(r"\D", "", s.cnpj or "") for s in sugestoes}
+    digitos_da = {id(s): _digitos_do_cnpj(s.cnpj) for s in sugestoes}
     raizes = {d[:8] for d in digitos_da.values() if len(d) == 14}
     if not raizes:
         return
@@ -1242,14 +1253,22 @@ async def create_company_from_suggestion(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Grupo não encontrado")
 
     empresa = None
-    if body.cnpj:
+    if cnpj := _digitos_do_cnpj(body.cnpj):
+        # Só os dígitos, para reaproveitar também a empresa antiga gravada com
+        # máscara. `cnpj` não é único (DAT-06): fica a mais antiga do grupo.
         empresa = (
-            await db.execute(
-                select(Company)
-                .where(Company.group_id == group_id, Company.cnpj == body.cnpj)
-                .with_for_update(read=True, key_share=True)
+            (
+                await db.execute(
+                    select(Company)
+                    .where(Company.group_id == group_id, _so_digitos(Company.cnpj) == cnpj)
+                    .order_by(Company.created_at, Company.id)
+                    .limit(1)
+                    .with_for_update(read=True, key_share=True)
+                )
             )
-        ).scalar_one_or_none()
+            .scalars()
+            .first()
+        )
 
     alvos = await _confere_clientes_da_sugestao(db, actor, list(body.client_ids), group_id)
     empresa, criada = await _cria_empresa_e_vincula(db, actor, group_id, body, alvos, empresa)
@@ -1499,7 +1518,11 @@ async def link_suggested_clients(
             ),
         )
 
-    outro_cnpj = [u for u in alvos if not empresa.cnpj or u.cnpj != empresa.cnpj]
+    # Só os dígitos: a empresa antiga pode estar gravada com máscara.
+    cnpj_da_empresa = _digitos_do_cnpj(empresa.cnpj)
+    outro_cnpj = [
+        u for u in alvos if not cnpj_da_empresa or _digitos_do_cnpj(u.cnpj) != cnpj_da_empresa
+    ]
     if outro_cnpj:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
