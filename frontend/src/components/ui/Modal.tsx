@@ -54,8 +54,12 @@ export function Modal({
 
     focoAnterior.current = document.activeElement as HTMLElement | null;
 
-    // Move focus into the modal only when it first opens
+    // Move focus into the modal only when it first opens. A tela pode marcar
+    // o campo inicial com `data-autofocus`; sem marca, vai o primeiro
+    // clicável, que costuma ser o X do cabeçalho. Não é o `autoFocus` do
+    // React porque este efeito roda depois dele e o tiraria do campo.
     const firstFocusable =
+      panelRef.current?.querySelector<HTMLElement>("[data-autofocus]") ??
       panelRef.current?.querySelector<HTMLElement>(FOCUSABLE);
     firstFocusable?.focus();
 

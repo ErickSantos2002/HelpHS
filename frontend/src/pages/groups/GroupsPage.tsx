@@ -100,7 +100,7 @@ function GroupModal({
   return (
     <Modal open onClose={onClose} title={initial ? "Editar Grupo" : "Novo Grupo"}>
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-        <Input label="Nome" {...register("name")} error={errors.name?.message} />
+        <Input label="Nome" data-autofocus {...register("name")} error={errors.name?.message} />
         <Textarea label="Descrição" {...register("description")} rows={3} />
         <ModalFooter>
           <Button variant="ghost" type="button" onClick={onClose}>Cancelar</Button>

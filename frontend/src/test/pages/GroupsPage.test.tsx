@@ -664,6 +664,18 @@ describe("GroupsPage — a lista de grupos", () => {
     expect(screen.getByText("Grupo Beta")).toBeInTheDocument();
   });
 
+  it("Novo grupo abre com o foco no campo Nome", async () => {
+    // Abria com o foco no X de fechar: quem começava a digitar fechava a
+    // janela no primeiro espaço.
+    render(<GroupsPage />, { wrapper: MemoryRouter });
+    await screen.findByText("Grupo Alfa");
+
+    fireEvent.click(screen.getByRole("button", { name: "Novo grupo" }));
+
+    expect(await screen.findByRole("dialog", { name: "Novo Grupo" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Nome" })).toHaveFocus();
+  });
+
   it("escolher um grupo traz as empresas dele", async () => {
     render(<GroupsPage />, { wrapper: MemoryRouter });
 

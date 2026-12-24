@@ -232,6 +232,49 @@ describe("Modal — Fase 10: o foco volta, e os tokens entram", () => {
     expect(abrir).toHaveFocus();
   });
 
+  it("abre com o foco no campo marcado com data-autofocus, e devolve a quem abriu", async () => {
+    // Sem a marca, o foco vai para o primeiro clicável do painel, que é o X do
+    // cabeçalho: quem abria "Novo grupo" e começava a digitar apertava o X no
+    // primeiro espaço e fechava a janela. A marca deixa cada tela escolher.
+    function Tela() {
+      const [aberto, setAberto] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setAberto(true)}>
+            Abrir
+          </button>
+          <Modal open={aberto} onClose={() => setAberto(false)} title="Novo">
+            <label>
+              Nome
+              <input data-autofocus />
+            </label>
+          </Modal>
+        </>
+      );
+    }
+    render(<Tela />);
+
+    const abrir = screen.getByRole("button", { name: "Abrir" });
+    abrir.focus();
+    await userEvent.click(abrir);
+
+    expect(screen.getByRole("textbox", { name: "Nome" })).toHaveFocus();
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(abrir).toHaveFocus();
+  });
+
+  it("sem a marca, o foco continua indo para o primeiro clicável", () => {
+    render(
+      <Modal open onClose={vi.fn()} title="Confirmar">
+        <button type="button">Ok</button>
+      </Modal>,
+    );
+
+    expect(screen.getByRole("button", { name: "Fechar" })).toHaveFocus();
+  });
+
   it("o botão de fechar declara type=button", () => {
     // A primeira versão deste teste afirmava que o botão "não submete o
     // formulário que o contém" — e passava com o atributo REMOVIDO. A mutação
