@@ -1,4 +1,4 @@
-export const APP_VERSION = "v1.29.0";
+export const APP_VERSION = "v1.30.0";
 
 export type EntryType = "novidade" | "corrigido" | "melhoria";
 
@@ -14,6 +14,20 @@ export interface ChangelogVersion {
 }
 
 export const CHANGELOG: ChangelogVersion[] = [
+  {
+    version: "v1.30.0",
+    date: "24/12/2026",
+    entries: [
+      {
+        type: "melhoria",
+        text: "Solicitações de vínculo: quando a empresa ainda não tem grupo, dá para criar o grupo ali mesmo, com o nome já sugerido; a empresa é cadastrada com a razão social da Receita, e a tela avisa quando o CNPJ parece ser de uma filial já cadastrada.",
+      },
+      {
+        type: "melhoria",
+        text: "Não dá mais para criar ou renomear um grupo com o nome de outro que já existe.",
+      },
+    ],
+  },
   {
     version: "v1.29.0",
     date: "24/12/2026",
