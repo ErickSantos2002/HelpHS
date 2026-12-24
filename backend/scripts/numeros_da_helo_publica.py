@@ -52,6 +52,17 @@ _NENHUM = "nenhum"
 _NOMES = {a.chave: a.nome for a in APARELHOS}
 
 
+def _limpo(texto: str) -> str:
+    """
+    O texto sem caractere de controle, para ir ao terminal.
+
+    As perguntas vêm de qualquer visitante da landing. ESC, BEL ou quebra de
+    linha chegariam crus ao terminal de quem administra e poderiam pintar,
+    apagar ou reescrever linhas da saída. Cada um vira um espaço.
+    """
+    return "".join(c if c.isprintable() else " " for c in texto)
+
+
 def _dia_em_sp(coluna: Any) -> Any:
     return func.to_char(func.timezone(_FUSO, coluna), "YYYY-MM-DD")
 
@@ -136,7 +147,7 @@ def _imprime_contagem(titulo: str, contagem: dict[str, int], total: int) -> None
     print(f"\n{titulo}")
     for chave, n in sorted(contagem.items(), key=lambda par: (-par[1], par[0])):
         pct = f"{n / total * 100:5.1f}%" if total else "     —"
-        print(f"  {chave:<40} {n:>6}  {pct}")
+        print(f"  {_limpo(chave):<40} {n:>6}  {pct}")
 
 
 async def principal() -> int:
@@ -188,7 +199,7 @@ async def principal() -> int:
         for item in lista:
             nome = _NOMES.get(item["aparelho"], item["aparelho"] or _NENHUM)
             texto = item["pergunta"] if item["pergunta"] is not None else "(texto já apagado)"
-            print(f"  {item['data']}  {nome:<16} {texto}")
+            print(f"  {item['data']}  {_limpo(nome):<16} {_limpo(texto)}")
 
     return 0
 
