@@ -1479,6 +1479,9 @@ export default function GroupsPage() {
             listGroups().then(setGroups).catch(() => {});
             refreshDetail();
           }}
+          onRecarregarGrupos={() => {
+            listGroups().then(setGroups).catch(() => {});
+          }}
         />
       )}
       {selectedCompany && selectedGroup && (

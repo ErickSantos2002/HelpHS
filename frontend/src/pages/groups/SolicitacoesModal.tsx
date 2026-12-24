@@ -148,6 +148,7 @@ function FormularioDoGrupoNovo({
   nomeDaEmpresaNova,
   onVoltar,
   onConcluido,
+  onRecusado,
 }: {
   solicitacao: CompanySuggestion;
   grupos: GroupResponse[];
@@ -155,6 +156,7 @@ function FormularioDoGrupoNovo({
   nomeDaEmpresaNova: string;
   onVoltar: () => void;
   onConcluido: () => void;
+  onRecusado?: () => void;
 }) {
   const [nome, setNome] = useState(sugestao.nome);
   const [descricao, setDescricao] = useState("");
@@ -198,6 +200,12 @@ function FormularioDoGrupoNovo({
       onConcluido();
     } catch (err) {
       setErro(getApiError(err, "Não foi possível criar o grupo."));
+      // 409: alguém criou o grupo (ou vinculou o cliente) depois que a lista
+      // carregou. A página recarrega os grupos para o "escolha-o na lista"
+      // achar o que o aviso diz.
+      if ((err as { response?: { status?: number } })?.response?.status === 409) {
+        onRecusado?.();
+      }
     } finally {
       enviando.current = false;
       setSalvando(false);
@@ -251,11 +259,13 @@ function DetalheDaSolicitacao({
   grupos,
   onVoltar,
   onConcluido,
+  onRecarregarGrupos,
 }: {
   solicitacao: CompanySuggestion;
   grupos: GroupResponse[];
   onVoltar: () => void;
   onConcluido: () => void;
+  onRecarregarGrupos?: () => void;
 }) {
   const existentes = solicitacao.existing_companies;
   // Possível filial só conta quando não há empresa com o mesmo CNPJ. O grupo
@@ -417,6 +427,7 @@ function DetalheDaSolicitacao({
           nomeDaEmpresaNova={empresaNova.nome}
           onVoltar={() => setEtapa("escolha")}
           onConcluido={onConcluido}
+          onRecusado={onRecarregarGrupos}
         />
       )}
 
@@ -442,11 +453,14 @@ export function SolicitacoesModal({
   grupos,
   onClose,
   onMudou,
+  onRecarregarGrupos,
 }: {
   grupos: GroupResponse[];
   onClose: () => void;
   /** Depois de cada vínculo — a página recarrega a contagem dos grupos. */
   onMudou: () => void;
+  /** Quando o servidor recusa por a lista de grupos estar velha (409). */
+  onRecarregarGrupos?: () => void;
 }) {
   const [solicitacoes, setSolicitacoes] = useState<CompanySuggestion[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -474,6 +488,7 @@ export function SolicitacoesModal({
           key={chave(aberta)}
           solicitacao={aberta}
           grupos={grupos}
+          onRecarregarGrupos={onRecarregarGrupos}
           onVoltar={() => setAberta(null)}
           onConcluido={() => {
             setAberta(null);

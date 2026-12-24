@@ -569,6 +569,53 @@ describe("SolicitacoesModal", () => {
     expect(avisos).toBe(0);
   });
 
+  it("recusa do servidor ao criar o grupo recarrega a lista, e o grupo novo aparece para escolher", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
+    vi.mocked(createGroupFromSuggestion).mockRejectedValue({
+      isAxiosError: true,
+      response: {
+        status: 409,
+        data: { detail: 'Já existe um grupo chamado "Padaria Nova". Volte e escolha-o na lista.' },
+      },
+    });
+    const onRecarregarGrupos = vi.fn();
+    const onMudou = vi.fn();
+    const tela = render(
+      <SolicitacoesModal
+        grupos={GRUPOS}
+        onClose={() => {}}
+        onMudou={onMudou}
+        onRecarregarGrupos={onRecarregarGrupos}
+      />,
+    );
+    await abrirGrupoNovo();
+    fireEvent.click(criarGrupoEVincular());
+    await waitFor(() => expect(onRecarregarGrupos).toHaveBeenCalledTimes(1));
+    expect(onMudou).not.toHaveBeenCalled();
+
+    // A página devolve a lista nova; voltando, o grupo criado por outra pessoa está lá.
+    const comONovo = [...GRUPOS, { ...GRUPOS[1], id: "g-padaria", name: "Padaria Nova" }];
+    tela.rerender(
+      <SolicitacoesModal
+        grupos={comONovo}
+        onClose={() => {}}
+        onMudou={onMudou}
+        onRecarregarGrupos={onRecarregarGrupos}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
+    escolherGrupo("Padaria Nova");
+    fireEvent.click(criarEVincular());
+    await waitFor(() =>
+      expect(createCompanyFromSuggestion).toHaveBeenCalledWith(
+        "g-padaria",
+        SEM_EMPRESA,
+        ["c2"],
+        "Padaria Nova",
+      ),
+    );
+  });
+
   it("a busca filtra por empresa, CNPJ (com ou sem pontuação) e cliente", async () => {
     vi.mocked(getCompanySuggestions).mockResolvedValue([COM_EMPRESA, SEM_EMPRESA]);
     montar();
