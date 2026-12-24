@@ -245,6 +245,12 @@ export interface CompanySuggestion {
    * CNPJ de empresa não é único no banco.
    */
   existing_companies: EmpresaJaCadastrada[];
+  /**
+   * Empresas com a mesma raiz de CNPJ (8 primeiros dígitos) e CNPJ diferente:
+   * a possível matriz ou outra filial. Só sugere o grupo; quem vincula é o
+   * clique da equipe.
+   */
+  same_root_companies: EmpresaJaCadastrada[];
 }
 
 export interface EmpresaJaCadastrada {

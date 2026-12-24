@@ -67,7 +67,7 @@ const COM_EMPRESA: CompanySuggestion = {
   clients: [CLIENTE],
   existing_companies: [
     { id: "e-rumo", name: "Rumo Logística", group_id: "g-rumo", group_name: "Rumo" },
-  ],
+  ],  same_root_companies: [],
 };
 
 const SEM_EMPRESA: CompanySuggestion = {
@@ -78,7 +78,17 @@ const SEM_EMPRESA: CompanySuggestion = {
   address: null,
   client_count: 1,
   clients: [{ ...CLIENTE, id: "c2", name: "Cliente Dois", email: "dois@x.com" }],
-  existing_companies: [],
+  existing_companies: [],  same_root_companies: [],
+};
+
+/** Mesma raiz de CNPJ de uma empresa do grupo "Clientes novos": possível filial. */
+const FILIAL: CompanySuggestion = {
+  ...SEM_EMPRESA,
+  company_name: "Padaria Nova Filial",
+  cnpj: "11222333000262",
+  same_root_companies: [
+    { id: "e-matriz", name: "Padaria Nova Matriz", group_id: "g-novo", group_name: "Clientes novos" },
+  ],
 };
 
 const RESULTADO = {
@@ -220,6 +230,30 @@ describe("SolicitacoesModal", () => {
     montar();
     const botoes = await screen.findAllByRole("button", { name: /^(Vincular|Cadastrar e vincular)$/ });
     expect(botoes.map((b) => b.textContent)).toEqual(["Vincular", "Cadastrar e vincular"]);
+  });
+
+  it("filial: avisa, já deixa o grupo dela escolhido e só vincula no clique", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([FILIAL]);
+    vi.mocked(createCompanyFromSuggestion).mockResolvedValue({ ...RESULTADO, company_created: true });
+    montar();
+    expect(
+      await screen.findByText("Parece filial de Padaria Nova Matriz (grupo Clientes novos)"),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cadastrar e vincular" }));
+    expect(
+      screen.getByText('Parece filial de "Padaria Nova Matriz", do grupo Clientes novos.'),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Grupo da empresa nova/ }).textContent).toContain(
+      "Clientes novos",
+    );
+    expect(createCompanyFromSuggestion).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Criar empresa e vincular" }));
+    await waitFor(() => expect(createCompanyFromSuggestion).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(createCompanyFromSuggestion).mock.calls[0].slice(0, 3)).toEqual([
+      "g-novo",
+      FILIAL,
+      ["c2"],
+    ]);
   });
 
   it("a busca filtra por empresa, CNPJ (com ou sem pontuação) e cliente", async () => {

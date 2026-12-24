@@ -73,8 +73,11 @@ function DetalheDaSolicitacao({
   onConcluido: () => void;
 }) {
   const existentes = solicitacao.existing_companies;
+  // Possível filial só conta quando não há empresa com o mesmo CNPJ. O grupo
+  // dela já vem escolhido, mas nada é gravado antes do clique.
+  const filial = existentes.length === 0 ? solicitacao.same_root_companies[0] : undefined;
   const [destino, setDestino] = useState<string>(existentes[0]?.id ?? NOVA);
-  const [grupo, setGrupo] = useState<string | null>(null);
+  const [grupo, setGrupo] = useState<string | null>(filial?.group_id ?? null);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -159,6 +162,16 @@ function DetalheDaSolicitacao({
         </Alert>
       )}
 
+      {filial && (
+        <Alert
+          variant="info"
+          title={`Parece filial de "${filial.name}", do grupo ${filial.group_name}.`}
+        >
+          Mesma raiz de CNPJ. O grupo dela já vem escolhido. Nada é vinculado até você
+          clicar em "Criar empresa e vincular". Troque o grupo se não for.
+        </Alert>
+      )}
+
       {criandoNova && (
         <Selector
           variant="form"
@@ -166,6 +179,9 @@ function DetalheDaSolicitacao({
           value={grupo}
           onChange={(v) => setGrupo(v)}
           options={grupos.map((g) => ({ value: g.id, label: g.name }))}
+          // Com busca, o gatilho só mostra o nome que recebe aqui; sem isto ele
+          // dizia "Selecionado" e a equipe não via qual grupo estava escolhido.
+          selectedLabel={grupos.find((g) => g.id === grupo)?.name ?? null}
           placeholder="Escolha o grupo"
           searchable
         />
@@ -261,6 +277,7 @@ export function SolicitacoesModal({
           <ul className="divide-y divide-borda rounded-lg border border-borda overflow-hidden">
             {visiveis.map((s) => {
               const existente = s.existing_companies[0];
+              const filial = existente ? undefined : s.same_root_companies[0];
               return (
                 <li
                   key={chave(s)}
@@ -278,7 +295,9 @@ export function SolicitacoesModal({
                     <p className="text-xs mt-1 text-conteudo-muted">
                       {existente
                         ? `Empresa já cadastrada: ${existente.name} (grupo ${existente.group_name})`
-                        : "Empresa ainda não cadastrada"}
+                        : filial
+                          ? `Parece filial de ${filial.name} (grupo ${filial.group_name})`
+                          : "Empresa ainda não cadastrada"}
                     </p>
                   </div>
                   <Button size="sm" className="shrink-0" onClick={() => setAberta(s)}>
