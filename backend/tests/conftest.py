@@ -22,6 +22,7 @@ do dev quando existem, também isola a suíte de material real.
 """
 
 import os
+import re
 import tempfile
 import threading
 from pathlib import Path
@@ -68,6 +69,48 @@ def pytest_configure(config):
         "mensagem_sem_seq: o teste grava mensagem do chat sem seq de propósito"
         " (ver tests/_mensagem_sem_seq.py)",
     )
+    config.addinivalue_line(
+        "markers",
+        "migration: confere a própria migration (subir, descer, a cadeia do Alembic);"
+        " marcado sozinho pelo conftest",
+    )
+
+
+# Testes de migration: criam banco do zero e sobem e descem a cadeia do Alembic,
+# cada chamada num Python novo. São a parte mais lenta da suíte local, e só
+# mudam de resultado quando muda algo em alembic/versions/. Por isso a
+# conferência local roda sem eles quando não há migration nova (decidido em
+# 24/12/2026): `pytest -m "not migration"`. O CI roda tudo, sem filtro.
+#
+# Marcação automática, para o teste novo não ficar de fora por esquecimento:
+# - o arquivo inteiro, quando o nome dele fala de migração ou é um dos de
+#   cadeia listados abaixo;
+# - nos outros arquivos de Postgres (`*_postgres.py`), o teste cujo nome fala
+#   de upgrade, downgrade ou migration. Os testes da funcionalidade que só usam
+#   o Alembic para montar o banco (as fixtures `migrado`) continuam na suíte
+#   normal. Fora dos de Postgres o nome não conta: lá um teste que cita a
+#   migration (o contador de protocolo semeado por ela) testa a funcionalidade.
+_ARQUIVOS_DE_CADEIA = {
+    "test_cadeia_apos_colisao_postgres.py",
+    "test_reconciliacao_sla_ece01_postgres.py",
+}
+_TESTE_DE_MIGRATION = re.compile(r"upgrade|downgrade|migration|migracao")
+
+
+def _e_teste_de_migration(item: pytest.Item) -> bool:
+    arquivo = item.path.name
+    if "migra" in arquivo or arquivo in _ARQUIVOS_DE_CADEIA:
+        return True
+    if not arquivo.endswith("_postgres.py"):
+        return False
+    nome = getattr(item, "originalname", None) or item.name
+    return bool(_TESTE_DE_MIGRATION.search(nome))
+
+
+def pytest_collection_modifyitems(config, items):
+    for item in items:
+        if _e_teste_de_migration(item):
+            item.add_marker(pytest.mark.migration)
 
 
 @pytest.fixture(autouse=True)
