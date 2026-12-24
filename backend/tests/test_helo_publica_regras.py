@@ -1,0 +1,278 @@
+"""
+A regra da conversa da Helô pública, sem banco e sem rede.
+
+`decide` é uma tabela: dado o estado da conversa e o que a pessoa fez (tocou um
+botão ou escreveu), diz qual é o próximo passo. As guardas de palavras pegam,
+sem gastar IA, o que já tem resposta pronta ou tem de ir ao chamado
+(desenho de 23/12/2026, seções 5.2, 5.3 e 5.5).
+"""
+
+import pytest
+
+from app.services.helo_publica_regras import (
+    DESFECHO_CHAMADO,
+    DESFECHO_RESOLVIDA,
+    DESFECHO_SERVICOS,
+    MENSAGENS_MAXIMAS,
+    MOTIVO_CERTIFICADO,
+    MOTIVO_COMO_ABRIR,
+    MOTIVO_OUTRO_APARELHO,
+    MOTIVO_PEDIU_PESSOA,
+    MOTIVO_SERVICOS,
+    MOTIVO_TETO_DE_MENSAGENS,
+    MOTIVO_TETO_DE_TROCAS,
+    Estado,
+    Guarda,
+    Passo,
+    decide,
+    guarda_do_texto,
+    normaliza,
+)
+from app.services.helo_publica_textos import (
+    ACOES_VALIDAS,
+    APARELHOS,
+    BOTOES_DE_APARELHO,
+    BOTOES_INICIAIS,
+    CERTIFICADO,
+    COMO_ABRIR_CHAMADO,
+    NAO_CONSIGO,
+    QUAL_APARELHO,
+    RESOLVIDA_PADRAO,
+    SERVICOS,
+    qual_duvida,
+)
+
+
+def _estado(aparelho=None, pendente=None, trocas=0, mensagens=1):
+    return Estado(
+        aparelho=aparelho,
+        pergunta_pendente=pendente,
+        trocas=trocas,
+        mensagens_da_pessoa=mensagens,
+    )
+
+
+def _texto(fala) -> str:
+    return "".join(p.texto for p in fala)
+
+
+# ── normaliza e guardas ────────────────────────────────────────
+
+
+def test_normaliza_tira_acento_caixa_e_espaco_repetido():
+    assert normaliza("  CALIBRAÇÃO   do  Aparelho ") == "calibracao do aparelho"
+
+
+@pytest.mark.parametrize(
+    ("frase", "guarda"),
+    [
+        ("Quero falar com um técnico", Guarda.PESSOA),
+        ("quero falar com uma pessoa, por favor", Guarda.PESSOA),
+        ("posso falar com o suporte?", Guarda.PESSOA),
+        ("não acho o certificado de calibração", Guarda.CERTIFICADO),
+        ("quanto custa a calibração?", Guarda.SERVICOS),
+        ("CALIBRAÇÃO", Guarda.SERVICOS),
+        ("preciso de manutenção", Guarda.SERVICOS),
+        ("queria um orçamento", Guarda.SERVICOS),
+        ("qual o preço?", Guarda.SERVICOS),
+        ("como faço meu cadastro", Guarda.CHAMADO),
+        ("como abro um chamado?", Guarda.CHAMADO),
+        ("quero criar uma conta", Guarda.CHAMADO),
+        ("o visor não acende", None),
+        ("como troco o bocal", None),
+    ],
+)
+def test_guarda_do_texto(frase, guarda):
+    assert guarda_do_texto(frase) == guarda
+
+
+def test_pedido_de_pessoa_vence_as_outras_guardas():
+    # "técnico" e "calibração" na mesma frase: quem pede gente vai para o
+    # chamado na hora, sem resposta pronta no meio.
+    assert guarda_do_texto("quero falar com um técnico sobre a calibração") == Guarda.PESSOA
+
+
+# ── decide: botões ─────────────────────────────────────────────
+
+
+def test_botao_do_certificado_termina_resolvida():
+    assert decide(_estado(), acao="certificado", texto=None) == Passo(
+        resposta="certificado", desfecho=DESFECHO_RESOLVIDA, motivo=MOTIVO_CERTIFICADO
+    )
+
+
+def test_botao_de_duvida_sobre_aparelho_mostra_a_lista():
+    assert decide(_estado(), acao="aparelho", texto=None) == Passo(resposta="qual_aparelho")
+
+
+def test_botao_como_abrir_chamado_termina_no_chamado():
+    assert decide(_estado(), acao="como_abrir_chamado", texto=None) == Passo(
+        resposta="como_abrir_chamado", desfecho=DESFECHO_CHAMADO, motivo=MOTIVO_COMO_ABRIR
+    )
+
+
+def test_outro_aparelho_vai_direto_ao_chamado():
+    assert decide(_estado(), acao="aparelho:outro", texto=None) == Passo(
+        resposta="nao_consigo", desfecho=DESFECHO_CHAMADO, motivo=MOTIVO_OUTRO_APARELHO
+    )
+
+
+def test_escolher_aparelho_sem_duvida_pendente_pergunta_a_duvida():
+    assert decide(_estado(), acao="aparelho:titan", texto=None) == Passo(
+        resposta="qual_duvida", aparelho="titan"
+    )
+
+
+def test_escolher_aparelho_com_duvida_pendente_vai_ao_modelo_com_ela():
+    estado = _estado(pendente="o visor não acende")
+    assert decide(estado, acao="aparelho:phoebus", texto=None) == Passo(
+        resposta="modelo",
+        aparelho="phoebus",
+        pergunta="o visor não acende",
+        limpar_pendente=True,
+    )
+
+
+@pytest.mark.parametrize("acao", ["aparelho:xyz", "qualquer", "aparelho:", ""])
+def test_acao_desconhecida_levanta_value_error(acao):
+    with pytest.raises(ValueError):
+        decide(_estado(), acao=acao, texto=None)
+
+
+def test_sem_acao_e_sem_texto_levanta_value_error():
+    with pytest.raises(ValueError):
+        decide(_estado(), acao=None, texto=None)
+
+
+# ── decide: texto ──────────────────────────────────────────────
+
+
+def test_pedido_de_pessoa_por_texto_vai_ao_chamado_mesmo_com_aparelho():
+    assert decide(_estado(aparelho="titan"), acao=None, texto="quero falar com um técnico") == (
+        Passo(resposta="nao_consigo", desfecho=DESFECHO_CHAMADO, motivo=MOTIVO_PEDIU_PESSOA)
+    )
+
+
+def test_certificado_por_texto_recebe_a_resposta_pronta():
+    assert decide(_estado(), acao=None, texto="cadê meu certificado?") == Passo(
+        resposta="certificado", desfecho=DESFECHO_RESOLVIDA, motivo=MOTIVO_CERTIFICADO
+    )
+
+
+def test_servicos_por_texto_com_aparelho_nao_vai_ao_modelo():
+    assert decide(_estado(aparelho="mercury"), acao=None, texto="quanto custa a calibração?") == (
+        Passo(resposta="servicos", desfecho=DESFECHO_SERVICOS, motivo=MOTIVO_SERVICOS)
+    )
+
+
+def test_cadastro_por_texto_recebe_como_abrir_chamado():
+    assert decide(_estado(), acao=None, texto="como faço meu cadastro") == Passo(
+        resposta="como_abrir_chamado", desfecho=DESFECHO_CHAMADO, motivo=MOTIVO_COMO_ABRIR
+    )
+
+
+def test_duvida_sem_aparelho_guarda_a_pergunta_e_mostra_a_lista():
+    assert decide(_estado(), acao=None, texto="o visor não acende") == Passo(
+        resposta="qual_aparelho", guardar_pendente="o visor não acende"
+    )
+
+
+def test_duvida_com_aparelho_vai_ao_modelo():
+    assert decide(_estado(aparelho="deimos"), acao=None, texto="o visor não acende") == Passo(
+        resposta="modelo", pergunta="o visor não acende"
+    )
+
+
+def test_teto_de_trocas_leva_ao_chamado():
+    estado = _estado(aparelho="deimos", trocas=6)
+    assert decide(estado, acao=None, texto="ainda não funcionou") == Passo(
+        resposta="nao_consigo", desfecho=DESFECHO_CHAMADO, motivo=MOTIVO_TETO_DE_TROCAS
+    )
+
+
+def test_uma_troca_antes_do_teto_ainda_vai_ao_modelo():
+    estado = _estado(aparelho="deimos", trocas=5)
+    assert decide(estado, acao=None, texto="ainda não funcionou").resposta == "modelo"
+
+
+def test_teto_de_mensagens_vence_ate_os_botoes():
+    estado = _estado(mensagens=MENSAGENS_MAXIMAS + 1)
+    esperado = Passo(
+        resposta="nao_consigo", desfecho=DESFECHO_CHAMADO, motivo=MOTIVO_TETO_DE_MENSAGENS
+    )
+    assert decide(estado, acao="certificado", texto=None) == esperado
+    assert decide(estado, acao=None, texto="o visor não acende") == esperado
+
+
+def test_a_quadragesima_mensagem_ainda_e_atendida():
+    estado = _estado(mensagens=40)
+    assert decide(estado, acao="certificado", texto=None).resposta == "certificado"
+
+
+# ── textos e botões ────────────────────────────────────────────
+
+
+def test_aparelhos_na_ordem_do_desenho():
+    assert [(a.chave, a.nome) for a in APARELHOS] == [
+        ("phoebus", "Phoebus"),
+        ("iblow10-pro", "iBlow10 PRO"),
+        ("mark-x", "Mark X"),
+        ("mercury", "Mercury"),
+        ("ebs-010", "EBS-010"),
+        ("titan", "Titan"),
+        ("deimos", "Deimos"),
+        ("alcotorch-v11", "AlcoTorch V11"),
+    ]
+    assert [b.rotulo for b in BOTOES_DE_APARELHO] == [
+        "Phoebus",
+        "iBlow10 PRO",
+        "Mark X",
+        "Mercury",
+        "EBS-010",
+        "Titan",
+        "Deimos",
+        "AlcoTorch V11",
+        "Outro aparelho ou não sei",
+    ]
+    assert BOTOES_DE_APARELHO[-1].acao == "aparelho:outro"
+
+
+def test_botoes_iniciais_sao_os_tres_do_desenho():
+    assert [(b.acao, b.rotulo) for b in BOTOES_INICIAIS] == [
+        ("certificado", "Quero meu certificado"),
+        ("aparelho", "Dúvida sobre meu aparelho"),
+        ("como_abrir_chamado", "Como abro um chamado?"),
+    ]
+
+
+def test_toda_acao_dos_botoes_e_valida_e_so_elas():
+    acoes = {b.acao for b in (*BOTOES_INICIAIS, *BOTOES_DE_APARELHO)}
+    assert acoes == ACOES_VALIDAS
+    for acao in ACOES_VALIDAS:
+        decide(_estado(), acao=acao, texto=None)  # nenhuma levanta
+
+
+def test_certificado_tem_o_link_da_consulta():
+    links = [p for p in CERTIFICADO if p.href]
+    assert len(links) == 1
+    assert links[0].texto == "consulta de certificados"
+    assert links[0].href == "https://gestorhs.healthsafetytech.com/consulta"
+    assert _texto(CERTIFICADO).startswith("Você mesmo consulta o certificado de calibração")
+
+
+def test_textos_nao_oferecem_whatsapp_fora_da_mensagem_de_5_5():
+    outras = (CERTIFICADO, QUAL_APARELHO, COMO_ABRIR_CHAMADO, SERVICOS, RESOLVIDA_PADRAO)
+    for fala in (*outras, qual_duvida("Titan")):
+        texto = _texto(fala).lower()
+        assert "whatsapp" not in texto
+        assert "9118" not in texto
+    assert "WhatsApp (81) 9 9118-9612" in _texto(NAO_CONSIGO)
+
+
+def test_servicos_e_a_mensagem_de_5_5_trazem_o_email_de_servicos():
+    assert "cs@healthsafety.com.br" in _texto(SERVICOS)
+    assert "cs@healthsafety.com.br" in _texto(NAO_CONSIGO)
+
+
+def test_qual_duvida_usa_o_nome_do_aparelho():
+    assert _texto(qual_duvida("Mark X")) == "Certo, Mark X. Qual é a sua dúvida?"

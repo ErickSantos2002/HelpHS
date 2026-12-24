@@ -1,0 +1,185 @@
+"""
+A regra da conversa da Helô pública — função pura, sem banco e sem rede.
+
+`decide` recebe o estado da conversa e o que a pessoa fez (tocou um botão ou
+escreveu) e devolve o próximo passo. Quem grava, busca e chama a IA é o
+`helo_publica.py`; aqui só se decide, para a tabela inteira ser testável sem
+montar nada.
+
+As guardas de palavras (desenho de 23/12/2026, 5.3) rodam antes da trava do
+aparelho e antes da IA, nesta ordem: pedido de pessoa, certificado, serviços
+(calibração, manutenção, orçamento, preço) e abrir chamado ou criar conta. A
+ordem importa: "não acho o certificado de calibração" é certificado, e não
+serviço, e quem pede um técnico vai ao chamado mesmo falando de calibração.
+"""
+
+import unicodedata
+from dataclasses import dataclass
+from enum import StrEnum
+
+from app.services.helo import TROCAS_MAXIMAS, quer_humano
+from app.services.helo_publica_textos import APARELHOS
+
+DESFECHO_RESOLVIDA = "resolvida"
+DESFECHO_CHAMADO = "foi_para_o_chamado"
+DESFECHO_SERVICOS = "foi_para_o_email_de_servicos"
+DESFECHO_SEM_FIM = "sem_fim"
+
+MOTIVO_CERTIFICADO = "certificado"
+MOTIVO_COMO_ABRIR = "como abrir chamado"
+MOTIVO_SERVICOS = "serviços do cs@"
+MOTIVO_OUTRO_APARELHO = "aparelho fora da lista"
+MOTIVO_PEDIU_PESSOA = "pediu pessoa"
+MOTIVO_TETO_DE_TROCAS = "teto de trocas"
+MOTIVO_TETO_DE_MENSAGENS = "teto de mensagens"
+MOTIVO_TETO_DIARIO = "teto diário da IA"
+MOTIVO_FORA_DA_BASE = "fora da base"
+MOTIVO_IA_FORA = "IA fora"
+MOTIVO_SEM_MOTIVO = "o modelo escalou sem dizer o motivo"
+MOTIVO_RESOLVIDA = "confirmou que resolveu"
+MOTIVO_SEM_FIM = "30 minutos sem mensagem"
+
+# Mensagens da pessoa numa conversa. Uma conversa comum gasta de 4 a 8; passar
+# de 40 é alguém usando a janelinha para outra coisa.
+MENSAGENS_MAXIMAS = 40
+
+# Sem mensagem por este tempo, a conversa foi largada: vira "sem fim". O motor
+# usa ao receber uma mensagem atrasada, e a limpeza periódica, para as que
+# nunca mais voltam.
+MINUTOS_SEM_FIM = 30
+
+_CHAVES_DE_APARELHO = frozenset(a.chave for a in APARELHOS)
+
+
+def normaliza(texto: str) -> str:
+    """Sem acento, minúsculas e espaços colapsados: "CALIBRAÇÃO" casa com "calibra"."""
+    decomposto = unicodedata.normalize("NFKD", texto)
+    sem_acento = "".join(c for c in decomposto if not unicodedata.combining(c))
+    return " ".join(sem_acento.lower().split())
+
+
+class Guarda(StrEnum):
+    PESSOA = "pessoa"
+    CERTIFICADO = "certificado"
+    SERVICOS = "servicos"
+    CHAMADO = "chamado"
+
+
+_TRECHOS: tuple[tuple[Guarda, tuple[str, ...]], ...] = (
+    (
+        Guarda.PESSOA,
+        (
+            "falar com um tecnico",
+            "falar com o tecnico",
+            "falar com tecnico",
+            "quero um tecnico",
+            "quero o tecnico",
+            "chamar um tecnico",
+            "falar com o suporte",
+            "falar com suporte",
+        ),
+    ),
+    (Guarda.CERTIFICADO, ("certifica",)),
+    (Guarda.SERVICOS, ("calibra", "manutenc", "orcament", "preco", "quanto custa")),
+    (
+        Guarda.CHAMADO,
+        (
+            "criar conta",
+            "criar uma conta",
+            "criar minha conta",
+            "cadastr",
+            "abrir chamado",
+            "abrir um chamado",
+            "abro um chamado",
+            "abro chamado",
+            "abrir ticket",
+            "novo chamado",
+        ),
+    ),
+)
+
+
+def guarda_do_texto(texto: str) -> Guarda | None:
+    if quer_humano(texto):
+        return Guarda.PESSOA
+    limpo = normaliza(texto)
+    for guarda, trechos in _TRECHOS:
+        if any(t in limpo for t in trechos):
+            return guarda
+    return None
+
+
+@dataclass(frozen=True)
+class Estado:
+    aparelho: str | None
+    pergunta_pendente: str | None
+    trocas: int
+    # Já inclui a mensagem que acabou de chegar.
+    mensagens_da_pessoa: int
+
+
+@dataclass(frozen=True)
+class Passo:
+    # "certificado", "como_abrir_chamado", "servicos", "nao_consigo",
+    # "qual_aparelho", "qual_duvida" ou "modelo".
+    resposta: str
+    desfecho: str | None = None
+    motivo: str | None = None
+    # O aparelho escolhido NESTE passo (a chave).
+    aparelho: str | None = None
+    # O que vai ao modelo.
+    pergunta: str | None = None
+    guardar_pendente: str | None = None
+    limpar_pendente: bool = False
+
+
+_CERTIFICADO = Passo("certificado", DESFECHO_RESOLVIDA, MOTIVO_CERTIFICADO)
+_COMO_ABRIR = Passo("como_abrir_chamado", DESFECHO_CHAMADO, MOTIVO_COMO_ABRIR)
+_SERVICOS = Passo("servicos", DESFECHO_SERVICOS, MOTIVO_SERVICOS)
+
+_PASSO_DA_GUARDA = {
+    Guarda.PESSOA: Passo("nao_consigo", DESFECHO_CHAMADO, MOTIVO_PEDIU_PESSOA),
+    Guarda.CERTIFICADO: _CERTIFICADO,
+    Guarda.SERVICOS: _SERVICOS,
+    Guarda.CHAMADO: _COMO_ABRIR,
+}
+
+
+def _decide_acao(estado: Estado, acao: str) -> Passo:
+    if acao == "certificado":
+        return _CERTIFICADO
+    if acao == "aparelho":
+        return Passo("qual_aparelho")
+    if acao == "como_abrir_chamado":
+        return _COMO_ABRIR
+    if acao == "aparelho:outro":
+        return Passo("nao_consigo", DESFECHO_CHAMADO, MOTIVO_OUTRO_APARELHO)
+    chave = acao.removeprefix("aparelho:")
+    if acao.startswith("aparelho:") and chave in _CHAVES_DE_APARELHO:
+        if estado.pergunta_pendente:
+            return Passo(
+                "modelo",
+                aparelho=chave,
+                pergunta=estado.pergunta_pendente,
+                limpar_pendente=True,
+            )
+        return Passo("qual_duvida", aparelho=chave)
+    raise ValueError(f"ação desconhecida: {acao!r}")
+
+
+def decide(estado: Estado, *, acao: str | None, texto: str | None) -> Passo:
+    if estado.mensagens_da_pessoa > MENSAGENS_MAXIMAS:
+        return Passo("nao_consigo", DESFECHO_CHAMADO, MOTIVO_TETO_DE_MENSAGENS)
+    if acao is not None:
+        return _decide_acao(estado, acao)
+    if texto is None:
+        raise ValueError("nem ação nem texto")
+
+    guarda = guarda_do_texto(texto)
+    if guarda is not None:
+        return _PASSO_DA_GUARDA[guarda]
+    if estado.aparelho is None:
+        return Passo("qual_aparelho", guardar_pendente=texto)
+    if estado.trocas >= TROCAS_MAXIMAS:
+        return Passo("nao_consigo", DESFECHO_CHAMADO, MOTIVO_TETO_DE_TROCAS)
+    return Passo("modelo", pergunta=texto)
