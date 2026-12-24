@@ -61,6 +61,8 @@ from app.schemas.groups import (
     EmpresaJaCadastrada,
     GroupCreate,
     GroupDetail,
+    GroupFromSuggestionCreate,
+    GroupFromSuggestionResponse,
     GroupNoteCreate,
     GroupNoteResponse,
     GroupResponse,
@@ -1236,9 +1238,35 @@ async def create_company_from_suggestion(
             )
         ).scalar_one_or_none()
 
-    alvos = await _trava_clientes(db, list(body.client_ids))
+    alvos = await _confere_clientes_da_sugestao(db, actor, list(body.client_ids), group_id)
+    empresa, criada = await _cria_empresa_e_vincula(db, actor, group_id, body, alvos, empresa)
+
+    await db.commit()
+    await db.refresh(empresa)
+
+    return CompanyFromSuggestionResponse(
+        company=await _company_to_response(db, empresa),
+        company_created=criada,
+        linked_clients=[_cliente_na_empresa(u) for u in alvos],
+    )
+
+
+async def _confere_clientes_da_sugestao(
+    db: AsyncSession,
+    ator: User,
+    client_ids: list[uuid.UUID],
+    grupo_para_log: uuid.UUID | None,
+) -> list[User]:
+    """
+    Trava os clientes da lista e confere que todos seguem disponíveis.
+
+    `409` se algum sumiu, já tem empresa ou não é cliente ativo: é o caso de
+    alguém ter vinculado entre a tela e o clique. Roda antes de qualquer
+    gravação, para que a recusa não deixe nada para trás.
+    """
+    alvos = await _trava_clientes(db, client_ids)
     encontrados = {u.id for u in alvos}
-    if faltando := set(body.client_ids) - encontrados:
+    if faltando := set(client_ids) - encontrados:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"{len(faltando)} cliente(s) não encontrado(s).",
@@ -1252,8 +1280,8 @@ async def create_company_from_suggestion(
     if indisponiveis:
         logger.warning(
             "Vínculo pela sugestão recusado: grupo={} ator={} indisponiveis={}",
-            group_id,
-            actor.id,
+            grupo_para_log,
+            ator.id,
             sorted(str(u.id) for u in indisponiveis),
         )
         raise HTTPException(
@@ -1263,7 +1291,21 @@ async def create_company_from_suggestion(
                 "(já têm empresa ou não estão ativos). Recarregue as sugestões."
             ),
         )
+    return alvos
 
+
+async def _cria_empresa_e_vincula(
+    db: AsyncSession,
+    ator: User,
+    group_id: uuid.UUID,
+    body: CreateCompanyFromSuggestion,
+    alvos: list[User],
+    empresa: Company | None,
+) -> tuple[Company, bool]:
+    """
+    Cria a empresa (se `empresa` for `None`), vincula os clientes, audita e
+    leva a empresa aos aparelhos deles. Não comita: quem chama decide.
+    """
     criada = empresa is None
     if empresa is None:
         empresa = Company(
@@ -1280,7 +1322,7 @@ async def create_company_from_suggestion(
         await db.flush()
         db.add(
             AuditLog(
-                user_id=actor.id,
+                user_id=ator.id,
                 action=AuditAction.create,
                 entity_type="company",
                 entity_id=empresa.id,
@@ -1290,21 +1332,86 @@ async def create_company_from_suggestion(
 
     for u in alvos:
         u.company_id = empresa.id
-        _audita_vinculo(db, actor, u.id, None, empresa)
-    await _propaga_empresa_aos_aparelhos(db, actor, empresa, [u.id for u in alvos])
+        _audita_vinculo(db, ator, u.id, None, empresa)
+    await _propaga_empresa_aos_aparelhos(db, ator, empresa, [u.id for u in alvos])
+    return empresa, criada
+
+
+def _chave_do_nome(nome: str) -> str:
+    return nome.strip().casefold()
+
+
+async def _grupo_com_o_mesmo_nome(
+    db: AsyncSession, nome: str, exceto: uuid.UUID | None = None
+) -> Group | None:
+    """
+    O grupo que já tem este nome, sem diferença de maiúsculas e minúsculas nem
+    dos espaços das pontas (decidido em 24/12/2026).
+
+    Compara em Python: a tabela de grupos é pequena, e o `lower()` do SQLite
+    não dobra acento. Os grupos repetidos que já existem ficam como estão; a
+    regra vale para o que se cria ou renomeia daqui em diante.
+    """
+    chave = _chave_do_nome(nome)
+    for gid, gnome in (await db.execute(select(Group.id, Group.name))).all():
+        if gid != exceto and _chave_do_nome(gnome) == chave:
+            return await db.get(Group, gid)
+    return None
+
+
+@router.post(
+    "/groups/from-suggestion",
+    response_model=GroupFromSuggestionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_group_from_suggestion(
+    body: GroupFromSuggestionCreate,
+    db: _DBDep,
+    actor: _AdminDep,
+) -> GroupFromSuggestionResponse:
+    """
+    Cria o grupo novo, a empresa e o vínculo dos clientes numa transação só.
+
+    É uma rota só porque duas chamadas (criar o grupo e depois o
+    `from-suggestion`) deixariam um grupo vazio para trás num `409`. Tudo é
+    conferido antes de criar o grupo: o nome repetido e os clientes.
+
+    Nome de grupo repetido é barrado aqui, no `POST /groups` e no renomear
+    (decidido em 24/12/2026). ⚠️ Dois cliques simultâneos com o mesmo nome,
+    vindos de pessoas diferentes, ainda passam: o nome de grupo não tem índice
+    único.
+    """
+    await _trava_ator(db, actor)
+    if repetido := await _grupo_com_o_mesmo_nome(db, body.group_name):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f'Já existe um grupo chamado "{repetido.name}". Volte e escolha-o na lista.',
+        )
+    alvos = await _confere_clientes_da_sugestao(db, actor, list(body.client_ids), None)
+
+    grupo = Group(name=body.group_name, description=body.group_description)
+    db.add(grupo)
+    await db.flush()
+    db.add(
+        AuditLog(
+            user_id=actor.id,
+            action=AuditAction.create,
+            entity_type="group",
+            entity_id=grupo.id,
+            new_data={"name": grupo.name},
+        )
+    )
+    empresa, _ = await _cria_empresa_e_vincula(db, actor, grupo.id, body, alvos, None)
 
     await db.commit()
     await db.refresh(empresa)
+    await db.refresh(grupo)
 
-    return CompanyFromSuggestionResponse(
+    return GroupFromSuggestionResponse(
+        group=await _group_to_response(db, grupo),
         company=await _company_to_response(db, empresa),
-        company_created=criada,
-        linked_clients=[
-            ClientInCompany(
-                id=u.id, name=u.name, email=u.email, phone=u.phone, client_notes=u.client_notes
-            )
-            for u in alvos
-        ],
+        company_created=True,
+        linked_clients=[_cliente_na_empresa(u) for u in alvos],
     )
 
 

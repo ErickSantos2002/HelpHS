@@ -184,6 +184,25 @@ class CompanyFromSuggestionResponse(AppBaseModel):
     linked_clients: list[ClientInCompany]
 
 
+class GroupFromSuggestionCreate(CreateCompanyFromSuggestion):
+    """
+    Grupo novo, empresa e vínculo de uma vez, pela solicitação de vínculo.
+
+    `name` continua sendo o nome da EMPRESA (o front manda a razão social da
+    Receita, ou o nome do cliente como reserva). O espaço das pontas sai pelo
+    `AppBaseModel`, então um nome de grupo só de espaços dá 422.
+    """
+
+    group_name: str = Field(..., min_length=1, max_length=255)
+    group_description: str | None = None
+
+
+class GroupFromSuggestionResponse(CompanyFromSuggestionResponse):
+    """O grupo criado, além da empresa e dos clientes vinculados."""
+
+    group: GroupResponse
+
+
 class UpdateClientNotesRequest(AppBaseModel):
     client_notes: str | None = None
 

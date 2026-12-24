@@ -30,7 +30,7 @@ from datetime import UTC, datetime
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import event, select
+from sqlalchemy import event, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.ext.compiler import compiles
@@ -1204,3 +1204,122 @@ async def test_nulo_no_nome_continua_ignorado(db, cliente_http):
     assert resposta.status_code == 200
     await db.refresh(g)
     assert g.name == "Nome Original"
+
+
+# ═══════════════════════════════════════════════════════════════
+# POST /groups/from-suggestion — grupo, empresa e vínculo de uma vez
+# ═══════════════════════════════════════════════════════════════
+#
+# Quando a empresa do cliente ainda não tem grupo, a equipe cria o grupo na
+# própria solicitação. Uma rota só, numa transação: duas chamadas (criar o
+# grupo e depois o from-suggestion) deixariam um grupo vazio num 409.
+
+
+async def _post_como(db, papel: UserRole, url: str, corpo: dict):
+    pessoa = User(
+        name=f"Pessoa {papel.value}",
+        email=f"{papel.value}-{uuid.uuid4()}@x.com",
+        password="x",
+        role=papel,
+        status=UserStatus.active,
+    )
+    db.add(pessoa)
+    await db.commit()
+    await db.refresh(pessoa)
+
+    async def _get_db():
+        yield db
+
+    async def _eu():
+        return pessoa
+
+    app.dependency_overrides[get_db] = _get_db
+    app.dependency_overrides[get_current_user] = _eu
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            return await c.post(url, json=corpo)
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_grupo_da_sugestao_cria_grupo_empresa_e_vinculo_de_uma_vez(db, cliente_http):
+    u1 = await _cliente(db, name="Um", company_name="Acme", cnpj=CNPJ_DIGITOS)
+    u2 = await _cliente(db, name="Dois", company_name="Acme", cnpj=CNPJ_DIGITOS)
+    resp = await cliente_http.post(
+        "/api/v1/groups/from-suggestion",
+        json=await _sugestao_body(
+            [u1, u2], name="ACME COMERCIO LTDA", group_name="  Acme  ", group_description="Rede"
+        ),
+    )
+    assert resp.status_code == 201
+    corpo = resp.json()
+    assert corpo["group"]["name"] == "Acme"
+    assert corpo["group"]["description"] == "Rede"
+    assert corpo["group"]["company_count"] == 1
+    assert corpo["company"]["name"] == "ACME COMERCIO LTDA"
+    assert corpo["company"]["group_id"] == corpo["group"]["id"]
+    assert corpo["company_created"] is True
+    assert sorted(c["name"] for c in corpo["linked_clients"]) == ["Dois", "Um"]
+    for u in (u1, u2):
+        await db.refresh(u)
+        assert str(u.company_id) == corpo["company"]["id"]
+    tipos = [(r.entity_type, r.action) for r in await _auditorias(db)]
+    assert tipos.count(("group", AuditAction.create)) == 1
+    assert tipos.count(("company", AuditAction.create)) == 1
+    assert tipos.count(("user", AuditAction.assign)) == 2
+
+
+@pytest.mark.asyncio
+async def test_grupo_da_sugestao_com_cliente_ja_vinculado_nao_grava_nem_o_grupo(db, cliente_http):
+    g = await _grupo(db, "Outro")
+    outra = await _empresa(db, g, name="Outra")
+    u = await _cliente(db, company_name="Acme", cnpj=CNPJ_DIGITOS, company_id=outra.id)
+    resp = await cliente_http.post(
+        "/api/v1/groups/from-suggestion", json=await _sugestao_body([u], group_name="Acme")
+    )
+    assert resp.status_code == 409
+    nomes = (await db.execute(select(Group.name))).scalars().all()
+    assert "Acme" not in nomes
+    assert (await db.execute(select(func.count()).select_from(Company))).scalar_one() == 1
+
+
+@pytest.mark.asyncio
+async def test_grupo_da_sugestao_recusa_nome_repetido_sem_diferenca_de_caixa(db, cliente_http):
+    await _grupo(db, "Padarias")
+    u = await _cliente(db, company_name="Acme", cnpj=CNPJ_DIGITOS)
+    resp = await cliente_http.post(
+        "/api/v1/groups/from-suggestion", json=await _sugestao_body([u], group_name="  PADARIAS ")
+    )
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == (
+        'Já existe um grupo chamado "Padarias". Volte e escolha-o na lista.'
+    )
+    assert (await db.execute(select(func.count()).select_from(Group))).scalar_one() == 1
+    assert (await db.execute(select(func.count()).select_from(Company))).scalar_one() == 0
+    await db.refresh(u)
+    assert u.company_id is None
+
+
+@pytest.mark.asyncio
+async def test_grupo_da_sugestao_recusa_nome_em_branco(db, cliente_http):
+    u = await _cliente(db, company_name="Acme", cnpj=CNPJ_DIGITOS)
+    resp = await cliente_http.post(
+        "/api/v1/groups/from-suggestion", json=await _sugestao_body([u], group_name="   ")
+    )
+    assert resp.status_code == 422
+    assert (await db.execute(select(func.count()).select_from(Group))).scalar_one() == 0
+
+
+@pytest.mark.asyncio
+async def test_grupo_da_sugestao_e_do_tecnico_e_nao_do_cliente(db):
+    u = await _cliente(db, company_name="Acme", cnpj=CNPJ_DIGITOS)
+    url = "/api/v1/groups/from-suggestion"
+    negado = await _post_como(
+        db, UserRole.client, url, await _sugestao_body([u], group_name="Acme")
+    )
+    assert negado.status_code == 403
+    aceito = await _post_como(
+        db, UserRole.technician, url, await _sugestao_body([u], group_name="Acme")
+    )
+    assert aceito.status_code == 201
