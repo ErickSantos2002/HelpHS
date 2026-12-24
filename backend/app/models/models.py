@@ -1678,6 +1678,113 @@ class HeloIndexacao(Base):
     )
 
 
+# ── HELÔ PÚBLICA ─────────────────────────────────────────────
+#
+# A Helô da página inicial, para quem ainda não entrou no sistema (decidido em
+# 23/12/2026). A conversa é ANÔNIMA por desenho: nenhuma coluna de IP, nome,
+# e-mail ou usuário. O limite por IP usa o IP só na hora, no Redis do slowapi,
+# e não grava nada aqui. O que fica é o que a equipe precisa para melhorar a
+# Base de Conhecimento: o que foi perguntado, sobre qual aparelho e como
+# terminou.
+
+
+class Configuracao(Base):
+    """
+    Ajuste geral do sistema que o admin muda pela tela de Configurações.
+
+    Uma linha por chave, com o valor em JSON. A primeira chave é o interruptor
+    da Helô pública; os tetos que hoje moram em variável de ambiente vêm para
+    cá quando a tela passar a editá-los. Sem linha, vale o padrão de quem lê —
+    para a Helô pública, desligada.
+    """
+
+    __tablename__ = "configuracoes"
+
+    chave: Mapped[str] = mapped_column(String(80), primary_key=True)
+    valor: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    atualizado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    # Quem mudou por último. SET NULL: apagar o usuário não pode apagar o ajuste.
+    atualizado_por_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    atualizado_por: Mapped["User | None"] = relationship(foreign_keys=[atualizado_por_id])
+
+
+class HeloPublicaConversa(Base):
+    """Uma conversa na janelinha da página inicial, do primeiro toque ao desfecho."""
+
+    __tablename__ = "helo_publica_conversas"
+    __table_args__ = (
+        CheckConstraint(
+            "desfecho IS NULL OR desfecho IN "
+            "('resolvida','foi_para_o_chamado','foi_para_o_email_de_servicos','sem_fim')",
+            name="ck_helo_publica_conversas_desfecho",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    iniciada_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
+    ultima_mensagem_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
+    # A chave do aparelho escolhido na janelinha ("phoebus", "titan"...), e não
+    # o nome: o nome de tela pode mudar, a chave não.
+    aparelho: Mapped[str | None] = mapped_column(String(40))
+    produto_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("products.id", ondelete="SET NULL")
+    )
+    # A dúvida escrita antes de escolher o aparelho. Espera a escolha e vai ao
+    # modelo depois dela; some quando é usada.
+    pergunta_pendente: Mapped[str | None] = mapped_column(Text)
+    # Respostas do modelo sem desfecho. É o que o teto de trocas conta.
+    trocas: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    desfecho: Mapped[str | None] = mapped_column(String(40), index=True)
+    motivo: Mapped[str | None] = mapped_column(String(200))
+    encerrada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    mensagens: Mapped[list["HeloPublicaMensagem"]] = relationship(
+        back_populates="conversa",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="HeloPublicaMensagem.criada_em",
+    )
+
+
+class HeloPublicaMensagem(Base):
+    """Uma fala da conversa pública: da pessoa (botão ou texto) ou da Helô."""
+
+    __tablename__ = "helo_publica_mensagens"
+    __table_args__ = (
+        CheckConstraint("autor IN ('pessoa','helo')", name="ck_helo_publica_mensagens_autor"),
+        # `ia` quer dizer "o modelo foi chamado para esta fala", mesmo quando o
+        # texto final é o fixo de quando ela não resolve. É o que o teto diário
+        # de respostas da IA conta.
+        CheckConstraint(
+            "via IN ('botao','texto','pronta','ia')", name="ck_helo_publica_mensagens_via"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    conversa_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("helo_publica_conversas.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    autor: Mapped[str] = mapped_column(String(10), nullable=False)
+    via: Mapped[str] = mapped_column(String(10), nullable=False)
+    conteudo: Mapped[str] = mapped_column(Text, nullable=False)
+    criada_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
+
+    conversa: Mapped["HeloPublicaConversa"] = relationship(back_populates="mensagens")
+
+
 # ── TELEFONIA (Fase 2B) ──────────────────────────────────────
 
 
