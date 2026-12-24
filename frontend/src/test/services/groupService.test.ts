@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   getCompanySuggestions,
   createCompanyFromSuggestion,
+  createGroupFromSuggestion,
   listAllCompanies,
   getCompanyById,
   type CompanySuggestion,
@@ -95,6 +96,39 @@ describe("createCompanyFromSuggestion", () => {
     const resultado = await createCompanyFromSuggestion("g1", sugestao, ["u1"]);
 
     expect(resultado.company_created).toBe(false);
+  });
+});
+
+describe("createGroupFromSuggestion", () => {
+  it("manda grupo e empresa num pedido só", async () => {
+    mockPost.mockResolvedValueOnce({
+      data: {
+        group: { id: "g9" },
+        company: { id: "c1" },
+        company_created: true,
+        linked_clients: [],
+      },
+    });
+
+    await createGroupFromSuggestion({ name: "Acme" }, sugestao, ["u1"], "ACME COMERCIO LTDA");
+
+    expect(mockPost).toHaveBeenCalledWith("/groups/from-suggestion", {
+      group_name: "Acme",
+      name: "ACME COMERCIO LTDA",
+      cnpj: "11222333000181",
+      address: "Rua A, 10",
+      city: "Recife",
+      state: "PE",
+      client_ids: ["u1"],
+    });
+  });
+
+  it("leva a descrição só quando vem", async () => {
+    mockPost.mockResolvedValueOnce({ data: {} });
+
+    await createGroupFromSuggestion({ name: "Acme", description: "Rede" }, sugestao, ["u1"]);
+
+    expect(mockPost.mock.calls[0][1]).toMatchObject({ group_description: "Rede", name: "Acme" });
   });
 });
 

@@ -5,6 +5,7 @@ vi.mock("../../services/groupService", () => ({
   getCompanySuggestions: vi.fn(),
   linkSuggestedClients: vi.fn(),
   createCompanyFromSuggestion: vi.fn(),
+  createGroupFromSuggestion: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("../../services/equipmentService", () => ({ lookupCnpj: vi.fn() }));
@@ -13,6 +14,7 @@ import { toast } from "sonner";
 import { SolicitacoesModal } from "../../pages/groups/SolicitacoesModal";
 import {
   createCompanyFromSuggestion,
+  createGroupFromSuggestion,
   getCompanySuggestions,
   linkSuggestedClients,
   type CompanySuggestion,
@@ -34,6 +36,49 @@ const criarEVincular = () =>
 async function esperaReceita() {
   await waitFor(() => expect(criarEVincular().disabled).toBe(false));
 }
+
+/** Da solicitação sem empresa até o formulário do grupo novo. */
+async function abrirGrupoNovo() {
+  fireEvent.click(await screen.findByRole("button", { name: "Cadastrar e vincular" }));
+  await esperaReceita();
+  fireEvent.click(criarEVincular());
+  fireEvent.click(await screen.findByRole("button", { name: "Criar grupo novo" }));
+}
+
+const nomeDoGrupo = () => screen.getByRole("textbox", { name: "Nome do grupo" }) as HTMLInputElement;
+const criarGrupoEVincular = () =>
+  screen.getByRole("button", { name: "Criar grupo e vincular" }) as HTMLButtonElement;
+
+const RESULTADO_GRUPO = {
+  group: {
+    id: "g-padaria",
+    name: "Padaria",
+    description: null,
+    notes: null,
+    company_count: 1,
+    created_at: "2026-12-24T00:00:00Z",
+    updated_at: "2026-12-24T00:00:00Z",
+  },
+  company: {
+    id: "e-nova",
+    group_id: "g-padaria",
+    name: "PADARIA NOVA COMERCIO DE PAES LTDA",
+    cnpj: "11222333000181",
+    phone: null,
+    address: null,
+    city: null,
+    state: null,
+    notes: null,
+    client_count: 1,
+    note_count: 0,
+    created_at: "2026-12-24T00:00:00Z",
+    updated_at: "2026-12-24T00:00:00Z",
+  },
+  company_created: true,
+  linked_clients: [
+    { id: "c2", name: "Cliente Dois", email: "dois@x.com", phone: null, client_notes: null },
+  ],
+};
 
 const RECEITA: CnpjInfo = {
   cnpj: "11222333000181",
@@ -189,7 +234,7 @@ describe("SolicitacoesModal", () => {
     expect(await screen.findByText(/Nenhuma solicitação pendente/)).toBeTruthy();
   });
 
-  it("sem empresa cadastrada, exige o grupo antes de criar", async () => {
+  it("sem grupo escolhido, pergunta antes; escolhendo na lista, cria no grupo escolhido", async () => {
     vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
     vi.mocked(createCompanyFromSuggestion).mockResolvedValue({
       ...RESULTADO,
@@ -200,12 +245,15 @@ describe("SolicitacoesModal", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Cadastrar e vincular" }));
     await esperaReceita();
-    fireEvent.click(screen.getByRole("button", { name: "Criar empresa e vincular" }));
-    expect(await screen.findByText("Escolha o grupo em que a empresa nova vai ficar.")).toBeTruthy();
+    fireEvent.click(criarEVincular());
+    expect(await screen.findByText("Esta empresa ainda não tem grupo.")).toBeTruthy();
+    expect(screen.getByText("Quer criar um grupo novo para ela?")).toBeTruthy();
+    expect(screen.queryByText("Escolha o grupo em que a empresa nova vai ficar.")).toBeNull();
     expect(createCompanyFromSuggestion).not.toHaveBeenCalled();
 
+    fireEvent.click(screen.getByRole("button", { name: "Escolher na lista" }));
     escolherGrupo("Clientes novos");
-    fireEvent.click(screen.getByRole("button", { name: "Criar empresa e vincular" }));
+    fireEvent.click(criarEVincular());
 
     await waitFor(() =>
       expect(createCompanyFromSuggestion).toHaveBeenCalledWith(
@@ -215,6 +263,7 @@ describe("SolicitacoesModal", () => {
         "Padaria Nova",
       ),
     );
+    expect(createGroupFromSuggestion).not.toHaveBeenCalled();
     await waitFor(() => expect(avisos).toBe(1));
   });
 
@@ -364,6 +413,121 @@ describe("SolicitacoesModal", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Cadastrar e vincular" }));
     expect(criarEVincular().disabled).toBe(false);
     expect(lookupCnpj).not.toHaveBeenCalled();
+  });
+
+  it("grupo novo vem com o nome fantasia da Receita e o nome é editável", async () => {
+    vi.mocked(lookupCnpj).mockResolvedValue(RECEITA);
+    vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
+    vi.mocked(createGroupFromSuggestion).mockResolvedValue(RESULTADO_GRUPO);
+    montar();
+    await abrirGrupoNovo();
+    expect(screen.getByText("Grupo novo")).toBeTruthy();
+    expect(nomeDoGrupo().value).toBe("PADARIA NOVA");
+    expect(screen.getByText("Sugestão: nome fantasia na Receita.")).toBeTruthy();
+    expect(
+      screen.getByText('A empresa "PADARIA NOVA COMERCIO DE PAES LTDA" será criada neste grupo.'),
+    ).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Descrição" })).toBeTruthy();
+    expect(createGroupFromSuggestion).not.toHaveBeenCalled();
+
+    fireEvent.change(nomeDoGrupo(), { target: { value: "Padaria" } });
+    fireEvent.click(criarGrupoEVincular());
+    await waitFor(() =>
+      expect(createGroupFromSuggestion).toHaveBeenCalledWith(
+        { name: "Padaria" },
+        SEM_EMPRESA,
+        ["c2"],
+        "PADARIA NOVA COMERCIO DE PAES LTDA",
+      ),
+    );
+    expect(createCompanyFromSuggestion).not.toHaveBeenCalled();
+  });
+
+  it("sem fantasia o grupo sugere a razão social; sem Receita, o nome do cliente", async () => {
+    vi.mocked(lookupCnpj).mockResolvedValue({ ...RECEITA, trade_name: "" });
+    vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
+    const primeiro = render(
+      <SolicitacoesModal grupos={GRUPOS} onClose={() => {}} onMudou={() => {}} />,
+    );
+    await abrirGrupoNovo();
+    expect(nomeDoGrupo().value).toBe("PADARIA NOVA COMERCIO DE PAES LTDA");
+    expect(screen.getByText("Sugestão: razão social na Receita.")).toBeTruthy();
+    primeiro.unmount();
+
+    vi.mocked(lookupCnpj).mockRejectedValue(new Error("sem rede"));
+    montar();
+    await abrirGrupoNovo();
+    expect(nomeDoGrupo().value).toBe("Padaria Nova");
+    expect(screen.getByText("Sugestão: nome informado pelo cliente.")).toBeTruthy();
+  });
+
+  it("nome vazio não cria nada", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
+    montar();
+    await abrirGrupoNovo();
+    fireEvent.change(nomeDoGrupo(), { target: { value: "   " } });
+    fireEvent.click(criarGrupoEVincular());
+    expect(await screen.findByText("Dê um nome ao grupo.")).toBeTruthy();
+    expect(createGroupFromSuggestion).not.toHaveBeenCalled();
+  });
+
+  it("nome de grupo repetido trava o botão", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
+    montar();
+    await abrirGrupoNovo();
+    fireEvent.change(nomeDoGrupo(), { target: { value: "  clientes NOVOS " } });
+    expect(
+      screen.getByText('Já existe um grupo chamado "Clientes novos". Volte e escolha-o na lista.'),
+    ).toBeTruthy();
+    expect(criarGrupoEVincular().disabled).toBe(true);
+    fireEvent.click(criarGrupoEVincular());
+    expect(createGroupFromSuggestion).not.toHaveBeenCalled();
+  });
+
+  it("clique duplo cria um grupo so", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
+    vi.mocked(createGroupFromSuggestion).mockReturnValue(new Promise(() => {}));
+    montar();
+    await abrirGrupoNovo();
+    fireEvent.click(criarGrupoEVincular());
+    fireEvent.click(criarGrupoEVincular());
+    await waitFor(() => expect(createGroupFromSuggestion).toHaveBeenCalledTimes(1));
+  });
+
+  it("cria grupo, empresa e vínculo e avisa o menu", async () => {
+    vi.mocked(lookupCnpj).mockResolvedValue(RECEITA);
+    vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
+    vi.mocked(createGroupFromSuggestion).mockResolvedValue(RESULTADO_GRUPO);
+    const { onMudou } = montar();
+    await abrirGrupoNovo();
+    vi.mocked(getCompanySuggestions).mockResolvedValue([]);
+    fireEvent.click(criarGrupoEVincular());
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        'Grupo "Padaria" criado, com a empresa "PADARIA NOVA COMERCIO DE PAES LTDA" e 1 cliente(s) vinculado(s).',
+      ),
+    );
+    expect(avisos).toBe(1);
+    await waitFor(() => expect(onMudou).toHaveBeenCalledTimes(1));
+  });
+
+  it("a recusa do servidor ao criar o grupo fica no painel", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
+    vi.mocked(createGroupFromSuggestion).mockRejectedValue({
+      isAxiosError: true,
+      response: {
+        status: 409,
+        data: { detail: 'Já existe um grupo chamado "Padaria Nova". Volte e escolha-o na lista.' },
+      },
+    });
+    const { onMudou } = montar();
+    await abrirGrupoNovo();
+    fireEvent.click(criarGrupoEVincular());
+    expect(
+      await screen.findByText('Já existe um grupo chamado "Padaria Nova". Volte e escolha-o na lista.'),
+    ).toBeTruthy();
+    expect(onMudou).not.toHaveBeenCalled();
+    expect(avisos).toBe(0);
   });
 
   it("a busca filtra por empresa, CNPJ (com ou sem pontuação) e cliente", async () => {

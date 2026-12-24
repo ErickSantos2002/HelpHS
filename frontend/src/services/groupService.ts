@@ -317,6 +317,30 @@ export async function createCompanyFromSuggestion(
   return data;
 }
 
+export interface GroupFromSuggestionResult extends CompanyFromSuggestionResult {
+  group: GroupResponse;
+}
+
+/**
+ * Cria o grupo, a empresa e o vínculo numa chamada só, para a solicitação cuja
+ * empresa ainda não tem grupo. O servidor recusa (409) nome de grupo que já
+ * existe e cliente que já foi vinculado; nesses casos nada é gravado.
+ */
+export async function createGroupFromSuggestion(
+  group: { name: string; description?: string },
+  suggestion: CompanySuggestion,
+  clientIds: string[],
+  companyName?: string,
+): Promise<GroupFromSuggestionResult> {
+  const { data } = await api.post<GroupFromSuggestionResult>("/groups/from-suggestion", {
+    group_name: group.name,
+    ...(group.description ? { group_description: group.description } : {}),
+    ...corpoDaEmpresa(suggestion, companyName ?? suggestion.company_name),
+    client_ids: clientIds,
+  });
+  return data;
+}
+
 /**
  * Os campos da empresa que a solicitação cria. O nome vem da tela (a razão
  * social da Receita, ou o nome do cliente como reserva); o resto, do que o

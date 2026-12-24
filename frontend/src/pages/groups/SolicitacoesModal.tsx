@@ -12,9 +12,11 @@ import {
   RadioCards,
   Selector,
   Spinner,
+  Textarea,
 } from "../../components/ui";
 import {
   createCompanyFromSuggestion,
+  createGroupFromSuggestion,
   getCompanySuggestions,
   linkSuggestedClients,
   type CompanySuggestion,
@@ -123,6 +125,130 @@ function nomeDaEmpresa(
     : { nome: s.company_name, origem: "cliente" };
 }
 
+/**
+ * O nome sugerido para o grupo novo: o fantasia é o mais curto, a razão social
+ * vem em seguida e o nome do cliente fica de reserva. A equipe edita à vontade.
+ */
+function nomeSugeridoDoGrupo(receita: Receita, s: CompanySuggestion): { nome: string; ajuda: string } {
+  if (receita.fantasia) return { nome: receita.fantasia, ajuda: "Sugestão: nome fantasia na Receita." };
+  if (receita.razaoSocial) {
+    return { nome: receita.razaoSocial, ajuda: "Sugestão: razão social na Receita." };
+  }
+  return { nome: s.company_name, ajuda: "Sugestão: nome informado pelo cliente." };
+}
+
+const chaveDoNome = (nome: string) => nome.trim().toLocaleLowerCase("pt-BR");
+
+/**
+ * "Grupo novo" dentro da solicitação: só nome e descrição, como no "+" da
+ * página. Nada é gravado antes do clique em "Criar grupo e vincular", e o nome
+ * que já existe trava o botão (o servidor recusa do mesmo jeito).
+ */
+function FormularioDoGrupoNovo({
+  solicitacao,
+  grupos,
+  sugestao,
+  nomeDaEmpresaNova,
+  onVoltar,
+  onConcluido,
+}: {
+  solicitacao: CompanySuggestion;
+  grupos: GroupResponse[];
+  sugestao: { nome: string; ajuda: string };
+  nomeDaEmpresaNova: string;
+  onVoltar: () => void;
+  onConcluido: () => void;
+}) {
+  const [nome, setNome] = useState(sugestao.nome);
+  const [descricao, setDescricao] = useState("");
+  const [erroNome, setErroNome] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  // O estado só muda no próximo render; a ref barra o segundo clique na hora.
+  const enviando = useRef(false);
+
+  const repetido = chaveDoNome(nome)
+    ? grupos.find((g) => chaveDoNome(g.name) === chaveDoNome(nome))
+    : undefined;
+
+  const criar = async () => {
+    if (enviando.current || repetido) return;
+    const limpo = nome.trim();
+    if (!limpo) {
+      setErroNome("Dê um nome ao grupo.");
+      return;
+    }
+    if (limpo.length > 255) {
+      setErroNome("O nome do grupo pode ter até 255 caracteres.");
+      return;
+    }
+    setErroNome(null);
+    setErro(null);
+    enviando.current = true;
+    setSalvando(true);
+    try {
+      const desc = descricao.trim();
+      const r = await createGroupFromSuggestion(
+        desc ? { name: limpo, description: desc } : { name: limpo },
+        solicitacao,
+        solicitacao.clients.map((c) => c.id),
+        nomeDaEmpresaNova,
+      );
+      toast.success(
+        `Grupo "${r.group.name}" criado, com a empresa "${r.company.name}" e ${r.linked_clients.length} cliente(s) vinculado(s).`,
+      );
+      avisaQueSolicitacoesMudaram();
+      onConcluido();
+    } catch (err) {
+      setErro(getApiError(err, "Não foi possível criar o grupo."));
+    } finally {
+      enviando.current = false;
+      setSalvando(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3 rounded-lg border border-borda p-4">
+      <p className="text-sm font-medium text-conteudo-heading">Grupo novo</p>
+      <Input
+        label="Nome do grupo"
+        value={nome}
+        onChange={(e) => {
+          setNome(e.target.value);
+          setErroNome(null);
+        }}
+        error={erroNome ?? undefined}
+        hint={sugestao.ajuda}
+      />
+      <Textarea
+        label="Descrição"
+        value={descricao}
+        onChange={(e) => setDescricao(e.target.value)}
+        rows={2}
+      />
+      <p className="text-sm text-conteudo">
+        {`A empresa "${nomeDaEmpresaNova}" será criada neste grupo.`}
+      </p>
+      {repetido && (
+        <Alert variant="warning" title="Nome em uso.">
+          {`Já existe um grupo chamado "${repetido.name}". Volte e escolha-o na lista.`}
+        </Alert>
+      )}
+      {erro && (
+        <Alert variant="danger" title="Não foi possível criar o grupo.">{erro}</Alert>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button size="sm" variant="ghost" onClick={onVoltar} disabled={salvando}>
+          Voltar
+        </Button>
+        <Button size="sm" loading={salvando} disabled={!!repetido} onClick={criar}>
+          Criar grupo e vincular
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function DetalheDaSolicitacao({
   solicitacao,
   grupos,
@@ -142,6 +268,9 @@ function DetalheDaSolicitacao({
   const [grupo, setGrupo] = useState<string | null>(filial?.group_id ?? null);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  // Sem grupo escolhido, o clique pergunta se é para criar um grupo novo, em
+  // vez de dar erro: é a empresa que ainda não tem grupo nenhum.
+  const [etapa, setEtapa] = useState<"escolha" | "pergunta" | "grupo-novo">("escolha");
 
   const ids = solicitacao.clients.map((c) => c.id);
   const criandoNova = destino === NOVA;
@@ -152,7 +281,7 @@ function DetalheDaSolicitacao({
   const confirmar = async () => {
     setErro(null);
     if (criandoNova && !grupo) {
-      setErro("Escolha o grupo em que a empresa nova vai ficar.");
+      setEtapa("pergunta");
       return;
     }
     setSalvando(true);
@@ -206,7 +335,7 @@ function DetalheDaSolicitacao({
         </ul>
       </div>
 
-      {existentes.length > 0 ? (
+      {etapa !== "escolha" ? null : existentes.length > 0 ? (
         <RadioCards
           name="destino-da-solicitacao"
           label="Vincular a"
@@ -227,7 +356,7 @@ function DetalheDaSolicitacao({
         </Alert>
       )}
 
-      {filial && (
+      {filial && etapa === "escolha" && (
         <Alert
           variant="info"
           title={`Parece filial de "${filial.name}", do grupo ${filial.group_name}.`}
@@ -237,7 +366,7 @@ function DetalheDaSolicitacao({
         </Alert>
       )}
 
-      {criandoNova && (
+      {criandoNova && etapa !== "grupo-novo" && (
         <div className="text-sm">
           {esperandoReceita ? (
             <p className="text-conteudo-muted">Consultando o CNPJ na Receita...</p>
@@ -254,7 +383,7 @@ function DetalheDaSolicitacao({
         </div>
       )}
 
-      {criandoNova && (
+      {criandoNova && etapa === "escolha" && (
         <Selector
           variant="form"
           label="Grupo da empresa nova"
@@ -269,18 +398,45 @@ function DetalheDaSolicitacao({
         />
       )}
 
+      {etapa === "pergunta" && (
+        <Alert variant="info" title="Esta empresa ainda não tem grupo.">
+          <p>Quer criar um grupo novo para ela?</p>
+          <div className="flex justify-end gap-2 mt-2">
+            <Button size="sm" variant="ghost" onClick={() => setEtapa("escolha")}>
+              Escolher na lista
+            </Button>
+            <Button size="sm" onClick={() => setEtapa("grupo-novo")}>
+              Criar grupo novo
+            </Button>
+          </div>
+        </Alert>
+      )}
+
+      {etapa === "grupo-novo" && (
+        <FormularioDoGrupoNovo
+          solicitacao={solicitacao}
+          grupos={grupos}
+          sugestao={nomeSugeridoDoGrupo(receita, solicitacao)}
+          nomeDaEmpresaNova={empresaNova.nome}
+          onVoltar={() => setEtapa("escolha")}
+          onConcluido={onConcluido}
+        />
+      )}
+
       {erro && (
         <Alert variant="danger" title="Não foi possível vincular.">{erro}</Alert>
       )}
 
-      <div className="flex justify-end gap-2">
-        <Button size="sm" variant="ghost" onClick={onVoltar} disabled={salvando}>
-          Voltar
-        </Button>
-        <Button size="sm" loading={salvando} disabled={esperandoReceita} onClick={confirmar}>
-          {criandoNova ? "Criar empresa e vincular" : "Vincular"}
-        </Button>
-      </div>
+      {etapa === "escolha" && (
+        <div className="flex justify-end gap-2">
+          <Button size="sm" variant="ghost" onClick={onVoltar} disabled={salvando}>
+            Voltar
+          </Button>
+          <Button size="sm" loading={salvando} disabled={esperandoReceita} onClick={confirmar}>
+            {criandoNova ? "Criar empresa e vincular" : "Vincular"}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
