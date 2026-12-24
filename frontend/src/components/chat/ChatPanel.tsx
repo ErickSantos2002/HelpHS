@@ -13,6 +13,7 @@ import { rotuloDePapel, varianteDePapel } from "../../lib/papel";
 import { nomeCurto } from "../../lib/nome";
 import { ehDoLeitor, ladoDaMensagem, type LadoNaConversa } from "../../lib/ladoNaConversa";
 import { TOM_STATUS, type VarianteStatus } from "../../lib/status";
+import { toqueEhOPrincipal } from "../../lib/toque";
 import type { EventoDeAnexo } from "../../lib/anexoNaConversa";
 import {
   comSeparadoresDeDia,
@@ -425,15 +426,6 @@ interface ChatPanelProps {
    * tela cheia a página some, e sem isto a conversa ficaria sem dono à vista.
    */
   identificacao?: ReactNode;
-}
-
-/**
- * Onde o toque é o jeito principal de apontar (celular, tablet) não existe
- * Shift: Enter pula linha e só o botão envia. Decidido em 22/12/2026.
- */
-function toqueEhOPrincipal(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-  return window.matchMedia("(pointer: coarse)").matches;
 }
 
 /** O que a lista desenha: mensagem ou acontecimento, na ordem do tempo. */

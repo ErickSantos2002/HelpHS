@@ -1,0 +1,195 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { Icon } from "../../components/ui/Icon";
+import { toqueEhOPrincipal } from "../../lib/toque";
+import { cn } from "../../lib/utils";
+import type { BotaoDaHelo, ParteDaFala } from "../../services/heloPublicaService";
+import { LinkExterno } from "./LinkExterno";
+
+/** Uma fala na lista: da Helô (à esquerda) ou da pessoa (à direita). */
+export type FalaNaJanela = {
+  id: number;
+  autor: "helo" | "pessoa";
+  partes: ParteDaFala[];
+};
+
+const TAMANHO_MAXIMO = 1000;
+
+/**
+ * O painel da Helô pública: as falas, os botões da última fala e a caixa de
+ * texto. Não guarda a conversa — quem guarda é a `HeloPublica`, para que
+ * fechar e abrir de novo não perca nada.
+ */
+export function JanelaDaHelo({
+  id,
+  painel,
+  falas,
+  botoes,
+  depoisDosBotoes,
+  esperando,
+  texto,
+  aoMudarTexto,
+  aoTocar,
+  aoEnviarTexto,
+  aoFechar,
+}: {
+  id: string;
+  painel: RefObject<HTMLDivElement | null>;
+  falas: FalaNaJanela[];
+  botoes: BotaoDaHelo[];
+  depoisDosBotoes: string | null;
+  esperando: boolean;
+  texto: string;
+  aoMudarTexto: (texto: string) => void;
+  aoTocar: (botao: BotaoDaHelo) => void;
+  aoEnviarTexto: (texto: string) => void;
+  aoFechar: () => void;
+}) {
+  const idDoTitulo = useId();
+  const idDaCaixa = useId();
+  const lista = useRef<HTMLDivElement>(null);
+  const [enterPulaLinha] = useState(toqueEhOPrincipal);
+
+  // Rola SÓ a caixa das falas até a última. `scrollIntoView` rolaria também a
+  // página da landing atrás do painel.
+  useEffect(() => {
+    const caixa = lista.current;
+    if (caixa) caixa.scrollTop = caixa.scrollHeight;
+  }, [falas.length, botoes.length, esperando]);
+
+  const vazio = texto.trim() === "";
+
+  function envia() {
+    if (esperando || vazio) return;
+    aoEnviarTexto(texto.trim());
+  }
+
+  function aoTeclar(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+    // No celular não há Shift: Enter pula linha e só o botão envia.
+    if (enterPulaLinha) return;
+    e.preventDefault();
+    envia();
+  }
+
+  return (
+    <div
+      ref={painel}
+      id={id}
+      role="dialog"
+      aria-labelledby={idDoTitulo}
+      tabIndex={-1}
+      className={cn(
+        "fixed inset-0 z-[60] flex flex-col overflow-hidden bg-white text-hs-ink focus:outline-none",
+        "sm:inset-auto sm:bottom-24 sm:right-5 sm:h-[min(600px,calc(100vh-8rem))] sm:w-[380px] sm:rounded-2xl sm:shadow-[0_12px_40px_rgba(8,30,51,0.28)]"
+      )}
+    >
+      <div className="flex items-center justify-between gap-3 bg-hs-navy px-4 py-3">
+        <div>
+          <h2 id={idDoTitulo} className="text-lg font-bold leading-tight text-white">
+            Helô
+          </h2>
+          <p className="text-sm text-hs-haze">Assistente virtual da Health &amp; Safety</p>
+        </div>
+        <button
+          type="button"
+          aria-label="Fechar conversa"
+          onClick={aoFechar}
+          className="inline-flex h-11 w-11 items-center justify-center rounded-[10px] text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        >
+          <Icon name="close" size={24} strokeWidth={2} />
+        </button>
+      </div>
+
+      <div
+        ref={lista}
+        role="log"
+        aria-live="polite"
+        className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4"
+      >
+        {falas.map((fala) => (
+          <div
+            key={fala.id}
+            className={cn("flex", fala.autor === "pessoa" ? "justify-end" : "justify-start")}
+          >
+            <p
+              className={cn(
+                "max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-[15px] leading-relaxed",
+                fala.autor === "pessoa"
+                  ? "rounded-br-md bg-hs-blue text-white"
+                  : "rounded-bl-md bg-hs-mist text-hs-ink"
+              )}
+            >
+              {fala.partes.map((parte, i) =>
+                parte.href ? (
+                  <LinkExterno
+                    key={i}
+                    href={parte.href}
+                    className="font-semibold text-hs-blue underline hover:text-hs-blue-dark"
+                  >
+                    {parte.texto}
+                  </LinkExterno>
+                ) : (
+                  <span key={i}>{parte.texto}</span>
+                )
+              )}
+            </p>
+          </div>
+        ))}
+
+        {botoes.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {botoes.map((botao) => (
+              <button
+                key={botao.acao}
+                type="button"
+                disabled={esperando}
+                onClick={() => aoTocar(botao)}
+                className="rounded-full border border-hs-blue bg-white px-3.5 py-2 text-left text-sm font-semibold text-hs-blue hover:bg-hs-blue hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue focus-visible:ring-offset-2 disabled:opacity-60"
+              >
+                {botao.rotulo}
+              </button>
+            ))}
+          </div>
+        )}
+        {depoisDosBotoes && <p className="text-sm text-hs-muted">{depoisDosBotoes}</p>}
+
+        {esperando && (
+          <p role="status" className="text-sm italic text-hs-muted">
+            A Helô está escrevendo…
+          </p>
+        )}
+      </div>
+
+      <form
+        className="flex items-end gap-2 border-t border-hs-line px-3 py-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          envia();
+        }}
+      >
+        <label htmlFor={idDaCaixa} className="sr-only">
+          Sua mensagem para a Helô
+        </label>
+        {/* 16px (text-base): abaixo disso o iPhone dá zoom ao tocar na caixa. */}
+        <textarea
+          id={idDaCaixa}
+          rows={2}
+          maxLength={TAMANHO_MAXIMO}
+          value={texto}
+          disabled={esperando}
+          placeholder="Escreva sua dúvida"
+          onChange={(e) => aoMudarTexto(e.target.value)}
+          onKeyDown={aoTeclar}
+          className="max-h-32 min-h-[44px] flex-1 resize-none rounded-xl border border-hs-line bg-white px-3 py-2 text-base text-hs-ink placeholder:text-hs-muted focus:border-hs-blue focus:outline-none focus:ring-2 focus:ring-hs-blue/30 disabled:opacity-60"
+        />
+        <button
+          type="submit"
+          disabled={esperando || vazio}
+          className="h-11 rounded-xl bg-hs-blue px-4 text-sm font-semibold text-white hover:bg-hs-blue-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue focus-visible:ring-offset-2 disabled:opacity-60"
+        >
+          Enviar
+        </button>
+      </form>
+    </div>
+  );
+}

@@ -47,6 +47,11 @@ const PARES: [string, string, string][] = [
   ["texto secundário do rodapé", hs("footer"), hs("line")],
   ["botão branco da chamada final", BRANCO, hs("navy")],
   ["selo de exemplo dos depoimentos", hs("aviso"), hs("aviso-texto")],
+  // A janelinha da Helô: os balões da Helô usam a seção cinza e os da pessoa,
+  // o botão principal (já medidos acima); os botões da fala usam o link sobre
+  // branco e, no hover, o botão principal. Falta só o link no hover dentro do
+  // balão cinza.
+  ["link no hover dentro do balão da Helô", hs("mist"), hs("blue-dark")],
 ];
 
 describe("paleta da landing", () => {
