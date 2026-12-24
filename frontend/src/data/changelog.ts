@@ -1,4 +1,4 @@
-export const APP_VERSION = "v1.28.0";
+export const APP_VERSION = "v1.29.0";
 
 export type EntryType = "novidade" | "corrigido" | "melhoria";
 
@@ -14,6 +14,20 @@ export interface ChangelogVersion {
 }
 
 export const CHANGELOG: ChangelogVersion[] = [
+  {
+    version: "v1.29.0",
+    date: "24/12/2026",
+    entries: [
+      {
+        type: "novidade",
+        text: "Helô na página inicial: quem acessa o Help sem estar conectado conversa com a Helô, a assistente virtual da Health & Safety, pela bolinha no canto da tela. Ela entrega o link do certificado de calibração, explica como abrir um chamado e tira dúvidas de uso dos aparelhos com base nos manuais. O que ela não resolve por ali, ela encaminha para um chamado.",
+      },
+      {
+        type: "melhoria",
+        text: "No cadastro e no perfil, um ícone de olho mostra a senha que você está digitando, para conferir antes de salvar.",
+      },
+    ],
+  },
   {
     version: "v1.28.0",
     date: "22/12/2026",
