@@ -80,6 +80,13 @@ def test_normaliza_tira_acento_caixa_e_espaco_repetido():
         ("quero criar uma conta", Guarda.CHAMADO),
         ("o visor não acende", None),
         ("como troco o bocal", None),
+        # Cadastro e certificado no aparelho são dúvida de manual, não guarda.
+        ("como cadastro um motorista no Titan?", None),
+        ("o cadastro do usuário no aparelho sumiu", None),
+        ("preciso me certificar que o teste foi gravado", None),
+        ("quero me cadastrar", Guarda.CHAMADO),
+        ("como faço o cadastro no sistema?", Guarda.CHAMADO),
+        ("onde vejo a certificação do aparelho?", Guarda.CERTIFICADO),
     ],
 )
 def test_guarda_do_texto(frase, guarda):

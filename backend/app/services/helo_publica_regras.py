@@ -80,7 +80,9 @@ _TRECHOS: tuple[tuple[Guarda, tuple[str, ...]], ...] = (
             "falar com suporte",
         ),
     ),
-    (Guarda.CERTIFICADO, ("certifica",)),
+    # "certificar" fica de fora: "preciso me certificar que gravou" é dúvida
+    # de aparelho, não pedido de certificado.
+    (Guarda.CERTIFICADO, ("certificado", "certificacao", "certificacoes")),
     (Guarda.SERVICOS, ("calibra", "manutenc", "orcament", "preco", "quanto custa")),
     (
         Guarda.CHAMADO,
@@ -88,7 +90,18 @@ _TRECHOS: tuple[tuple[Guarda, tuple[str, ...]], ...] = (
             "criar conta",
             "criar uma conta",
             "criar minha conta",
-            "cadastr",
+            # Só o cadastro da pessoa no HelpHS. "cadastro do motorista" e
+            # "cadastrar usuário no aparelho" são dúvida de manual e vão ao modelo.
+            "meu cadastro",
+            "me cadastrar",
+            "me cadastro",
+            "se cadastrar",
+            "cadastro no sistema",
+            "cadastrar no sistema",
+            "cadastro no help",
+            "cadastrar no help",
+            "cadastro no site",
+            "cadastrar no site",
             "abrir chamado",
             "abrir um chamado",
             "abro um chamado",
