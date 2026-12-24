@@ -227,7 +227,9 @@ describe("HeloPublica", () => {
   it.each([
     ["falha na rede", new Error("Network Error")],
     ["404", Object.assign(new Error("404"), { response: { status: 404 } })],
+    ["422", Object.assign(new Error("422"), { response: { status: 422 } })],
     ["429", Object.assign(new Error("429"), { response: { status: 429 } })],
+    ["500", Object.assign(new Error("500"), { response: { status: 500 } })],
   ])("%s mostra a reserva e os três botões voltam", async (_caso, erro) => {
     mockEnvia
       .mockResolvedValueOnce(resposta("Qual é o seu aparelho?", "c-1", []))
@@ -369,6 +371,74 @@ describe("HeloPublica", () => {
 
       expect(painel).toHaveFocus();
     });
+  });
+
+  it("dois toques no mesmo instante, antes de a tela redesenhar, mandam um pedido só", async () => {
+    mockEnvia.mockImplementation(() => new Promise<RespostaDaHelo>(() => {}));
+    const usuario = montar();
+    const painel = await abrir(usuario);
+    const botao = within(painel).getByRole("button", { name: "Dúvida sobre meu aparelho" });
+
+    // Os dois cliques no mesmo act: o React não redesenha entre eles, então o
+    // botão ainda está lá e ligado no segundo. Só a trava por ref segura.
+    act(() => {
+      botao.click();
+      botao.click();
+    });
+
+    expect(mockEnvia).toHaveBeenCalledTimes(1);
+  });
+
+  describe("tela cheia do celular", () => {
+    function telaDe(largura: "celular" | "computador") {
+      vi.stubGlobal(
+        "matchMedia",
+        vi.fn((consulta: string) => ({
+          matches: consulta === "(min-width: 640px)" ? largura === "computador" : false,
+          media: consulta,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }))
+      );
+    }
+
+    it("no celular a janelinha é modal e o Tab não sai dela", async () => {
+      telaDe("celular");
+      const usuario = montar();
+      const painel = await abrir(usuario);
+
+      expect(painel).toHaveAttribute("aria-modal", "true");
+      const fechar = within(painel).getByRole("button", { name: "Fechar conversa" });
+
+      caixa().focus();
+      await usuario.tab();
+      expect(fechar).toHaveFocus();
+
+      await usuario.tab({ shift: true });
+      expect(caixa()).toHaveFocus();
+    });
+
+    it("no computador a janelinha flutua e não prende o foco", async () => {
+      telaDe("computador");
+      const usuario = montar();
+      const painel = await abrir(usuario);
+
+      expect(painel).not.toHaveAttribute("aria-modal");
+    });
+  });
+
+  it("o registro da conversa tem só as falas: os botões e o aviso de escrevendo ficam fora dele", async () => {
+    mockEnvia.mockImplementation(() => new Promise<RespostaDaHelo>(() => {}));
+    const usuario = montar();
+    const painel = await abrir(usuario);
+
+    const registro = within(painel).getByRole("log");
+    expect(within(registro).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(registro).getByText(/Posso te ajudar com/)).toBeInTheDocument();
+
+    await usuario.click(within(painel).getByRole("button", { name: "Quero meu certificado" }));
+    expect(within(painel).getByRole("status")).toBeInTheDocument();
+    expect(within(registro).queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("a caixa limita a 1000 caracteres e texto em branco não envia", async () => {

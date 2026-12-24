@@ -14,6 +14,15 @@ export type FalaNaJanela = {
 
 const TAMANHO_MAXIMO = 1000;
 
+// Abaixo do `sm` do Tailwind a janelinha cobre a tela inteira.
+const TELA_LARGA = "(min-width: 640px)";
+const FOCAVEIS =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function cobreATela() {
+  return typeof window.matchMedia === "function" && !window.matchMedia(TELA_LARGA).matches;
+}
+
 /**
  * O painel da Helô pública: as falas, os botões da última fala e a caixa de
  * texto. Não guarda a conversa — quem guarda é a `HeloPublica`, para que
@@ -50,6 +59,34 @@ export function JanelaDaHelo({
   const caixa = useRef<HTMLTextAreaElement>(null);
   const primeiroBotao = useRef<HTMLButtonElement>(null);
   const [enterPulaLinha] = useState(toqueEhOPrincipal);
+  const [telaCheia, setTelaCheia] = useState(cobreATela);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const consulta = window.matchMedia(TELA_LARGA);
+    const aoMudar = () => setTelaCheia(!consulta.matches);
+    consulta.addEventListener?.("change", aoMudar);
+    return () => consulta.removeEventListener?.("change", aoMudar);
+  }, []);
+
+  // Na tela cheia do celular, a janelinha é modal: o Tab dá a volta dentro
+  // dela, porque a página por trás não se vê. No computador ela flutua num
+  // canto, e o foco anda livre, como nos painéis do topo do sistema.
+  function prendeOTab(e: KeyboardEvent<HTMLDivElement>) {
+    if (!telaCheia || e.key !== "Tab") return;
+    const focaveis = Array.from(painel.current?.querySelectorAll<HTMLElement>(FOCAVEIS) ?? []);
+    if (focaveis.length === 0) return;
+    const primeiro = focaveis[0];
+    const ultimo = focaveis[focaveis.length - 1];
+    const atual = document.activeElement;
+    if (e.shiftKey && (atual === primeiro || atual === painel.current)) {
+      e.preventDefault();
+      ultimo.focus();
+    } else if (!e.shiftKey && atual === ultimo) {
+      e.preventDefault();
+      primeiro.focus();
+    }
+  }
 
   // De onde saiu o último envio, para devolver o foco ao lugar certo quando a
   // resposta chega: o botão tocado some, e o teclado não pode cair no vazio.
@@ -109,7 +146,9 @@ export function JanelaDaHelo({
       id={id}
       role="dialog"
       aria-labelledby={idDoTitulo}
+      aria-modal={telaCheia || undefined}
       tabIndex={-1}
+      onKeyDown={prendeOTab}
       className={cn(
         "fixed inset-0 z-[60] flex flex-col overflow-hidden bg-white text-hs-ink focus:outline-none",
         "sm:inset-auto sm:bottom-24 sm:right-5 sm:h-[min(600px,calc(100vh-8rem))] sm:w-[380px] sm:rounded-2xl sm:shadow-[0_12px_40px_rgba(8,30,51,0.28)]"
@@ -132,41 +171,41 @@ export function JanelaDaHelo({
         </button>
       </div>
 
-      <div
-        ref={lista}
-        role="log"
-        aria-live="polite"
-        className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4"
-      >
-        {falas.map((fala) => (
-          <div
-            key={fala.id}
-            className={cn("flex", fala.autor === "pessoa" ? "justify-end" : "justify-start")}
-          >
-            <p
-              className={cn(
-                "max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-[15px] leading-relaxed",
-                fala.autor === "pessoa"
-                  ? "rounded-br-md bg-hs-blue text-white"
-                  : "rounded-bl-md bg-hs-mist text-hs-ink"
-              )}
+      <div ref={lista} className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4">
+        {/* O registro anunciado leva só as falas. Os botões e o "escrevendo"
+            ficam fora: o leitor de tela não relê os botões a cada troca, e o
+            aviso tem o próprio role="status". */}
+        <div role="log" aria-live="polite" className="space-y-3">
+          {falas.map((fala) => (
+            <div
+              key={fala.id}
+              className={cn("flex", fala.autor === "pessoa" ? "justify-end" : "justify-start")}
             >
-              {fala.partes.map((parte, i) =>
-                parte.href ? (
-                  <LinkExterno
-                    key={i}
-                    href={parte.href}
-                    className="font-semibold text-hs-blue underline hover:text-hs-blue-dark"
-                  >
-                    {parte.texto}
-                  </LinkExterno>
-                ) : (
-                  <span key={i}>{parte.texto}</span>
-                )
-              )}
-            </p>
-          </div>
-        ))}
+              <p
+                className={cn(
+                  "max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-[15px] leading-relaxed",
+                  fala.autor === "pessoa"
+                    ? "rounded-br-md bg-hs-blue text-white"
+                    : "rounded-bl-md bg-hs-mist text-hs-ink"
+                )}
+              >
+                {fala.partes.map((parte, i) =>
+                  parte.href ? (
+                    <LinkExterno
+                      key={i}
+                      href={parte.href}
+                      className="font-semibold text-hs-blue underline hover:text-hs-blue-dark"
+                    >
+                      {parte.texto}
+                    </LinkExterno>
+                  ) : (
+                    <span key={i}>{parte.texto}</span>
+                  )
+                )}
+              </p>
+            </div>
+          ))}
+        </div>
 
         {botoes.length > 0 && (
           <div className="flex flex-wrap gap-2">
