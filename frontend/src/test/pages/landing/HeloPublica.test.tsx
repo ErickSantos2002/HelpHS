@@ -267,7 +267,9 @@ describe("HeloPublica", () => {
     await usuario.click(within(painel).getByRole("button", { name: "Dúvida sobre meu aparelho" }));
 
     expect(within(painel).getByRole("status")).toHaveTextContent("A Helô está escrevendo…");
-    expect(caixa()).toBeDisabled();
+    // Só leitura, e não desligada: desligar a caixa jogaria o foco do teclado fora.
+    expect(caixa()).toHaveAttribute("readonly");
+    expect(caixa()).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("button", { name: "Enviar" })).toBeDisabled();
     await usuario.click(screen.getByRole("button", { name: "Enviar" }));
     expect(mockEnvia).toHaveBeenCalledTimes(1);
@@ -277,7 +279,96 @@ describe("HeloPublica", () => {
     });
     expect(screen.getByText("Qual é o seu aparelho?")).toBeInTheDocument();
     expect(within(painel).queryByRole("status")).not.toBeInTheDocument();
-    expect(caixa()).toBeEnabled();
+    expect(caixa()).not.toHaveAttribute("readonly");
+    expect(caixa()).not.toHaveAttribute("aria-disabled");
+  });
+
+  describe("o foco do teclado não se perde a cada troca", () => {
+    function respostaQueEspera() {
+      let solta: (r: RespostaDaHelo) => void = () => {};
+      mockEnvia.mockImplementationOnce(
+        () =>
+          new Promise<RespostaDaHelo>((resolver) => {
+            solta = resolver;
+          })
+      );
+      return (r: RespostaDaHelo) => act(async () => solta(r));
+    }
+
+    const APARELHOS = [
+      { acao: "aparelho:titan", rotulo: "Titan" },
+      { acao: "aparelho:phoebus", rotulo: "Phoebus" },
+    ];
+
+    it("quem escreve na caixa continua na caixa, esperando e depois da resposta", async () => {
+      const solta = respostaQueEspera();
+      const usuario = montar();
+      await abrir(usuario);
+
+      await usuario.type(caixa(), "como ligo o Titan{Enter}");
+      expect(caixa()).toHaveFocus();
+
+      await solta(resposta("Segure o botão.", "c-1", []));
+      expect(caixa()).toHaveFocus();
+    });
+
+    it("quem envia pelo botão Enviar volta para a caixa", async () => {
+      const solta = respostaQueEspera();
+      const usuario = montar();
+      await abrir(usuario);
+
+      await usuario.type(caixa(), "como ligo o Titan");
+      await usuario.click(screen.getByRole("button", { name: "Enviar" }));
+      expect(caixa()).toHaveFocus();
+
+      await solta(resposta("Segure o botão.", "c-1", []));
+      expect(caixa()).toHaveFocus();
+    });
+
+    it("quem toca num botão vai ao painel enquanto espera e ao primeiro botão novo depois", async () => {
+      const solta = respostaQueEspera();
+      const usuario = montar();
+      const painel = await abrir(usuario);
+
+      await usuario.click(
+        within(painel).getByRole("button", { name: "Dúvida sobre meu aparelho" })
+      );
+      expect(painel).toHaveFocus();
+
+      await solta(resposta("Qual é o seu aparelho?", "c-1", APARELHOS));
+      expect(within(painel).getByRole("button", { name: "Titan" })).toHaveFocus();
+    });
+
+    it("quem toca num botão e recebe resposta sem botões vai à caixa, no computador", async () => {
+      const solta = respostaQueEspera();
+      const usuario = montar();
+      const painel = await abrir(usuario);
+
+      await usuario.click(within(painel).getByRole("button", { name: "Como abro um chamado?" }));
+      await solta(resposta("Entre e toque em Abrir chamado.", null, []));
+
+      expect(caixa()).toHaveFocus();
+    });
+
+    it("com toque principal, a resposta sem botões deixa o foco no painel, sem subir o teclado", async () => {
+      vi.stubGlobal(
+        "matchMedia",
+        vi.fn((consulta: string) => ({
+          matches: consulta === "(pointer: coarse)",
+          media: consulta,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }))
+      );
+      const solta = respostaQueEspera();
+      const usuario = montar();
+      const painel = await abrir(usuario);
+
+      await usuario.click(within(painel).getByRole("button", { name: "Como abro um chamado?" }));
+      await solta(resposta("Entre e toque em Abrir chamado.", null, []));
+
+      expect(painel).toHaveFocus();
+    });
   });
 
   it("a caixa limita a 1000 caracteres e texto em branco não envia", async () => {

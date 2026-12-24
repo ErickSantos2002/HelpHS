@@ -47,7 +47,28 @@ export function JanelaDaHelo({
   const idDoTitulo = useId();
   const idDaCaixa = useId();
   const lista = useRef<HTMLDivElement>(null);
+  const caixa = useRef<HTMLTextAreaElement>(null);
+  const primeiroBotao = useRef<HTMLButtonElement>(null);
   const [enterPulaLinha] = useState(toqueEhOPrincipal);
+
+  // De onde saiu o último envio, para devolver o foco ao lugar certo quando a
+  // resposta chega: o botão tocado some, e o teclado não pode cair no vazio.
+  const origem = useRef<"botao" | "caixa" | null>(null);
+  const esperavaAntes = useRef(esperando);
+
+  useEffect(() => {
+    const respondeu = esperavaAntes.current && !esperando;
+    esperavaAntes.current = esperando;
+    if (!respondeu || origem.current === null) return;
+    const deOnde = origem.current;
+    origem.current = null;
+    if (deOnde === "caixa") caixa.current?.focus();
+    else if (primeiroBotao.current) primeiroBotao.current.focus();
+    // Sem botões novos: no computador, a caixa; no celular, o painel, para o
+    // teclado não subir e cobrir a resposta.
+    else if (!enterPulaLinha) caixa.current?.focus();
+    else painel.current?.focus();
+  }, [esperando, enterPulaLinha, painel]);
 
   // Rola SÓ a caixa das falas até a última. `scrollIntoView` rolaria também a
   // página da landing atrás do painel.
@@ -60,7 +81,18 @@ export function JanelaDaHelo({
 
   function envia() {
     if (esperando || vazio) return;
+    origem.current = "caixa";
+    // Quem enviou pelo botão Enviar volta para a caixa: o botão se desliga.
+    caixa.current?.focus();
     aoEnviarTexto(texto.trim());
+  }
+
+  function toca(botao: BotaoDaHelo) {
+    if (esperando) return;
+    origem.current = "botao";
+    // O botão tocado some da tela: o foco espera a resposta no painel.
+    painel.current?.focus();
+    aoTocar(botao);
   }
 
   function aoTeclar(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -138,12 +170,13 @@ export function JanelaDaHelo({
 
         {botoes.length > 0 && (
           <div className="flex flex-wrap gap-2">
-            {botoes.map((botao) => (
+            {botoes.map((botao, i) => (
               <button
                 key={botao.acao}
+                ref={i === 0 ? primeiroBotao : undefined}
                 type="button"
                 disabled={esperando}
-                onClick={() => aoTocar(botao)}
+                onClick={() => toca(botao)}
                 className="rounded-full border border-hs-blue bg-white px-3.5 py-2 text-left text-sm font-semibold text-hs-blue hover:bg-hs-blue hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue focus-visible:ring-offset-2 disabled:opacity-60"
               >
                 {botao.rotulo}
@@ -171,16 +204,20 @@ export function JanelaDaHelo({
           Sua mensagem para a Helô
         </label>
         {/* 16px (text-base): abaixo disso o iPhone dá zoom ao tocar na caixa. */}
+        {/* Só leitura enquanto espera, e não desligada: desligar a caixa jogaria
+            fora o foco do teclado de quem acabou de enviar por ela. */}
         <textarea
+          ref={caixa}
           id={idDaCaixa}
           rows={2}
           maxLength={TAMANHO_MAXIMO}
           value={texto}
-          disabled={esperando}
+          readOnly={esperando}
+          aria-disabled={esperando || undefined}
           placeholder="Escreva sua dúvida"
           onChange={(e) => aoMudarTexto(e.target.value)}
           onKeyDown={aoTeclar}
-          className="max-h-32 min-h-[44px] flex-1 resize-none rounded-xl border border-hs-line bg-white px-3 py-2 text-base text-hs-ink placeholder:text-hs-muted focus:border-hs-blue focus:outline-none focus:ring-2 focus:ring-hs-blue/30 disabled:opacity-60"
+          className="max-h-32 min-h-[44px] flex-1 resize-none rounded-xl border border-hs-line bg-white px-3 py-2 text-base text-hs-ink placeholder:text-hs-muted focus:border-hs-blue focus:outline-none focus:ring-2 focus:ring-hs-blue/30 aria-disabled:opacity-60"
         />
         <button
           type="submit"
