@@ -270,6 +270,20 @@ describe("SolicitacoesModal", () => {
     await waitFor(() => expect(avisos).toBe(1));
   });
 
+  it("com empresa já cadastrada, escolher nova sem grupo pergunta sem dizer que não há grupo", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([COM_EMPRESA]);
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Vincular" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Cadastrar como empresa nova" }));
+    await esperaReceita();
+    fireEvent.click(criarEVincular());
+    expect(await screen.findByText("Falta escolher o grupo da empresa nova.")).toBeTruthy();
+    expect(screen.getByText("Escolha um grupo na lista ou crie um grupo novo.")).toBeTruthy();
+    expect(screen.queryByText("Esta empresa ainda não tem grupo.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Escolher na lista" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Criar grupo novo" })).toBeTruthy();
+  });
+
   it("com empresa existente, ainda dá para cadastrar como nova", async () => {
     vi.mocked(getCompanySuggestions).mockResolvedValue([COM_EMPRESA]);
     vi.mocked(createCompanyFromSuggestion).mockResolvedValue({ ...RESULTADO, company_created: true });

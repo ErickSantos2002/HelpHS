@@ -406,8 +406,21 @@ function DetalheDaSolicitacao({
       )}
 
       {etapa === "pergunta" && (
-        <Alert variant="info" title="Esta empresa ainda não tem grupo.">
-          <p>Quer criar um grupo novo para ela?</p>
+        // Com empresa já cadastrada (em algum grupo), "ainda não tem grupo"
+        // seria falso: a pessoa só não escolheu o grupo da empresa nova.
+        <Alert
+          variant="info"
+          title={
+            existentes.length > 0
+              ? "Falta escolher o grupo da empresa nova."
+              : "Esta empresa ainda não tem grupo."
+          }
+        >
+          <p>
+            {existentes.length > 0
+              ? "Escolha um grupo na lista ou crie um grupo novo."
+              : "Quer criar um grupo novo para ela?"}
+          </p>
           <div className="flex justify-end gap-2 mt-2">
             <Button size="sm" variant="ghost" onClick={() => setEtapa("escolha")}>
               Escolher na lista
