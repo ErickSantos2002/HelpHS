@@ -123,7 +123,7 @@ export function HeloPublica({ abertura, reserva }: { abertura: FalaDaHelo; reser
         onClick={() => (aberta ? fecha() : setAberta(true))}
         className="fixed bottom-5 right-5 z-40 inline-flex h-14 w-14 items-center justify-center rounded-full bg-hs-navy text-white shadow-[0_6px_20px_rgba(8,30,51,0.35)] hover:bg-hs-navy-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue focus-visible:ring-offset-2"
       >
-        <Icon name="chat" size={26} strokeWidth={2} />
+        <Icon name="assistente" size={30} strokeWidth={2} />
       </button>
     </>
   );

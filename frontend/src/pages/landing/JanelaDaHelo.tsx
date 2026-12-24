@@ -156,15 +156,24 @@ export function JanelaDaHelo({
       onKeyDown={prendeOTab}
       className={cn(
         "fixed inset-0 z-[60] flex flex-col overflow-hidden bg-white text-hs-ink focus:outline-none",
-        "sm:inset-auto sm:bottom-24 sm:right-5 sm:h-[min(600px,calc(100vh-8rem))] sm:w-[380px] sm:rounded-2xl sm:shadow-[0_12px_40px_rgba(8,30,51,0.28)]"
+        // No computador, 360 × até 520, sem passar de 72% da altura: numa tela
+        // baixa de notebook a de 380 × 600 cobria quase a página toda.
+        // Decidido em 24/12/2026. No celular, tela cheia, como nos chats de
+        // atendimento em geral.
+        "sm:inset-auto sm:bottom-24 sm:right-5 sm:h-[min(520px,72vh,calc(100vh-8rem))] sm:w-[360px] sm:rounded-2xl sm:shadow-[0_12px_40px_rgba(8,30,51,0.28)]"
       )}
     >
       <div className="flex items-center justify-between gap-3 bg-hs-navy px-4 py-3">
-        <div>
-          <h2 id={idDoTitulo} className="text-lg font-bold leading-tight text-white">
-            Helô
-          </h2>
-          <p className="text-sm text-hs-haze">Assistente virtual da Health &amp; Safety</p>
+        <div className="flex items-center gap-3">
+          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-hs-blue text-white">
+            <Icon name="assistente" size={24} strokeWidth={2} />
+          </span>
+          <div>
+            <h2 id={idDoTitulo} className="text-lg font-bold leading-tight text-white">
+              Helô
+            </h2>
+            <p className="text-sm text-hs-haze">Assistente virtual da Health &amp; Safety</p>
+          </div>
         </div>
         <button
           type="button"

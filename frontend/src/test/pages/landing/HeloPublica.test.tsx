@@ -1,6 +1,7 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ICON_PATHS } from "../../../components/ui/Icon";
 import { HeloPublica } from "../../../pages/landing/HeloPublica";
 import {
   enviaParaAHelo,
@@ -479,6 +480,20 @@ describe("HeloPublica", () => {
     await usuario.click(within(painel).getByRole("button", { name: "Quero meu certificado" }));
     expect(within(painel).getByRole("status")).toBeInTheDocument();
     expect(within(registro).queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("a bolinha e o topo da janelinha mostram a atendente com fone", async () => {
+    const usuario = montar();
+    const desenhoDaAtendente = ICON_PATHS.assistente[0];
+
+    const bolinha = screen.getByRole("button", { name: "Abrir conversa com a Helô" });
+    expect(bolinha.querySelector("path")?.getAttribute("d")).toBe(desenhoDaAtendente);
+
+    const painel = await abrir(usuario);
+    const topo = within(painel)
+      .getByRole("heading", { name: "Helô" })
+      .closest("div")!.parentElement!;
+    expect(topo.querySelector("path")?.getAttribute("d")).toBe(desenhoDaAtendente);
   });
 
   it("o botão de enviar é a setinha, sem texto na tela, e continua com o nome Enviar para o leitor de tela", async () => {
