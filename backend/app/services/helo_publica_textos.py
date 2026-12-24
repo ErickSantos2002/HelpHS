@@ -5,8 +5,10 @@ Literais do desenho de 23/12/2026 (`docs/superpowers/specs/2026-12-23-helo-
 publica-design.md`): abertura (5.1), respostas prontas (5.2) e a mensagem de
 quando ela não resolve (5.5). Mudou o texto lá, muda aqui.
 
-Os nomes de botão citados nos textos ("Entrar", "Criar conta", "Abrir chamado")
-são os das telas de hoje. O teste `heloTextos.test.ts` do front confere que
+Os nomes de botão citados nos textos ("Entrar", "Registre-se", "Abrir chamado")
+são os das telas de hoje. O desenho dizia "Criar conta", mas na tela de entrar
+o link é "Registre-se" ("Criar conta" é o botão da tela seguinte); vale a regra
+do desenho, "se mudarem lá, mudam aqui". O teste `heloTextos.test.ts` do front confere que
 eles existem e que o link, o WhatsApp e o e-mail daqui batem com os do rodapé.
 
 Uma fala é uma tupla de `Parte`. A parte com `href` vira link na janelinha; as
@@ -97,7 +99,7 @@ COMO_ABRIR_CHAMADO: tuple[Parte, ...] = (
     Parte(
         "É rapidinho:\n"
         "1. Toque em Entrar, no alto da página.\n"
-        "2. Se ainda não tem conta, toque em Criar conta e preencha seus dados.\n"
+        "2. Se ainda não tem conta, toque em Registre-se e preencha seus dados.\n"
         "3. Dentro do HelpHS, toque em Abrir chamado, escolha o aparelho e conte o "
         "que está acontecendo. Se ajudar, anexe fotos ou vídeos.\n"
         "\n"
@@ -117,7 +119,7 @@ NAO_CONSIGO: tuple[Parte, ...] = (
         "Essa eu não consigo resolver por aqui, mas um técnico da nossa equipe "
         "consegue. É só abrir um chamado no HelpHS:\n"
         "1. Toque em Entrar, no alto da página.\n"
-        "2. Se ainda não tem conta, toque em Criar conta e preencha seus dados.\n"
+        "2. Se ainda não tem conta, toque em Registre-se e preencha seus dados.\n"
         "3. Dentro do HelpHS, toque em Abrir chamado e conte o que está acontecendo.\n"
         "\n"
         "O técnico responde pelo próprio chamado. Se tiver algum problema para abrir "

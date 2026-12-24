@@ -122,15 +122,17 @@ escolha de um dos 8:
 
 > É rapidinho:
 > 1. Toque em Entrar, no alto da página.
-> 2. Se ainda não tem conta, toque em Criar conta e preencha seus dados.
+> 2. Se ainda não tem conta, toque em Registre-se e preencha seus dados.
 > 3. Dentro do HelpHS, toque em Abrir chamado, escolha o aparelho e conte o
 >    que está acontecendo. Se ajudar, anexe fotos ou vídeos.
 >
 > Um técnico da Health & Safety assume o seu caso e responde pelo próprio
 > chamado.
 
-Os nomes dos botões ("Entrar", "Criar conta", "Abrir chamado") são os que
-estão nas telas hoje; se mudarem lá, mudam aqui.
+Os nomes dos botões ("Entrar", "Registre-se", "Abrir chamado") são os que
+estão nas telas hoje; se mudarem lá, mudam aqui. (Até 24/12/2026 dizia "Criar
+conta", mas na tela de entrar o link é "Registre-se"; "Criar conta" é o botão
+da tela seguinte. O teste `heloTextos.test.ts` confere.)
 
 **Depois do certificado e do "Como abro um chamado?"** (proposta do desenho,
 a confirmar na revisão): os três botões voltam logo abaixo da resposta, e a
@@ -205,7 +207,7 @@ Sempre a mesma mensagem fixa:
 > Essa eu não consigo resolver por aqui, mas um técnico da nossa equipe
 > consegue. É só abrir um chamado no HelpHS:
 > 1. Toque em Entrar, no alto da página.
-> 2. Se ainda não tem conta, toque em Criar conta e preencha seus dados.
+> 2. Se ainda não tem conta, toque em Registre-se e preencha seus dados.
 > 3. Dentro do HelpHS, toque em Abrir chamado e conte o que está acontecendo.
 >
 > O técnico responde pelo próprio chamado. Se tiver algum problema para abrir

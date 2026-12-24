@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
 // A página lê DEPOIMENTOS_REAIS. O teste fixa a lista vazia para continuar
@@ -13,7 +13,14 @@ vi.mock("../../../pages/landing/conteudo", async (original) => ({
   DEPOIMENTOS_REAIS: [],
 }));
 
+// A Helô pública fica desligada por padrão; os testes dela ligam.
+vi.mock("../../../services/heloPublicaService", () => ({
+  consultaHeloPublica: vi.fn(),
+  enviaParaAHelo: vi.fn(),
+}));
+
 import LandingPage from "../../../pages/landing/LandingPage";
+import { consultaHeloPublica } from "../../../services/heloPublicaService";
 import {
   APARELHOS,
   FAQ,
@@ -45,6 +52,13 @@ function montar(host = PRODUCAO) {
     </MemoryRouter>
   );
 }
+
+const mockConsultaHelo = vi.mocked(consultaHeloPublica);
+
+beforeEach(() => {
+  mockConsultaHelo.mockReset();
+  mockConsultaHelo.mockResolvedValue({ ligada: false, abertura: null, reserva: null });
+});
 
 afterEach(() => {
   vi.useRealTimers();
@@ -552,5 +566,58 @@ describe("LandingPage — isolada do tema do sistema", () => {
         /(^|\s)(underline|hover:underline|hover:no-underline)(\s|$)/
       );
     }
+  });
+});
+
+describe("LandingPage — Helô pública", () => {
+  const FALA = {
+    mensagens: [[{ texto: "Oi! Eu sou a Helô.", href: null }]],
+    botoes: [{ acao: "certificado", rotulo: "Quero meu certificado" }],
+    depois_dos_botoes: null,
+  };
+  const RESPOSTA_DA_HELO =
+    "É a assistente virtual da Health & Safety. Ela fica no canto da página, tira dúvidas sobre os aparelhos a qualquer hora e, quando o caso precisa de um técnico, mostra o caminho para abrir o chamado.";
+
+  function perguntasDoFaq(): string[] {
+    const secao = document.getElementById("duvidas");
+    expect(secao).not.toBeNull();
+    // O "+" e o "−" do enfeite ficam fora: só o texto da pergunta.
+    return [...secao!.querySelectorAll("summary")].map((s) =>
+      [...s.childNodes]
+        .filter((n) => n.nodeType === Node.TEXT_NODE)
+        .map((n) => n.textContent)
+        .join("")
+        .trim()
+    );
+  }
+
+  it('com a Helô desligada não há bolinha nem a pergunta "O que é a Helô?"', async () => {
+    montar();
+    await waitFor(() => expect(mockConsultaHelo).toHaveBeenCalledTimes(1));
+
+    expect(screen.queryByRole("button", { name: "Abrir conversa com a Helô" })).toBeNull();
+    expect(perguntasDoFaq()).toEqual(FAQ.map((p) => p.pergunta));
+    expect(screen.queryByText("O que é a Helô?")).toBeNull();
+  });
+
+  it("com a Helô ligada aparecem a bolinha e a pergunta, por último no FAQ, com o texto aprovado", async () => {
+    mockConsultaHelo.mockResolvedValue({ ligada: true, abertura: FALA, reserva: FALA });
+    montar();
+
+    expect(
+      await screen.findByRole("button", { name: "Abrir conversa com a Helô" })
+    ).toBeInTheDocument();
+    expect(perguntasDoFaq()).toEqual([...FAQ.map((p) => p.pergunta), "O que é a Helô?"]);
+    const pergunta = screen.getByText("O que é a Helô?").closest("details");
+    expect(pergunta).toHaveTextContent(RESPOSTA_DA_HELO);
+  });
+
+  it("ligada mas sem as falas, a bolinha não aparece", async () => {
+    mockConsultaHelo.mockResolvedValue({ ligada: true, abertura: null, reserva: null });
+    montar();
+    await waitFor(() => expect(mockConsultaHelo).toHaveBeenCalledTimes(1));
+
+    expect(screen.queryByRole("button", { name: "Abrir conversa com a Helô" })).toBeNull();
+    expect(screen.queryByText("O que é a Helô?")).toBeNull();
   });
 });

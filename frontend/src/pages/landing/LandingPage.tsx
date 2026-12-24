@@ -1,11 +1,13 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Aparelhos } from "./Aparelhos";
 import { AtalhoCertificados } from "./AtalhoCertificados";
 import { ChamadaFinal } from "./ChamadaFinal";
 import { Clientes } from "./Clientes";
 import { ComoFunciona } from "./ComoFunciona";
 import { DEPOIMENTOS_EXEMPLO, DEPOIMENTOS_REAIS } from "./conteudo";
+import { consultaHeloPublica, type FalaDaHelo } from "../../services/heloPublicaService";
 import { depoimentosParaExibir } from "./depoimentos";
+import { HeloPublica } from "./HeloPublica";
 import { NaPalavraDeQuemUsa } from "./NaPalavraDeQuemUsa";
 import { Perguntas } from "./Perguntas";
 import { Rodape } from "./Rodape";
@@ -41,8 +43,10 @@ import { VideosEmAcao } from "./VideosEmAcao";
  * a página no alto, então a landing leva até lá quando monta, sem animação.
  * A barra fixa não cobre o título, por causa do `scroll-padding-top`.
  *
- * O canto inferior direito fica vazio nesta etapa: o lugar é da Helô
- * (etapa 2).
+ * O canto inferior direito é da Helô pública (desenho de 23/12/2026). A
+ * página pergunta ao servidor se ela está ligada; só com ela ligada aparecem
+ * a bolinha e a pergunta "O que é a Helô?" no fim do FAQ. Qualquer erro na
+ * consulta conta como desligada, e o resto da página não espera por ela.
  *
  * Em 23/12/2026 saiu a faixa de números que ficava logo abaixo do atalho, e o
  * "Como funciona" subiu para o lugar dela. A nota dos clientes foi para os
@@ -52,6 +56,17 @@ import { VideosEmAcao } from "./VideosEmAcao";
  */
 export default function LandingPage({ host = window.location.hostname }: { host?: string }) {
   const depoimentos = depoimentosParaExibir(host, DEPOIMENTOS_REAIS, DEPOIMENTOS_EXEMPLO);
+  const [helo, setHelo] = useState<{ abertura: FalaDaHelo; reserva: FalaDaHelo } | null>(null);
+
+  useEffect(() => {
+    let vale = true;
+    void consultaHeloPublica().then(({ ligada, abertura, reserva }) => {
+      if (vale && ligada && abertura && reserva) setHelo({ abertura, reserva });
+    });
+    return () => {
+      vale = false;
+    };
+  }, []);
 
   useEffect(() => {
     let id: string;
@@ -78,11 +93,12 @@ export default function LandingPage({ host = window.location.hostname }: { host?
         <Segmentos />
         <VideosEmAcao />
         {depoimentos && <NaPalavraDeQuemUsa {...depoimentos} />}
-        <Perguntas />
+        <Perguntas comHelo={helo !== null} />
         <Selos />
         <ChamadaFinal />
       </main>
       <Rodape />
+      {helo && <HeloPublica abertura={helo.abertura} reserva={helo.reserva} />}
     </div>
   );
 }

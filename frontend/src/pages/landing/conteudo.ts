@@ -284,6 +284,18 @@ export const FAQ: readonly Pergunta[] = [
 ];
 
 /**
+ * A pergunta da Helô no FAQ (desenho da Helô pública, 5.10, texto aprovado em
+ * 23/12/2026). Fica fora do `FAQ` de propósito: só entra, por último, quando
+ * a Helô pública está ligada, porque o texto fala da bolinha.
+ */
+export const PERGUNTA_DA_HELO: Pergunta = {
+  pergunta: "O que é a Helô?",
+  resposta: [
+    "É a assistente virtual da Health & Safety. Ela fica no canto da página, tira dúvidas sobre os aparelhos a qualquer hora e, quando o caso precisa de um técnico, mostra o caminho para abrir o chamado.",
+  ],
+};
+
+/**
  * Cada um junta o que as pessoas da empresa escreveram no formulário de
  * avaliação do atendimento da Health & Safety, com um polimento no texto e
  * sem acrescentar nada que ninguém disse. Os clientes autorizaram o uso das
