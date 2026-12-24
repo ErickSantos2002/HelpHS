@@ -32,6 +32,7 @@ from app.services.helo_publica_regras import (
     MOTIVO_CERTIFICADO,
     MOTIVO_FORA_DA_BASE,
     MOTIVO_IA_FORA,
+    MOTIVO_IA_OCUPADA,
     MOTIVO_RESOLVIDA,
     MOTIVO_SEM_FIM,
     MOTIVO_SEM_MOTIVO,
@@ -370,6 +371,66 @@ async def test_seguimento_com_busca_vazia_ainda_chama_o_modelo_e_fecha_resolvida
     assert r.fala.mensagens == ((Parte("Que bom que deu certo!"),),)
     c = await db.get(HeloPublicaConversa, conversa_id)
     assert (c.desfecho, c.motivo) == (DESFECHO_RESOLVIDA, MOTIVO_RESOLVIDA)
+
+
+@pytest.mark.asyncio
+async def test_embedding_e_modelo_rodam_sem_transacao_aberta(db, rede, titan):
+    """
+    O modelo leva segundos para responder. Nesse tempo a conexão do banco
+    volta para o pool, em vez de ficar presa esperando a IA.
+    """
+    conversa_id = await _com_titan_escolhido(db)
+    aberta = {}
+
+    async def embute(_texto):
+        aberta["embedding"] = db.in_transaction()
+        return [0.1] * 8
+
+    async def modelo(_sistema, _contexto):
+        aberta["modelo"] = db.in_transaction()
+        return _RESPOSTA_DO_MODELO
+
+    rede.embute_um.side_effect = embute
+    rede.modelo.side_effect = modelo
+
+    r = await conversa(db, conversa_id=conversa_id, acao=None, texto="como ligo o Titan", agora=_T0)
+
+    assert aberta == {"embedding": False, "modelo": False}
+    assert r.fala.mensagens == ((Parte(_RESPOSTA_DO_MODELO),),)
+
+
+@pytest.mark.asyncio
+async def test_com_as_vagas_da_ia_cheias_responde_na_hora_sem_esperar(db, rede, titan, monkeypatch):
+    monkeypatch.setattr(helo_publica, "_VAGAS_DA_IA", asyncio.Semaphore(0))
+    conversa_id = await _com_titan_escolhido(db)
+
+    r = await conversa(db, conversa_id=conversa_id, acao=None, texto="como ligo o Titan", agora=_T0)
+
+    assert r.conversa_id is None
+    assert r.fala.mensagens == (NAO_CONSIGO,)
+    rede.embute_um.assert_not_awaited()
+    rede.modelo.assert_not_awaited()
+    c = await db.get(HeloPublicaConversa, conversa_id)
+    assert (c.desfecho, c.motivo) == (DESFECHO_CHAMADO, MOTIVO_IA_OCUPADA)
+    assert (await _mensagens(db, conversa_id))[-1] == ("helo", "pronta", _texto(NAO_CONSIGO))
+
+
+@pytest.mark.asyncio
+async def test_a_vaga_da_ia_volta_depois_da_resposta(db, rede, titan, monkeypatch):
+    monkeypatch.setattr(helo_publica, "_VAGAS_DA_IA", asyncio.Semaphore(1))
+    rede.modelo.side_effect = [RuntimeError("caiu"), _RESPOSTA_DO_MODELO]
+
+    for n in range(2):
+        conversa_id = await _com_titan_escolhido(db, antes_de=_T0 + timedelta(minutes=n))
+        await conversa(
+            db,
+            conversa_id=conversa_id,
+            acao=None,
+            texto="como ligo o Titan",
+            agora=_T0 + timedelta(minutes=n),
+        )
+
+    assert rede.modelo.await_count == 2
 
 
 @pytest.mark.asyncio

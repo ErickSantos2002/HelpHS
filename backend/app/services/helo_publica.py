@@ -16,6 +16,7 @@ A pessoa nunca vê que a IA caiu: toda falha termina na mensagem fixa de quando
 ela não resolve, com o motivo guardado para a equipe.
 """
 
+import asyncio
 import re
 import time
 import uuid
@@ -53,6 +54,7 @@ from app.services.helo_publica_regras import (
     MOTIVO_CERTIFICADO,
     MOTIVO_FORA_DA_BASE,
     MOTIVO_IA_FORA,
+    MOTIVO_IA_OCUPADA,
     MOTIVO_RESOLVIDA,
     MOTIVO_SEM_FIM,
     MOTIVO_SEM_MOTIVO,
@@ -94,6 +96,11 @@ _PRONTAS: dict[str, tuple[Parte, ...]] = {
 _MOTIVO_MAXIMO = 200
 # O tamanho do assunto que a busca do seguimento leva.
 _ASSUNTO_MAXIMO = 1500
+
+# Quantas conversas chamam a IA ao mesmo tempo, por processo da API. Sem teto,
+# um pico na página inicial abre uma chamada ao modelo por pessoa, todas juntas.
+VAGAS_DA_IA = 4
+_VAGAS_DA_IA = asyncio.Semaphore(VAGAS_DA_IA)
 
 
 @dataclass(frozen=True)
@@ -253,7 +260,25 @@ async def _pergunta_ao_modelo(
         return _nao_consigo(MOTIVO_TETO_DIARIO)
     if atual.aparelho is None or atual.produto_id is None:
         return _nao_consigo(MOTIVO_FORA_DA_BASE)
+    if _VAGAS_DA_IA.locked():
+        # Ninguém fica na fila olhando "A Helô está escrevendo…": com as vagas
+        # cheias, a resposta é a fixa, na hora, e não conta no teto diário.
+        return _nao_consigo(MOTIVO_IA_OCUPADA)
+    aparelho = AparelhoEscolhido(atual.aparelho, atual.produto_id)
+    async with _VAGAS_DA_IA:
+        return await _com_a_vaga(db, atual, aparelho, pergunta)
 
+
+async def _com_a_vaga(
+    db: AsyncSession, atual: HeloPublicaConversa, aparelho: AparelhoEscolhido, pergunta: str
+) -> _Desfecho:
+    """
+    Embedding, busca e modelo, com uma vaga da IA já tomada.
+
+    Os dois commits soltam a conexão do banco antes de cada espera de rede: o
+    modelo leva segundos, e uma conexão presa nesse tempo é uma a menos no
+    pool para o resto do HelpHS.
+    """
     mensagens = (
         (
             await db.execute(
@@ -266,8 +291,9 @@ async def _pergunta_ao_modelo(
         .all()
     )
     seguimento = atual.trocas > 0
+    nome_do_aparelho = _NOME_DO_APARELHO[aparelho.chave]
+    await db.commit()
 
-    aparelho = AparelhoEscolhido(atual.aparelho, atual.produto_id)
     vetor = await embute_um(_assunto(mensagens) if seguimento else pergunta)
     if not vetor:
         return _nao_consigo(MOTIVO_IA_FORA)
@@ -281,10 +307,11 @@ async def _pergunta_ao_modelo(
         return _nao_consigo(MOTIVO_FORA_DA_BASE)
 
     contexto = monta_prompt(
-        monta_aparelho(_NOME_DO_APARELHO[atual.aparelho]),
+        monta_aparelho(nome_do_aparelho),
         monta_base_tecnica(trechos, filtrados_por="pelo aparelho escolhido"),
         monta_conversa_publica(mensagens),
     )
+    await db.commit()
 
     # Daqui em diante o modelo foi chamado: a fala grava `via="ia"` e conta no
     # teto diário, mesmo quando o texto final é o fixo.
