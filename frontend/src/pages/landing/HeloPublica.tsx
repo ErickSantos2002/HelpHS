@@ -23,6 +23,7 @@ export function HeloPublica({ abertura, reserva }: { abertura: FalaDaHelo; reser
     fala.mensagens.map((partes) => ({ id: proximoId.current++, autor, partes }));
 
   const [aberta, setAberta] = useState(false);
+  const [jaAbriu, setJaAbriu] = useState(false);
   const [falas, setFalas] = useState<FalaNaJanela[]>(() => novasFalas("helo", abertura));
   const [botoes, setBotoes] = useState<BotaoDaHelo[]>(abertura.botoes);
   const [depoisDosBotoes, setDepoisDosBotoes] = useState(abertura.depois_dos_botoes);
@@ -120,10 +121,28 @@ export function HeloPublica({ abertura, reserva }: { abertura: FalaDaHelo; reser
         aria-label="Abrir conversa com a Helô"
         aria-expanded={aberta}
         aria-controls={idDoPainel}
-        onClick={() => (aberta ? fecha() : setAberta(true))}
+        onClick={() => {
+          if (aberta) {
+            fecha();
+            return;
+          }
+          setAberta(true);
+          setJaAbriu(true);
+        }}
         className="fixed bottom-5 right-5 z-40 inline-flex h-14 w-14 items-center justify-center rounded-full bg-hs-navy text-white shadow-[0_6px_20px_rgba(8,30,51,0.35)] hover:bg-hs-navy-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue focus-visible:ring-offset-2"
       >
-        <Icon name="assistente" size={30} strokeWidth={2} />
+        {/* O anel pulsa sem parar até a primeira abertura e não volta na mesma
+            visita (decidido em 24/12/2026). Quem pediu menos movimento não vê. */}
+        {!jaAbriu && (
+          <span
+            data-anel
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-full bg-hs-blue animate-anel-helo motion-reduce:hidden"
+          />
+        )}
+        <span className="relative">
+          <Icon name="assistente" size={30} strokeWidth={2} />
+        </span>
       </button>
     </>
   );

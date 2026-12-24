@@ -80,6 +80,21 @@ afterEach(() => {
 });
 
 describe("HeloPublica", () => {
+  it("a bolinha pulsa até a primeira abertura e não volta a pulsar ao fechar", async () => {
+    const usuario = montar();
+    const bolinha = screen.getByRole("button", { name: "Abrir conversa com a Helô" });
+    const anel = bolinha.querySelector("[data-anel]");
+    expect(anel).not.toBeNull();
+    expect(anel).toHaveAttribute("aria-hidden", "true");
+
+    await abrir(usuario);
+    expect(bolinha.querySelector("[data-anel]")).toBeNull();
+
+    await usuario.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(bolinha.querySelector("[data-anel]")).toBeNull();
+  });
+
   it("abre pela bolinha com a abertura, os três botões e a linha de baixo; Esc fecha e devolve o foco", async () => {
     const usuario = montar();
     const bolinha = screen.getByRole("button", {

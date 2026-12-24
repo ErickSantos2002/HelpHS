@@ -262,9 +262,16 @@ export default {
           from: { transform: "translateX(0)" },
           to: { transform: "translateX(-50%)" },
         },
+        // O anel que sai da bolinha da Helô pública até a primeira abertura
+        // (docs/superpowers/specs/2026-12-24-pulso-da-bolinha-helo-design.md).
+        "anel-helo": {
+          "0%": { transform: "scale(1)", opacity: "0.55" },
+          "100%": { transform: "scale(1.9)", opacity: "0" },
+        },
       },
       animation: {
         "logo-pulse": "logo-pulse 3s ease-in-out infinite",
+        "anel-helo": "anel-helo 1.6s ease-out infinite",
         "faixa-logos": "faixa 45s linear infinite",
         "faixa-aparelhos": "faixa 60s linear infinite reverse",
       },
