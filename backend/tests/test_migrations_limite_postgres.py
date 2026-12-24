@@ -9,7 +9,9 @@ equipamento): ela entra nos rastros abaixo, e desistir desfaz as três.
 Desde a reconciliação com o TICKET-CLOSE-01 a mesma transação leva ainda a
 `t1c2l3o4s5e6` (pausa de SLA em BIGINT) e o merge vazio `u9m8e7r6g5e4`; desde
 18/12/2026, também a `v0s1e2n3h4a5` (tira uma coluna de `helo_chunks`) e a
-`w1m2a3n4u5a6` (põe `library_file_id` em `kb_articles`), que é o head. A `t1c2` não cria coluna, só troca o tipo de uma; desistir a desfaz junto,
+`w1m2a3n4u5a6` (põe `library_file_id` em `kb_articles`); desde 24/12/2026, a
+`h1e2l3o4p5u6` (cria as tabelas da Helô pública e `configuracoes`), que é o
+head. A `t1c2` não cria coluna, só troca o tipo de uma; desistir a desfaz junto,
 e o tipo de volta a INTEGER é provado em `test_sla_pausa_bigint_migracao_postgres`.
 O que se prende aqui:
 
@@ -49,7 +51,7 @@ servidor = _mig.servidor
 banco = _mig.banco
 
 _PRODUCAO = "l8g9h0i1j2k3"
-_HEAD = "w1m2a3n4u5a6"
+_HEAD = "h1e2l3o4p5u6"
 # O que cada uma das revisions pendentes cria; nada disso pode sobrar de uma falha.
 _RASTROS = (
     ("chat_messages", "client_message_id"),
@@ -59,6 +61,9 @@ _RASTROS = (
     ("equipments", "company_id"),
     ("equipments", "sem_empresa_por_decisao"),
     ("kb_articles", "library_file_id"),
+    ("configuracoes", "chave"),
+    ("helo_publica_conversas", "id"),
+    ("helo_publica_mensagens", "id"),
 )
 
 
