@@ -397,6 +397,16 @@ class Settings(BaseSettings):
             )
         return HELO_MODO_TRIAGEM
 
+    # Helô pública (página inicial, sem login): teto de respostas da IA por dia,
+    # somando todas as conversas. Conta só as falas em que o modelo foi chamado
+    # — botões e respostas prontas continuam funcionando —, e o dia é o de
+    # America/Sao_Paulo, da meia-noite à meia-noite. Batido o teto, a dúvida
+    # escrita recebe a mensagem de "não consigo resolver por aqui" até virar o
+    # dia. Existe para um robô qualquer não transformar a página inicial numa
+    # conta de API sem fim. Lido sempre por `get_settings()`, num lugar só
+    # (`helo_publica.py`), para a tela de Configurações poder assumir depois.
+    helo_publica_teto_diario_ia: int = 500
+
     # O serviço de embedding da Helô — um contêiner PRÓPRIO, não uma biblioteca
     # dentro desta API.
     #
