@@ -330,6 +330,31 @@ describe("SolicitacoesModal", () => {
     expect(botoes.map((b) => b.textContent)).toEqual(["Vincular", "Cadastrar e vincular"]);
   });
 
+  it("filial com empresas da mesma raiz em grupos diferentes: lista as duas e não escolhe grupo", async () => {
+    const emDoisGrupos: CompanySuggestion = {
+      ...FILIAL,
+      same_root_companies: [
+        ...FILIAL.same_root_companies,
+        { id: "e-sul", name: "Padaria Nova Sul", group_id: "g-rumo", group_name: "Rumo" },
+      ],
+    };
+    vi.mocked(getCompanySuggestions).mockResolvedValue([emDoisGrupos]);
+    montar();
+    expect(
+      await screen.findByText("Parece filial de empresas de grupos diferentes"),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cadastrar e vincular" }));
+    expect(screen.getByText("Parece filial de empresas de grupos diferentes.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Mesma raiz de CNPJ de Padaria Nova Matriz (grupo Clientes novos) e Padaria Nova Sul (grupo Rumo). Escolha o grupo certo na lista.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Grupo da empresa nova/ }).textContent).toContain(
+      "Escolha o grupo",
+    );
+  });
+
   it("filial: avisa, já deixa o grupo dela escolhido e só vincula no clique", async () => {
     vi.mocked(getCompanySuggestions).mockResolvedValue([FILIAL]);
     vi.mocked(createCompanyFromSuggestion).mockResolvedValue({ ...RESULTADO, company_created: true });

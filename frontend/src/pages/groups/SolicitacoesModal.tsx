@@ -20,6 +20,7 @@ import {
   getCompanySuggestions,
   linkSuggestedClients,
   type CompanySuggestion,
+  type EmpresaJaCadastrada,
   type GroupResponse,
 } from "../../services/groupService";
 import { lookupCnpj } from "../../services/equipmentService";
@@ -51,6 +52,27 @@ function ordena(lista: CompanySuggestion[]): CompanySuggestion[] {
       Number(b.existing_companies.length > 0) - Number(a.existing_companies.length > 0) ||
       a.company_name.localeCompare(b.company_name, "pt-BR", { sensitivity: "base" }),
   );
+}
+
+/**
+ * Possível filial (mesma raiz de CNPJ), só quando não há empresa com o mesmo
+ * CNPJ. O grupo só vem escolhido se todas as da mesma raiz estão num grupo só;
+ * em grupos diferentes, escolher um seria palpite, e a equipe decide.
+ */
+function filialDa(s: CompanySuggestion): {
+  umGrupo?: EmpresaJaCadastrada;
+  gruposDiferentes: EmpresaJaCadastrada[];
+} {
+  const raiz = s.existing_companies.length > 0 ? [] : s.same_root_companies;
+  const grupos = new Set(raiz.map((e) => e.group_id));
+  if (grupos.size === 1) return { umGrupo: raiz[0], gruposDiferentes: [] };
+  return { gruposDiferentes: grupos.size > 1 ? raiz : [] };
+}
+
+/** "A", "A e B", "A, B e C". */
+function listaPtBr(itens: string[]): string {
+  if (itens.length < 2) return itens.join("");
+  return `${itens.slice(0, -1).join(", ")} e ${itens[itens.length - 1]}`;
 }
 
 function casa(s: CompanySuggestion, termo: string): boolean {
@@ -268,9 +290,9 @@ function DetalheDaSolicitacao({
   onRecarregarGrupos?: () => void;
 }) {
   const existentes = solicitacao.existing_companies;
-  // Possível filial só conta quando não há empresa com o mesmo CNPJ. O grupo
-  // dela já vem escolhido, mas nada é gravado antes do clique.
-  const filial = existentes.length === 0 ? solicitacao.same_root_companies[0] : undefined;
+  // O grupo da possível filial já vem escolhido, mas nada é gravado antes do
+  // clique. Em grupos diferentes, nenhum vem escolhido (ver `filialDa`).
+  const { umGrupo: filial, gruposDiferentes } = filialDa(solicitacao);
   const [destino, setDestino] = useState<string>(existentes[0]?.id ?? NOVA);
   const [grupo, setGrupo] = useState<string | null>(filial?.group_id ?? null);
   const [salvando, setSalvando] = useState(false);
@@ -360,6 +382,14 @@ function DetalheDaSolicitacao({
       ) : (
         <Alert variant="info" title="Nenhuma empresa cadastrada com este CNPJ.">
           Escolha o grupo e a empresa será criada com os dados informados pelo cliente.
+        </Alert>
+      )}
+
+      {gruposDiferentes.length > 0 && etapa === "escolha" && (
+        <Alert variant="info" title="Parece filial de empresas de grupos diferentes.">
+          {`Mesma raiz de CNPJ de ${listaPtBr(
+            gruposDiferentes.map((e) => `${e.name} (grupo ${e.group_name})`),
+          )}. Escolha o grupo certo na lista.`}
         </Alert>
       )}
 
@@ -540,7 +570,7 @@ export function SolicitacoesModal({
           <ul className="divide-y divide-borda rounded-lg border border-borda overflow-hidden">
             {visiveis.map((s) => {
               const existente = s.existing_companies[0];
-              const filial = existente ? undefined : s.same_root_companies[0];
+              const { umGrupo: filial, gruposDiferentes } = filialDa(s);
               return (
                 <li
                   key={chave(s)}
@@ -560,7 +590,9 @@ export function SolicitacoesModal({
                         ? `Empresa já cadastrada: ${existente.name} (grupo ${existente.group_name})`
                         : filial
                           ? `Parece filial de ${filial.name} (grupo ${filial.group_name})`
-                          : "Empresa ainda não cadastrada"}
+                          : gruposDiferentes.length > 0
+                            ? "Parece filial de empresas de grupos diferentes"
+                            : "Empresa ainda não cadastrada"}
                     </p>
                   </div>
                   <Button size="sm" className="shrink-0" onClick={() => setAberta(s)}>
