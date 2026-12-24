@@ -8,10 +8,15 @@ empurrando para o chamado:
 - conversas por aparelho;
 - respostas da IA por dia (o dia de São Paulo, o mesmo do teto diário).
 
+Na contagem por motivo, cada frase que o modelo escreveu ao escalar ("ESCALAR:
+<motivo>") entra numa linha só, "o modelo escalou" — senão cada conversa viraria
+uma linha.
+
 Com `--fora-da-base`, lista também as perguntas que terminaram com o motivo
-"fora da base", com o aparelho e a data. É a lista do que falta nos manuais da
-Base de Conhecimento, para a equipe completar com o tempo. Pergunta com mais de
-12 meses já teve o texto apagado pela limpeza e aparece sem ele.
+"fora da base" ou que o modelo escalou, com o aparelho, a data e o motivo. É a
+lista do que falta nos manuais da Base de Conhecimento, para a equipe completar
+com o tempo. Pergunta com mais de 12 meses já teve o texto apagado pela limpeza
+e aparece sem ele.
 
 Uso::
 
@@ -32,13 +37,18 @@ import sys
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.models.models import HeloPublicaConversa, HeloPublicaMensagem  # noqa: E402
-from app.services.helo_publica_regras import MOTIVO_FORA_DA_BASE  # noqa: E402
+from app.services.helo_publica_regras import (  # noqa: E402
+    MOTIVO_FORA_DA_BASE,
+    MOTIVO_MODELO_ESCALOU,
+    MOTIVO_SEM_MOTIVO,
+    MOTIVOS_FIXOS,
+)
 from app.services.helo_publica_textos import APARELHOS  # noqa: E402
 
 # O console do Windows abre em cp1252 e estoura em qualquer acento — e este
@@ -61,6 +71,11 @@ def _limpo(texto: str) -> str:
     apagar ou reescrever linhas da saída. Cada um vira um espaço.
     """
     return "".join(c if c.isprintable() else " " for c in texto)
+
+
+def _motivo_agrupado(motivo: str) -> str:
+    """O motivo como entra na contagem: frase livre do modelo vira uma linha só."""
+    return motivo if motivo in MOTIVOS_FIXOS else MOTIVO_MODELO_ESCALOU
 
 
 def _dia_em_sp(coluna: Any) -> Any:
@@ -102,11 +117,18 @@ async def numeros(
         .order_by(dia)
     )
 
+    # Conversa ainda aberta não tem motivo: conta como "em andamento".
+    por_motivo: dict[str, int] = {}
+    for motivo, n in (
+        await _conta_por(db, HeloPublicaConversa.motivo, desde, _EM_ANDAMENTO)
+    ).items():
+        chave = motivo if motivo == _EM_ANDAMENTO else _motivo_agrupado(motivo)
+        por_motivo[chave] = por_motivo.get(chave, 0) + n
+
     resultado: dict[str, Any] = {
         "conversas": total,
         "por_desfecho": await _conta_por(db, HeloPublicaConversa.desfecho, desde, _EM_ANDAMENTO),
-        # Conversa ainda aberta não tem motivo: conta como "em andamento".
-        "por_motivo": await _conta_por(db, HeloPublicaConversa.motivo, desde, _EM_ANDAMENTO),
+        "por_motivo": por_motivo,
         "por_aparelho": await _conta_por(db, HeloPublicaConversa.aparelho, desde, _NENHUM),
         "ia_por_dia": {d: n for d, n in ia_por_dia.all()},
     }
@@ -128,16 +150,28 @@ async def numeros(
         )
         quando = func.coalesce(HeloPublicaConversa.encerrada_em, HeloPublicaConversa.iniciada_em)
         linhas = await db.execute(
-            select(HeloPublicaConversa.aparelho, _dia_em_sp(quando), pergunta)
+            select(
+                HeloPublicaConversa.aparelho,
+                _dia_em_sp(quando),
+                pergunta,
+                HeloPublicaConversa.motivo,
+            )
             .where(
                 HeloPublicaConversa.iniciada_em >= desde,
-                HeloPublicaConversa.motivo == MOTIVO_FORA_DA_BASE,
+                # O que o modelo escalou também aponta o que falta na base:
+                # a frase dele costuma dizer o quê.
+                or_(
+                    HeloPublicaConversa.motivo.in_(
+                        (MOTIVO_FORA_DA_BASE, MOTIVO_SEM_MOTIVO, MOTIVO_MODELO_ESCALOU)
+                    ),
+                    HeloPublicaConversa.motivo.not_in(MOTIVOS_FIXOS),
+                ),
             )
             .order_by(quando)
         )
         resultado["fora_da_base"] = [
-            {"aparelho": aparelho, "data": data, "pergunta": texto}
-            for aparelho, data, texto in linhas.all()
+            {"aparelho": aparelho, "data": data, "pergunta": texto, "motivo": motivo}
+            for aparelho, data, texto, motivo in linhas.all()
         ]
 
     return resultado
@@ -156,7 +190,7 @@ async def principal() -> int:
     parser.add_argument(
         "--fora-da-base",
         action="store_true",
-        help="lista as perguntas que terminaram com o motivo 'fora da base'",
+        help="lista as perguntas fora da base ou que o modelo escalou",
     )
     args = parser.parse_args()
     if args.dias <= 0:
@@ -195,11 +229,16 @@ async def principal() -> int:
 
     if args.fora_da_base:
         lista = n["fora_da_base"]
-        print(f"\nPerguntas fora da base ({len(lista)}) — o que falta nos manuais")
+        print(
+            f"\nPerguntas fora da base ou escaladas pelo modelo ({len(lista)})"
+            " — o que falta nos manuais"
+        )
         for item in lista:
             nome = _NOMES.get(item["aparelho"], item["aparelho"] or _NENHUM)
             texto = item["pergunta"] if item["pergunta"] is not None else "(texto já apagado)"
             print(f"  {item['data']}  {_limpo(nome):<16} {_limpo(texto)}")
+            if item["motivo"] != MOTIVO_FORA_DA_BASE:
+                print(f"  {'':<10}  {'':<16} motivo: {_limpo(item['motivo'])}")
 
     return 0
 

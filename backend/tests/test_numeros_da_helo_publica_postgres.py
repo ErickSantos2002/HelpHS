@@ -25,8 +25,10 @@ from app.services.helo_publica_regras import (
     DESFECHO_SEM_FIM,
     MOTIVO_CERTIFICADO,
     MOTIVO_FORA_DA_BASE,
+    MOTIVO_MODELO_ESCALOU,
     MOTIVO_PEDIU_PESSOA,
     MOTIVO_SEM_FIM,
+    MOTIVO_SEM_MOTIVO,
 )
 from scripts.numeros_da_helo_publica import numeros
 from tests.test_dashboard_postgres import _sobe_postgres
@@ -185,5 +187,77 @@ async def test_fora_da_base_lista_a_pergunta_escrita_com_aparelho_e_data(db):
     n = await numeros(db, agora=_AGORA, dias=30, fora_da_base=True)
 
     assert n["fora_da_base"] == [
-        {"aparelho": "titan", "data": "2026-12-22", "pergunta": "o titan imprime o resultado?"}
+        {
+            "aparelho": "titan",
+            "data": "2026-12-22",
+            "pergunta": "o titan imprime o resultado?",
+            "motivo": MOTIVO_FORA_DA_BASE,
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_motivos_livres_do_modelo_contam_numa_linha_so(db):
+    """Cada ESCALAR: do modelo tem um texto; a contagem não pode virar uma linha por frase."""
+    ontem = _AGORA - timedelta(days=1)
+    for motivo in (
+        "a pessoa disse que o aparelho caiu",
+        "a base não fala de impressão",
+        MOTIVO_SEM_MOTIVO,
+        MOTIVO_FORA_DA_BASE,
+    ):
+        await _conversa(db, iniciada=ontem, desfecho=DESFECHO_CHAMADO, motivo=motivo)
+
+    n = await numeros(db, agora=_AGORA, dias=30)
+
+    assert n["por_motivo"] == {
+        MOTIVO_MODELO_ESCALOU: 2,
+        MOTIVO_SEM_MOTIVO: 1,
+        MOTIVO_FORA_DA_BASE: 1,
+    }
+
+
+@pytest.mark.asyncio
+async def test_fora_da_base_lista_tambem_o_que_o_modelo_escalou_com_o_motivo_dele(db):
+    quando = datetime(2026, 12, 22, 15, 0, tzinfo=UTC)
+    await _conversa(
+        db,
+        iniciada=quando,
+        desfecho=DESFECHO_CHAMADO,
+        motivo="a base não fala de impressão",
+        aparelho="titan",
+        falas=[("pessoa", "texto", "o titan imprime?", quando)],
+    )
+    await _conversa(
+        db,
+        iniciada=quando,
+        desfecho=DESFECHO_CHAMADO,
+        motivo=MOTIVO_SEM_MOTIVO,
+        aparelho="mercury",
+        falas=[("pessoa", "texto", "o mercury tem bluetooth?", quando)],
+    )
+    await _conversa(
+        db,
+        iniciada=quando,
+        desfecho=DESFECHO_CHAMADO,
+        motivo=MOTIVO_PEDIU_PESSOA,
+        aparelho="titan",
+        falas=[("pessoa", "texto", "quero falar com alguém", quando)],
+    )
+
+    n = await numeros(db, agora=_AGORA, dias=30, fora_da_base=True)
+
+    assert sorted(n["fora_da_base"], key=lambda item: item["pergunta"]) == [
+        {
+            "aparelho": "mercury",
+            "data": "2026-12-22",
+            "pergunta": "o mercury tem bluetooth?",
+            "motivo": MOTIVO_SEM_MOTIVO,
+        },
+        {
+            "aparelho": "titan",
+            "data": "2026-12-22",
+            "pergunta": "o titan imprime?",
+            "motivo": "a base não fala de impressão",
+        },
     ]
