@@ -1323,3 +1323,35 @@ async def test_grupo_da_sugestao_e_do_tecnico_e_nao_do_cliente(db):
         db, UserRole.technician, url, await _sugestao_body([u], group_name="Acme")
     )
     assert aceito.status_code == 201
+
+
+# ── Nome de grupo repetido também no "Novo grupo" (+) e no renomear ──
+# Decidido em 24/12/2026. Os repetidos que já existem ficam como estão.
+
+
+@pytest.mark.asyncio
+async def test_novo_grupo_recusa_nome_repetido_sem_diferenca_de_caixa(db, cliente_http):
+    await _grupo(db, "Padarias")
+    resp = await cliente_http.post("/api/v1/groups", json={"name": "  padarias "})
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == 'Já existe um grupo chamado "Padarias".'
+    assert (await db.execute(select(func.count()).select_from(Group))).scalar_one() == 1
+
+
+@pytest.mark.asyncio
+async def test_renomear_para_nome_de_outro_grupo_e_recusado(db, cliente_http):
+    await _grupo(db, "Padarias")
+    g = await _grupo(db, "Mercados")
+    resp = await cliente_http.put(f"/api/v1/groups/{g.id}", json={"name": "PADARIAS"})
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == 'Já existe um grupo chamado "Padarias".'
+    await db.refresh(g)
+    assert g.name == "Mercados"
+
+
+@pytest.mark.asyncio
+async def test_renomear_o_proprio_grupo_so_na_caixa_passa(db, cliente_http):
+    g = await _grupo(db, "padarias")
+    resp = await cliente_http.put(f"/api/v1/groups/{g.id}", json={"name": "Padarias"})
+    assert resp.status_code == 200
+    assert resp.json()["name"] == "Padarias"

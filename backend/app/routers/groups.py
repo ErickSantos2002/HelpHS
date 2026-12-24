@@ -313,6 +313,17 @@ async def _group_to_response(db: AsyncSession, g: Group) -> GroupResponse:
 # ── Groups CRUD ───────────────────────────────────────────────
 
 
+async def _recusa_nome_repetido(
+    db: AsyncSession, nome: str, exceto: uuid.UUID | None = None
+) -> None:
+    """`409` no "Novo grupo" (+) e no renomear quando o nome já é de outro grupo."""
+    if repetido := await _grupo_com_o_mesmo_nome(db, nome, exceto=exceto):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f'Já existe um grupo chamado "{repetido.name}".',
+        )
+
+
 @router.get("/groups", response_model=list[GroupResponse])
 async def list_groups(db: _DBDep, _: _AdminDep) -> list[GroupResponse]:
     rows = list((await db.execute(select(Group).order_by(Group.name))).scalars().all())
@@ -322,6 +333,7 @@ async def list_groups(db: _DBDep, _: _AdminDep) -> list[GroupResponse]:
 
 @router.post("/groups", response_model=GroupResponse, status_code=status.HTTP_201_CREATED)
 async def create_group(body: GroupCreate, db: _DBDep, _: _AdminDep) -> GroupResponse:
+    await _recusa_nome_repetido(db, body.name)
     g = Group(name=body.name, description=body.description, notes=body.notes)
     db.add(g)
     await db.commit()
@@ -360,6 +372,7 @@ async def update_group(
 ) -> GroupResponse:
     g = await _get_group_or_404(db, group_id)
     if body.name is not None:
+        await _recusa_nome_repetido(db, body.name, exceto=g.id)
         g.name = body.name
     # `description` e `notes` precisam distinguir "não enviado" de "enviado como
     # nulo": são os campos nullable do modelo, e é nulo explícito que o front
