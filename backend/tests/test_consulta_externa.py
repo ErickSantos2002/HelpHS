@@ -245,8 +245,8 @@ async def test_estouro_devolve_429_e_para_de_chamar_o_provedor(limiter_ligado):
             transport = ASGITransport(app=app)
             async with AsyncClient(transport=transport, base_url="http://t") as c:
                 cabecalho = {"Authorization": f"Bearer {token}"}
-                # 30/hour: as 30 primeiras passam, a 31ª é cortada
-                for i in range(30):
+                # 50/hour: as 50 primeiras passam, a 51ª é cortada
+                for i in range(50):
                     r = await c.get(f"/api/v1/auth/cep/0100100{i % 10}", headers=cabecalho)
                     assert r.status_code == 200, f"a {i+1}ª foi cortada cedo demais: {r.text}"
 
@@ -290,7 +290,7 @@ async def test_o_teto_de_um_usuario_nao_gasta_o_do_outro(limiter_ligado):
             fabrica.return_value.__aenter__.return_value = cliente
             transport = ASGITransport(app=app)
             async with AsyncClient(transport=transport, base_url="http://t") as c:
-                for i in range(30):
+                for i in range(50):
                     r = await c.get(
                         f"/api/v1/auth/cep/0100100{i % 10}",
                         headers={"Authorization": f"Bearer {token_a}"},

@@ -2097,7 +2097,7 @@ tabela existe para encurtar o diagnóstico:
 | **E-mail parou de sair** | porta/TLS trocados no painel | `SMTP_PORT=465`, `SMTP_TLS=false`, `SMTP_SSL=true`. Diagnóstico: `python -m scripts.testa_smtp destino@x.com` de dentro do contêiner |
 | **Download de anexo com múltiplas faixas dá 416** | é o esperado agora | `app/routers/files.py`, `_recusa_range_perigoso`. Multi-range foi recusado de propósito — ele já estava quebrado no starlette |
 | **Download dá 431** | cabeçalho `Range` acima de 128 bytes | mesma guarda. Cliente legítimo não chega perto disso |
-| **Consulta de CEP/CNPJ dá 429** | teto de 30/hora **por usuário** | `rate_limit_consulta_externa`. Conta CEP e CNPJ juntos, e cache **não** poupa cota |
+| **Consulta de CEP/CNPJ dá 429** | teto de 50/hora **por usuário** (era 30 até 24/12/2026) | `rate_limit_consulta_externa`. Conta CEP e CNPJ juntos, e cache **não** poupa cota |
 | **CEP/CNPJ dá 503** | provedor externo fora do ar | antes isto era **500**. O 503 é a melhoria: o defeito não é nosso |
 | **CEP devolve endereço antigo** | cache de 30 dias | `app/services/consulta_externa.py`. Não há invalidação manual |
 | **Erro estranho de validação, formato diferente** | upgrade de FastAPI 0.115 → 0.141 | os 925 testes não cobrem formato de erro nem shape do OpenAPI |

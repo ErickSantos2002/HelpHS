@@ -787,15 +787,16 @@ class Settings(BaseSettings):
     # Consulta de CNPJ e CEP em provedor externo. Chaveado por USUÁRIO, não por
     # IP (ver `chave_por_usuario`), porque o endpoint exige sessão.
     #
-    # 30/hora é generoso de propósito. O gatilho no front é `onBlur` com o campo
-    # completo — 14 dígitos de CNPJ, 8 de CEP —, então cada consulta custa um
-    # ciclo de foco humano, e os dois únicos chamadores são formulários:
-    # onboarding, que a pessoa faz uma vez, e edição de perfil. Uma sessão real
-    # gasta 1 a 3 consultas; quem estiver corrigindo o número várias vezes chega
-    # talvez a 10. O teto é umas dez vezes a sessão mais pesada que consigo
-    # imaginar, e mesmo assim limita cada conta a 30 chamadas externas por hora
-    # — antes do cache, que derruba esse número de novo.
-    rate_limit_consulta_externa: str = "30/hour"
+    # Generoso de propósito. No onboarding e na edição de perfil o gatilho é
+    # `onBlur` com o campo completo — 14 dígitos de CNPJ, 8 de CEP —, então cada
+    # consulta custa um ciclo de foco humano; uma sessão real gasta 1 a 3, e
+    # quem corrige o número várias vezes chega talvez a 10.
+    #
+    # Era 30/hora. Subiu para 50 em 24/12/2026 porque a equipe também consulta
+    # aqui: cada Solicitação de vínculo aberta para criar empresa pergunta à
+    # Receita a razão social, e quem zera uma fila grande passaria de 30. Mesmo
+    # assim cada conta fica em 50 chamadas externas por hora, antes do cache.
+    rate_limit_consulta_externa: str = "50/hour"
     # Pedido do ZIP com todos os anexos de um chamado. Chaveado por USUÁRIO,
     # como a consulta externa: é endpoint autenticado, e o que se limita é a
     # conta, não o escritório inteiro atrás do mesmo IP.
