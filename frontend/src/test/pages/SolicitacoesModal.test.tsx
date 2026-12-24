@@ -7,6 +7,7 @@ vi.mock("../../services/groupService", () => ({
   createCompanyFromSuggestion: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("../../services/equipmentService", () => ({ lookupCnpj: vi.fn() }));
 
 import { toast } from "sonner";
 import { SolicitacoesModal } from "../../pages/groups/SolicitacoesModal";
@@ -18,12 +19,29 @@ import {
   type GroupResponse,
 } from "../../services/groupService";
 import { EVENTO_SOLICITACOES_MUDARAM } from "../../lib/solicitacoesDeVinculo";
+import { lookupCnpj, type CnpjInfo } from "../../services/equipmentService";
 
 /** O `Selector` abre por um botão; a lista vem num painel com busca. */
 function escolherGrupo(nome: string) {
   fireEvent.click(screen.getByRole("button", { name: /Grupo da empresa nova/ }));
   fireEvent.click(screen.getByRole("option", { name: nome }));
 }
+
+const criarEVincular = () =>
+  screen.getByRole("button", { name: "Criar empresa e vincular" }) as HTMLButtonElement;
+
+/** O botão espera a consulta da Receita terminar antes de deixar clicar. */
+async function esperaReceita() {
+  await waitFor(() => expect(criarEVincular().disabled).toBe(false));
+}
+
+const RECEITA: CnpjInfo = {
+  cnpj: "11222333000181",
+  company_name: "PADARIA NOVA COMERCIO DE PAES LTDA",
+  trade_name: "PADARIA NOVA",
+  city: "Recife",
+  state: "PE",
+};
 
 /**
  * O painel em que admin e técnico decidem a empresa de quem se cadastrou.
@@ -124,6 +142,8 @@ describe("SolicitacoesModal", () => {
   beforeEach(() => {
     avisos = 0;
     window.addEventListener(EVENTO_SOLICITACOES_MUDARAM, contaAviso);
+    // Padrão: a Receita não responde, e vale o nome que o cliente informou.
+    vi.mocked(lookupCnpj).mockRejectedValue(new Error("sem rede"));
   });
 
   afterEach(() => {
@@ -179,6 +199,7 @@ describe("SolicitacoesModal", () => {
     montar();
 
     fireEvent.click(await screen.findByRole("button", { name: "Cadastrar e vincular" }));
+    await esperaReceita();
     fireEvent.click(screen.getByRole("button", { name: "Criar empresa e vincular" }));
     expect(await screen.findByText("Escolha o grupo em que a empresa nova vai ficar.")).toBeTruthy();
     expect(createCompanyFromSuggestion).not.toHaveBeenCalled();
@@ -187,7 +208,12 @@ describe("SolicitacoesModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Criar empresa e vincular" }));
 
     await waitFor(() =>
-      expect(createCompanyFromSuggestion).toHaveBeenCalledWith("g-novo", SEM_EMPRESA, ["c2"]),
+      expect(createCompanyFromSuggestion).toHaveBeenCalledWith(
+        "g-novo",
+        SEM_EMPRESA,
+        ["c2"],
+        "Padaria Nova",
+      ),
     );
     await waitFor(() => expect(avisos).toBe(1));
   });
@@ -200,10 +226,16 @@ describe("SolicitacoesModal", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Vincular" }));
     fireEvent.click(screen.getByRole("radio", { name: "Cadastrar como empresa nova" }));
     escolherGrupo("Clientes novos");
+    await esperaReceita();
     fireEvent.click(screen.getByRole("button", { name: "Criar empresa e vincular" }));
 
     await waitFor(() =>
-      expect(createCompanyFromSuggestion).toHaveBeenCalledWith("g-novo", COM_EMPRESA, ["c1"]),
+      expect(createCompanyFromSuggestion).toHaveBeenCalledWith(
+        "g-novo",
+        COM_EMPRESA,
+        ["c1"],
+        "RUMO MALHA NORTE",
+      ),
     );
     expect(linkSuggestedClients).not.toHaveBeenCalled();
   });
@@ -247,6 +279,7 @@ describe("SolicitacoesModal", () => {
       "Clientes novos",
     );
     expect(createCompanyFromSuggestion).not.toHaveBeenCalled();
+    await esperaReceita();
     fireEvent.click(screen.getByRole("button", { name: "Criar empresa e vincular" }));
     await waitFor(() => expect(createCompanyFromSuggestion).toHaveBeenCalledTimes(1));
     expect(vi.mocked(createCompanyFromSuggestion).mock.calls[0].slice(0, 3)).toEqual([
@@ -254,6 +287,83 @@ describe("SolicitacoesModal", () => {
       FILIAL,
       ["c2"],
     ]);
+  });
+
+  it("empresa nova sai com a razão social da Receita", async () => {
+    vi.mocked(lookupCnpj).mockResolvedValue(RECEITA);
+    vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
+    vi.mocked(createCompanyFromSuggestion).mockResolvedValue({ ...RESULTADO, company_created: true });
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Cadastrar e vincular" }));
+    expect(
+      await screen.findByText('A empresa será criada como "PADARIA NOVA COMERCIO DE PAES LTDA".'),
+    ).toBeTruthy();
+    expect(screen.getByText("Nome: razão social na Receita.")).toBeTruthy();
+    escolherGrupo("Clientes novos");
+    fireEvent.click(criarEVincular());
+    await waitFor(() =>
+      expect(createCompanyFromSuggestion).toHaveBeenCalledWith(
+        "g-novo",
+        SEM_EMPRESA,
+        ["c2"],
+        "PADARIA NOVA COMERCIO DE PAES LTDA",
+      ),
+    );
+    expect(lookupCnpj).toHaveBeenCalledTimes(1);
+    expect(lookupCnpj).toHaveBeenCalledWith("11222333000181");
+  });
+
+  it.each([
+    ["a consulta falha", () => vi.mocked(lookupCnpj).mockRejectedValue({ response: { status: 429 } })],
+    [
+      "a Receita não traz razão social",
+      () => vi.mocked(lookupCnpj).mockResolvedValue({ ...RECEITA, company_name: "  " }),
+    ],
+  ])("quando %s, a empresa sai com o nome do cliente e sem erro na tela", async (_caso, prepara) => {
+    prepara();
+    vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
+    vi.mocked(createCompanyFromSuggestion).mockResolvedValue({ ...RESULTADO, company_created: true });
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Cadastrar e vincular" }));
+    expect(await screen.findByText("Nome: informado pelo cliente.")).toBeTruthy();
+    expect(screen.getByText('A empresa será criada como "Padaria Nova".')).toBeTruthy();
+    expect(screen.queryByText("Não foi possível vincular.")).toBeNull();
+    escolherGrupo("Clientes novos");
+    await esperaReceita();
+    fireEvent.click(criarEVincular());
+    await waitFor(() =>
+      expect(vi.mocked(createCompanyFromSuggestion).mock.calls[0][3]).toBe("Padaria Nova"),
+    );
+  });
+
+  it("o botão espera a Receita responder", async () => {
+    let responde: (info: CnpjInfo) => void = () => {};
+    vi.mocked(lookupCnpj).mockReturnValue(new Promise((r) => { responde = r; }));
+    vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Cadastrar e vincular" }));
+    expect(screen.getByText("Consultando o CNPJ na Receita...")).toBeTruthy();
+    expect(criarEVincular().disabled).toBe(true);
+    responde(RECEITA);
+    await esperaReceita();
+    expect(screen.queryByText("Consultando o CNPJ na Receita...")).toBeNull();
+  });
+
+  it("com empresa existente, só consulta a Receita ao escolher cadastrar como nova", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([COM_EMPRESA]);
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Vincular" }));
+    expect(lookupCnpj).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("radio", { name: "Cadastrar como empresa nova" }));
+    await waitFor(() => expect(lookupCnpj).toHaveBeenCalledTimes(1));
+  });
+
+  it("sem CNPJ não consulta a Receita", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([{ ...SEM_EMPRESA, cnpj: null }]);
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Cadastrar e vincular" }));
+    expect(criarEVincular().disabled).toBe(false);
+    expect(lookupCnpj).not.toHaveBeenCalled();
   });
 
   it("a busca filtra por empresa, CNPJ (com ou sem pontuação) e cliente", async () => {

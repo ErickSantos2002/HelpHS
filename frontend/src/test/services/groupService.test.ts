@@ -67,6 +67,16 @@ describe("createCompanyFromSuggestion", () => {
     });
   });
 
+  it("manda o nome da empresa que a tela decidiu, quando vem", async () => {
+    mockPost.mockResolvedValueOnce({
+      data: { company: { id: "c1" }, company_created: true, linked_clients: [] },
+    });
+
+    await createCompanyFromSuggestion("g1", sugestao, ["u1"], "ACME COMERCIO LTDA");
+
+    expect(mockPost.mock.calls[0][1]).toMatchObject({ name: "ACME COMERCIO LTDA" });
+  });
+
   it("omite o CNPJ quando a sugestão não tem", async () => {
     mockPost.mockResolvedValueOnce({
       data: { company: { id: "c1" }, company_created: true, linked_clients: [] },

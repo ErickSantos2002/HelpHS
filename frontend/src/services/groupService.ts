@@ -305,19 +305,31 @@ export async function createCompanyFromSuggestion(
   groupId: string,
   suggestion: CompanySuggestion,
   clientIds: string[],
+  companyName?: string,
 ): Promise<CompanyFromSuggestionResult> {
   const { data } = await api.post<CompanyFromSuggestionResult>(
     `/groups/${groupId}/companies/from-suggestion`,
     {
-      name: suggestion.company_name,
-      ...(suggestion.cnpj ? { cnpj: suggestion.cnpj } : {}),
-      ...(suggestion.address ? { address: suggestion.address } : {}),
-      ...(suggestion.city ? { city: suggestion.city } : {}),
-      ...(suggestion.state ? { state: suggestion.state } : {}),
+      ...corpoDaEmpresa(suggestion, companyName ?? suggestion.company_name),
       client_ids: clientIds,
     },
   );
   return data;
+}
+
+/**
+ * Os campos da empresa que a solicitação cria. O nome vem da tela (a razão
+ * social da Receita, ou o nome do cliente como reserva); o resto, do que o
+ * cliente informou.
+ */
+function corpoDaEmpresa(suggestion: CompanySuggestion, companyName: string) {
+  return {
+    name: companyName,
+    ...(suggestion.cnpj ? { cnpj: suggestion.cnpj } : {}),
+    ...(suggestion.address ? { address: suggestion.address } : {}),
+    ...(suggestion.city ? { city: suggestion.city } : {}),
+    ...(suggestion.state ? { state: suggestion.state } : {}),
+  };
 }
 
 // ── Group Notes ───────────────────────────────────────────────

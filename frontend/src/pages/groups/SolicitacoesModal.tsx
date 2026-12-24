@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { getApiError } from "../../lib/apiError";
 import { formatCnpj, onlyDigits } from "../../lib/documents";
@@ -20,6 +20,7 @@ import {
   type CompanySuggestion,
   type GroupResponse,
 } from "../../services/groupService";
+import { lookupCnpj } from "../../services/equipmentService";
 
 /**
  * Solicitações de vínculo — clientes que informaram a empresa no onboarding e
@@ -61,6 +62,67 @@ function casa(s: CompanySuggestion, termo: string): boolean {
   return digitos.length > 0 && onlyDigits(s.cnpj ?? "").includes(digitos);
 }
 
+/**
+ * O que a Receita diz do CNPJ declarado. A razão social vira o nome da empresa
+ * criada e o nome fantasia sugere o do grupo novo (decidido em 24/12/2026).
+ * Falhar não é erro de tela: fica o nome que o cliente informou.
+ */
+type Receita = {
+  estado: "sem-cnpj" | "consultando" | "pronta" | "falhou";
+  razaoSocial: string;
+  fantasia: string;
+};
+
+/**
+ * Consulta a Receita uma vez por solicitação aberta, na primeira vez em que
+ * criar empresa vira possível (`ligado`). Enquanto não responde, o estado é
+ * "consultando" e o botão de criar espera: o nome enviado não depende da
+ * pressa de quem clica.
+ */
+function useReceita(cnpj: string | null, ligado: boolean): Receita {
+  const digitos = onlyDigits(cnpj ?? "");
+  const temCnpj = digitos.length === 14;
+  const [receita, setReceita] = useState<Receita>({
+    estado: temCnpj ? "consultando" : "sem-cnpj",
+    razaoSocial: "",
+    fantasia: "",
+  });
+  const consultou = useRef(false);
+
+  useEffect(() => {
+    if (!ligado || !temCnpj || consultou.current) return;
+    consultou.current = true;
+    let vivo = true;
+    lookupCnpj(digitos)
+      .then((info) => {
+        if (vivo) {
+          setReceita({
+            estado: "pronta",
+            razaoSocial: (info.company_name ?? "").trim(),
+            fantasia: (info.trade_name ?? "").trim(),
+          });
+        }
+      })
+      .catch(() => {
+        if (vivo) setReceita({ estado: "falhou", razaoSocial: "", fantasia: "" });
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [ligado, temCnpj, digitos]);
+
+  return receita;
+}
+
+function nomeDaEmpresa(
+  receita: Receita,
+  s: CompanySuggestion,
+): { nome: string; origem: "receita" | "cliente" } {
+  return receita.razaoSocial
+    ? { nome: receita.razaoSocial, origem: "receita" }
+    : { nome: s.company_name, origem: "cliente" };
+}
+
 function DetalheDaSolicitacao({
   solicitacao,
   grupos,
@@ -83,6 +145,9 @@ function DetalheDaSolicitacao({
 
   const ids = solicitacao.clients.map((c) => c.id);
   const criandoNova = destino === NOVA;
+  const receita = useReceita(solicitacao.cnpj, criandoNova);
+  const empresaNova = nomeDaEmpresa(receita, solicitacao);
+  const esperandoReceita = criandoNova && receita.estado === "consultando";
 
   const confirmar = async () => {
     setErro(null);
@@ -93,7 +158,7 @@ function DetalheDaSolicitacao({
     setSalvando(true);
     try {
       if (criandoNova) {
-        const r = await createCompanyFromSuggestion(grupo!, solicitacao, ids);
+        const r = await createCompanyFromSuggestion(grupo!, solicitacao, ids, empresaNova.nome);
         toast.success(
           r.company_created
             ? `Empresa "${r.company.name}" criada e ${r.linked_clients.length} cliente(s) vinculado(s).`
@@ -173,6 +238,23 @@ function DetalheDaSolicitacao({
       )}
 
       {criandoNova && (
+        <div className="text-sm">
+          {esperandoReceita ? (
+            <p className="text-conteudo-muted">Consultando o CNPJ na Receita...</p>
+          ) : (
+            <>
+              <p className="text-conteudo">{`A empresa será criada como "${empresaNova.nome}".`}</p>
+              <p className="text-xs text-conteudo-muted">
+                {empresaNova.origem === "receita"
+                  ? "Nome: razão social na Receita."
+                  : "Nome: informado pelo cliente."}
+              </p>
+            </>
+          )}
+        </div>
+      )}
+
+      {criandoNova && (
         <Selector
           variant="form"
           label="Grupo da empresa nova"
@@ -195,7 +277,7 @@ function DetalheDaSolicitacao({
         <Button size="sm" variant="ghost" onClick={onVoltar} disabled={salvando}>
           Voltar
         </Button>
-        <Button size="sm" loading={salvando} onClick={confirmar}>
+        <Button size="sm" loading={salvando} disabled={esperandoReceita} onClick={confirmar}>
           {criandoNova ? "Criar empresa e vincular" : "Vincular"}
         </Button>
       </div>
