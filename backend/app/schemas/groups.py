@@ -115,6 +115,11 @@ class CompanySuggestion(AppBaseModel):
     errado. É lista, e não uma só, porque `companies.cnpj` não é único
     (DAT-06). O vínculo continua sendo decisão da equipe: o CNPJ é digitado
     pelo próprio cliente e não basta para dar acesso à empresa.
+
+    `same_root_companies` lista as empresas com a mesma raiz de CNPJ (os 8
+    primeiros dígitos) e CNPJ diferente: a possível matriz ou outra filial. É
+    só uma sugestão de GRUPO para a tela deixar escolhido, nunca um vínculo —
+    quem vincula é o clique da equipe (decidido em 24/12/2026).
     """
 
     company_name: str
@@ -125,6 +130,7 @@ class CompanySuggestion(AppBaseModel):
     client_count: int
     clients: list[ClientInCompany] = []
     existing_companies: list[EmpresaJaCadastrada] = []
+    same_root_companies: list[EmpresaJaCadastrada] = []
 
 
 class SolicitacoesPendentes(AppBaseModel):

@@ -27,6 +27,7 @@ from loguru import logger
 from sqlalchemy import ColumnElement, Select, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
 from app.core.database import get_db
 from app.core.security import authorize
@@ -1092,7 +1093,56 @@ async def get_company_suggestions(db: _DBDep, _: _AdminDep) -> list[CompanySugge
             if sugestao.cnpj:
                 sugestao.existing_companies = por_cnpj.get(sugestao.cnpj, [])
 
+    await _preenche_mesma_raiz(db, list(agrupadas.values()))
     return list(agrupadas.values())
+
+
+def _so_digitos(coluna: InstrumentedAttribute[str | None]) -> ColumnElement[str]:
+    """
+    Só os dígitos de um CNPJ gravado com ou sem máscara (`.`, `/`, `-`, espaço).
+
+    `replace` encadeado, e não `regexp_replace`, porque roda igual no SQLite
+    dos testes e no PostgreSQL. As empresas antigas, gravadas com máscara antes
+    da normalização, ficam como estão: comparar só os dígitos serve para elas e
+    para as próximas.
+    """
+    expr: ColumnElement[str] = func.replace(coluna, ".", "")
+    for sinal in ("/", "-", " "):
+        expr = func.replace(expr, sinal, "")
+    return expr
+
+
+async def _preenche_mesma_raiz(db: AsyncSession, sugestoes: list[CompanySuggestion]) -> None:
+    """
+    Possível filial: empresa com os mesmos 8 primeiros dígitos e CNPJ diferente.
+
+    Uma consulta para todas as sugestões. Quem já está em `existing_companies`
+    (mesmo CNPJ) não se repete aqui. Nada é vinculado: a tela só deixa o grupo
+    escolhido.
+    """
+    digitos_da = {id(s): re.sub(r"\D", "", s.cnpj or "") for s in sugestoes}
+    raizes = {d[:8] for d in digitos_da.values() if len(d) == 14}
+    if not raizes:
+        return
+    digitos = _so_digitos(Company.cnpj)
+    linhas = (
+        await db.execute(
+            select(Company.id, Company.name, digitos, Group.id, Group.name)
+            .join(Group, Group.id == Company.group_id)
+            .where(func.substr(digitos, 1, 8).in_(raizes))
+            .order_by(Company.name)
+        )
+    ).all()
+    for sugestao in sugestoes:
+        meus = digitos_da[id(sugestao)]
+        if len(meus) != 14:
+            continue
+        ja_listadas = {e.id for e in sugestao.existing_companies}
+        sugestao.same_root_companies = [
+            EmpresaJaCadastrada(id=cid, name=nome, group_id=gid, group_name=gnome)
+            for cid, nome, cnpj, gid, gnome in linhas
+            if cnpj[:8] == meus[:8] and cnpj != meus and cid not in ja_listadas
+        ]
 
 
 @router.get("/companies/suggestions/count", response_model=SolicitacoesPendentes)

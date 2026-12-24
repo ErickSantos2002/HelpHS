@@ -654,6 +654,72 @@ async def test_data_de_criacao_da_empresa_e_preenchida(db, cliente_http):
     assert criada <= agora
 
 
+# Possível filial: mesma raiz de CNPJ (8 primeiros dígitos), CNPJ diferente.
+# É só sugestão de grupo; ninguém é vinculado por isso (decidido em 24/12/2026).
+
+
+async def _sugestoes(cliente_http):
+    resp = await cliente_http.get("/api/v1/companies/suggestions")
+    assert resp.status_code == 200
+    return resp.json()
+
+
+@pytest.mark.asyncio
+async def test_sugestao_aponta_empresa_de_mesma_raiz_como_possivel_filial(db, cliente_http):
+    g = await _grupo(db, "Padarias")
+    matriz = await _empresa(db, g, name="Padaria Nova Matriz", cnpj="11222333000181")
+    u = await _cliente(db, company_name="Padaria Nova Filial", cnpj="11222333000262")
+    [s] = await _sugestoes(cliente_http)
+    assert s["existing_companies"] == []
+    assert s["same_root_companies"] == [
+        {
+            "id": str(matriz.id),
+            "name": "Padaria Nova Matriz",
+            "group_id": str(g.id),
+            "group_name": "Padarias",
+        }
+    ]
+    await db.refresh(u)
+    assert u.company_id is None, "sugerir não vincula"
+
+
+@pytest.mark.asyncio
+async def test_mesma_raiz_compara_so_os_digitos_do_cnpj_antigo_com_mascara(db, cliente_http):
+    g = await _grupo(db, "Padarias")
+    await _empresa(db, g, name="Padaria Nova Matriz", cnpj="11.222.333/0001-81")
+    await _cliente(db, company_name="Padaria Nova Filial", cnpj="11222333000262")
+    [s] = await _sugestoes(cliente_http)
+    assert [e["name"] for e in s["same_root_companies"]] == ["Padaria Nova Matriz"]
+
+
+@pytest.mark.asyncio
+async def test_mesmo_cnpj_fica_em_existentes_e_nao_repete_como_filial(db, cliente_http):
+    g = await _grupo(db, "Padarias")
+    await _empresa(db, g, name="Padaria Nova", cnpj="11222333000181")
+    await _cliente(db, company_name="Padaria Nova", cnpj="11222333000181")
+    [s] = await _sugestoes(cliente_http)
+    assert [e["name"] for e in s["existing_companies"]] == ["Padaria Nova"]
+    assert s["same_root_companies"] == []
+
+
+@pytest.mark.asyncio
+async def test_raiz_diferente_nao_e_filial(db, cliente_http):
+    g = await _grupo(db, "Outros")
+    await _empresa(db, g, name="Outra", cnpj="99888777000100")
+    await _cliente(db, company_name="Padaria Nova Filial", cnpj="11222333000262")
+    [s] = await _sugestoes(cliente_http)
+    assert s["same_root_companies"] == []
+
+
+@pytest.mark.asyncio
+async def test_sugestao_sem_cnpj_nao_procura_filial(db, cliente_http):
+    g = await _grupo(db, "Padarias")
+    await _empresa(db, g, name="Padaria Nova Matriz", cnpj="11222333000181")
+    await _cliente(db, company_name="Padaria sem CNPJ")
+    [s] = await _sugestoes(cliente_http)
+    assert s["same_root_companies"] == []
+
+
 # ═══════════════════════════════════════════════════════════════
 # POST /companies/from-suggestion — o laço que se fecha (Passo 3B)
 # ═══════════════════════════════════════════════════════════════
