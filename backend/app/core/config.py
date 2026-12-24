@@ -792,6 +792,13 @@ class Settings(BaseSettings):
     # clica de novo gasta dois. O que ele corta é a rajada: sem teto, uma conta
     # pedia dezenas de lotes de uma vez e enchia o disco de temporários.
     rate_limit_zip_anexos: str = "5/15minutes"
+    # Helô pública (página inicial, sem login): mensagens por IP. O toque em
+    # botão também conta, e uma conversa comum gasta de 4 a 8 — 30 por hora
+    # cobre umas quatro conversas seguidas da mesma rede. Sem login, o IP é a
+    # única chave que existe, e ele vive só no balde do limiter (decidido em
+    # 23/12/2026). Lido num lugar só (`routers/publico.py`), para a tela de
+    # Configurações poder assumir depois.
+    rate_limit_helo_publica: str = "30/hour"
 
     # Quem pode falar pelos outros: lista de IPs/redes cujo X-Forwarded-For o
     # uvicorn aceita como sendo o IP real de quem chamou. O uvicorn lê esta

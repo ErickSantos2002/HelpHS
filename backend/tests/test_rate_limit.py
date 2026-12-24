@@ -323,3 +323,46 @@ def test_o_refresh_segue_sem_limite_de_proposito():
     from app.core.rate_limit import limiter
 
     assert "app.routers.auth.refresh" not in limiter._route_limits
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_da_helo_publica_devolve_429_depois_do_limite(limiter_ligado, monkeypatch):
+    """
+    30 por hora por IP (decidido em 23/12/2026), e o toque em botão também conta.
+
+    É o endpoint público que chama a IA: sem login, o IP é a única chave que
+    existe. O IP não é gravado em lugar nenhum além do balde do limiter.
+    """
+    from app.core.database import get_db
+    from app.routers import publico
+    from app.services.helo_publica import Fala, RespostaDaHelo
+    from app.services.helo_publica_textos import BOTOES_INICIAIS, CERTIFICADO
+
+    async def _ligada(_db):
+        return True
+
+    monkeypatch.setattr(publico, "helo_publica_ligada", _ligada)
+    monkeypatch.setattr(
+        publico,
+        "conversa",
+        AsyncMock(return_value=RespostaDaHelo(None, Fala((CERTIFICADO,), BOTOES_INICIAIS))),
+    )
+
+    async def _db():
+        yield MagicMock()
+
+    app.dependency_overrides[get_db] = _db
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as c:
+            for _ in range(30):
+                r = await c.post("/api/v1/publico/helo/mensagens", json={"acao": "certificado"})
+                assert r.status_code == 200, r.text
+
+            bloqueado = await c.post("/api/v1/publico/helo/mensagens", json={"acao": "certificado"})
+            assert bloqueado.status_code == 429
+            assert "Muitas tentativas" in bloqueado.json()["detail"]
+
+            # O status da bolinha não entra no balde: a página inicial abre sempre.
+            assert (await c.get("/api/v1/publico/helo")).status_code == 200
+    finally:
+        app.dependency_overrides.clear()

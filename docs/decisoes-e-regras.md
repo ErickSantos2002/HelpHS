@@ -3550,6 +3550,67 @@ desta seção fica PIOR: `6. Passo a Passo` (0,2420) sobrevive ao corte e o
 antes recebia os dois. É o contraexemplo conhecido do teto, e é a melhor razão
 para a dívida da hipótese B existir.
 
+## A Helô pública na landing (desde 23/12/2026)
+
+Na página inicial, quem ainda não entrou no sistema conversa com a Helô por
+uma bolinha no canto. O desenho completo está em
+`docs/superpowers/specs/2026-12-23-helo-publica-design.md`; aqui ficam as
+regras que o código obedece.
+
+**A fonte é só o artigo da Base de Conhecimento.** A Helô pública usa a mesma
+busca da Helô do chamado, com os mesmos filtros e o mesmo teto de distância,
+mas filtrada pelo aparelho que a pessoa tocou (um dos 8 da lista). O PDF da
+Biblioteca ligado ao artigo serve para comparar e completar o artigo, e não
+para a Helô ler. Quando o PDF traz algo que o artigo não tem, quem atualiza é a
+equipe, no artigo.
+
+**O que é guardado.** Cada conversa fica em `helo_publica_conversas`, com:
+o aparelho escolhido, o número de trocas com o modelo, o desfecho, o motivo e
+as datas. Cada fala fica em `helo_publica_mensagens`, com o autor e a via:
+`botao`, `texto`, `pronta` ou `ia`.
+
+**O que não é guardado.** IP, nome, e-mail, CNPJ, telefone ou usuário: as
+tabelas não têm coluna para isso, e um teste trava a regra. O limite por IP
+usa o IP só na hora, no balde do slowapi, no Redis.
+
+**As marcas de desfecho**, que os números contam:
+
+- `resolvida`: o certificado, ou a pessoa confirmou que deu certo;
+- `foi_para_o_chamado`: saiu pela mensagem fixa de quando ela não resolve,
+  por qualquer motivo, e o motivo fica gravado (`pediu pessoa`, `fora da
+  base`, `teto de trocas`, `IA fora`...);
+- `foi_para_o_email_de_servicos`: calibração, manutenção, orçamento ou preço;
+- `sem_fim`: 30 minutos sem mensagem.
+
+**Apagamento.** O texto das mensagens é apagado depois de 12 meses. A linha da
+conversa fica, com as datas e a marca, para os números.
+
+**O interruptor.** Fica na tabela `configuracoes` (chave `helo_publica`) e
+quem muda é o admin, em Configurações. Ele é independente de `HELO_ENABLED` e
+de `HELO_MODO` e nasce desligado: sem linha, ou com qualquer valor diferente de
+`{"ligada": true}`, a bolinha não aparece. Cada mudança vai para a auditoria
+com o antes e o depois.
+
+**Os tetos.**
+
+- 30 mensagens por hora por IP (`RATE_LIMIT_HELO_PUBLICA`), e o toque em botão
+  também conta.
+- 500 respostas da IA por dia (`HELO_PUBLICA_TETO_DIARIO_IA`), somando todas as
+  conversas, no dia de São Paulo. Conta só a fala em que o modelo foi chamado.
+  Batido o teto, a dúvida escrita recebe a mensagem fixa até virar o dia, e os
+  botões continuam funcionando.
+- 6 trocas com o modelo por conversa, como no chamado, e 40 mensagens da
+  pessoa por conversa.
+- Os dois primeiros vão para a tela de Configurações quando ela passar a
+  editar ajustes. Hoje cada um é lido num lugar só (`helo_publica.py` e
+  `routers/publico.py`).
+
+**Nunca o WhatsApp no lugar do chamado.** O que a Helô não resolve vai para o
+chamado. O WhatsApp só aparece dentro do texto fixo, para quem tiver problema
+ao abrir o chamado. O modelo não escreve contato nenhum: ele termina com uma
+linha de fim (`ESCALAR:`, `SERVICOS:`, `CERTIFICADO:` ou `RESOLVIDA:`), e o
+sistema responde com o texto fixo correspondente.
+
 ## Testes
 
 ### Teste cuja garantia É uma cláusula `WHERE` não vai em mock
