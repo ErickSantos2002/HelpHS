@@ -660,7 +660,7 @@ async def test_data_de_criacao_da_empresa_e_preenchida(db, cliente_http):
 
 async def _sugestoes(cliente_http):
     resp = await cliente_http.get("/api/v1/companies/suggestions")
-    assert resp.status_code == 200
+    assert resp.status_code == 200, resp.text
     return resp.json()
 
 
@@ -978,19 +978,19 @@ async def test_sugestao_traz_os_clientes_para_o_admin_conferir(db, cliente_http)
 
 @pytest.mark.asyncio
 async def test_sugestao_aponta_a_empresa_ja_cadastrada_com_o_mesmo_cnpj(db, cliente_http):
-    g = await _grupo(db, "RUMO")
-    existente = await _empresa(db, g, name="Rumo Logística", cnpj=CNPJ_DIGITOS)
+    g = await _grupo(db, "ACME")
+    existente = await _empresa(db, g, name="Acme Logística", cnpj=CNPJ_DIGITOS)
     await _empresa(db, g, name="Outra", cnpj="11444777000161")
-    await _cliente(db, company_name="RUMO MALHA NORTE", cnpj=CNPJ_DIGITOS)
+    await _cliente(db, company_name="ACME LOGISTICA NORTE", cnpj=CNPJ_DIGITOS)
 
     sugestao = (await cliente_http.get("/api/v1/companies/suggestions")).json()[0]
 
     assert sugestao["existing_companies"] == [
         {
             "id": str(existente.id),
-            "name": "Rumo Logística",
+            "name": "Acme Logística",
             "group_id": str(g.id),
-            "group_name": "RUMO",
+            "group_name": "ACME",
         }
     ]
 
@@ -1028,8 +1028,8 @@ async def test_contagem_de_solicitacoes_usa_o_criterio_das_sugestoes(db, cliente
 @pytest.mark.asyncio
 async def test_vincular_sugeridos_aceita_empresa_antiga_com_mascara(db, cliente_http):
     g = await _grupo(db)
-    antiga = await _empresa(db, g, name="Rumo Logística", cnpj="11.222.333/0001-81")
-    u = await _cliente(db, company_name="Rumo", cnpj=CNPJ_DIGITOS)
+    antiga = await _empresa(db, g, name="Acme Logística", cnpj="11.222.333/0001-81")
+    u = await _cliente(db, company_name="Acme", cnpj=CNPJ_DIGITOS)
     resp = await cliente_http.post(
         f"/api/v1/groups/{g.id}/companies/{antiga.id}/link-suggested",
         json={"client_ids": [str(u.id)]},
@@ -1058,16 +1058,18 @@ async def test_criar_da_sugestao_reaproveita_empresa_antiga_com_mascara(db, clie
 @pytest.mark.asyncio
 async def test_vincular_sugeridos_liga_os_clientes_a_empresa_existente(db, cliente_http):
     g = await _grupo(db)
-    existente = await _empresa(db, g, name="Rumo Logística", cnpj=CNPJ_DIGITOS)
-    u1 = await _cliente(db, name="Um", company_name="RUMO MALHA NORTE", cnpj=CNPJ_DIGITOS)
-    u2 = await _cliente(db, name="Dois", company_name="Rumo", cnpj=CNPJ_DIGITOS)
+    existente = await _empresa(db, g, name="Acme Logística", cnpj=CNPJ_DIGITOS)
+    u1 = await _cliente(db, name="Um", company_name="ACME LOGISTICA NORTE", cnpj=CNPJ_DIGITOS)
+    u2 = await _cliente(db, name="Dois", company_name="Acme", cnpj=CNPJ_DIGITOS)
 
     resp = await cliente_http.post(
         f"/api/v1/groups/{g.id}/companies/{existente.id}/link-suggested",
         json={"client_ids": [str(u1.id), str(u2.id)]},
     )
 
-    assert resp.status_code == 201
+    # Este arquivo cai raramente (uma vez em ~230 rodadas), cada vez num teste
+    # diferente, e o motivo nunca ficou registrado: o corpo da resposta diz.
+    assert resp.status_code == 201, resp.text
     corpo = resp.json()
     assert corpo["company_created"] is False
     assert corpo["company"]["id"] == str(existente.id)
