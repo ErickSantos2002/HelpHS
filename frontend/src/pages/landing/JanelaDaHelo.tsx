@@ -278,12 +278,16 @@ export function JanelaDaHelo({
           onKeyDown={aoTeclar}
           className="max-h-32 min-h-[44px] flex-1 resize-none rounded-xl border border-hs-line bg-white px-3 py-2 text-base text-hs-ink placeholder:text-hs-muted focus:border-hs-blue focus:outline-none focus:ring-2 focus:ring-hs-blue/30 aria-disabled:opacity-60"
         />
+        {/* A setinha, como nos aplicativos de mensagem. O nome "Enviar" fica
+            para o leitor de tela. O traçado é o mesmo do chat do chamado,
+            virado para a direita. */}
         <button
           type="submit"
+          aria-label="Enviar"
           disabled={esperando || vazio}
-          className="h-11 rounded-xl bg-hs-blue px-4 text-sm font-semibold text-white hover:bg-hs-blue-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue focus-visible:ring-offset-2 disabled:opacity-60"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-hs-blue text-white hover:bg-hs-blue-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hs-blue focus-visible:ring-offset-2 disabled:opacity-60"
         >
-          Enviar
+          <Icon name="send" size={20} strokeWidth={2} className="rotate-90" />
         </button>
       </form>
     </div>

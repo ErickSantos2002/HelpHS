@@ -481,6 +481,15 @@ describe("HeloPublica", () => {
     expect(within(registro).queryByRole("status")).not.toBeInTheDocument();
   });
 
+  it("o botão de enviar é a setinha, sem texto na tela, e continua com o nome Enviar para o leitor de tela", async () => {
+    const usuario = montar();
+    const painel = await abrir(usuario);
+
+    const enviar = within(painel).getByRole("button", { name: "Enviar" });
+    expect(enviar).toHaveTextContent("");
+    expect(enviar.querySelector("svg")).not.toBeNull();
+  });
+
   it("a caixa limita a 1000 caracteres e texto em branco não envia", async () => {
     const usuario = montar();
     await abrir(usuario);
