@@ -89,11 +89,15 @@ describe("AppToaster — richColors sai, os tokens entram", () => {
 });
 
 describe("AppToaster — a posição e o tempo", () => {
-  it("canto superior direito, 80px de recuo, 4 segundos", () => {
+  it("encostado no canto superior direito, logo abaixo do topo, 4 segundos", () => {
+    // Era `offset={80}`, que o sonner aplica nos DOIS lados: 80px do topo e
+    // 80px da direita. Com a janela aberta no centro, a mensagem parecia
+    // solta no meio da tela. Em cima, o topo do app tem 64px (h-16); 8px de
+    // folga deixam o sino e o menu do usuário à vista.
     const p = montar();
 
     expect(p.position).toBe("top-right");
-    expect(p.offset).toBe(80);
+    expect(p.offset).toEqual({ top: 72, right: 16 });
     expect((p.toastOptions as { duration: number }).duration).toBe(4000);
   });
 

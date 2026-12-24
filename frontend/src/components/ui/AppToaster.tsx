@@ -61,7 +61,11 @@ export function AppToaster() {
     <Toaster
       theme={theme}
       position="top-right"
-      offset={80}
+      // Encostado no canto. Um número só vale para os dois lados: com 80, a
+      // mensagem ficava a 80px da direita e parecia solta no meio da tela.
+      // Em cima, 64px do topo (h-16) mais 8 de folga, para não cobrir o sino
+      // nem o menu do usuário. No celular vale o `mobileOffset` da biblioteca.
+      offset={{ top: 72, right: 16 }}
       closeButton
       icons={{
         success: (
