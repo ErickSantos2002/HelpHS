@@ -53,7 +53,7 @@ from dataclasses import dataclass
 from statistics import median
 from typing import Any
 
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -149,28 +149,60 @@ def le_perguntas(texto: str) -> list[Pergunta]:
     return perguntas
 
 
-async def conta_trechos(db: AsyncSession, produto_id: uuid.UUID) -> int:
-    """
-    Quantos trechos a busca do aparelho pode devolver: os mesmos filtros de
-    `helo_base._consulta`, sem a distância. Se um filtro mudar lá, muda aqui.
-    """
-    tem_vinculo = exists().where(kb_article_products.c.article_id == KBArticle.id)
+@dataclass(frozen=True)
+class Trechos:
+    """Os trechos que a busca de um aparelho pode devolver, pela origem."""
+
+    # De artigo vinculado a este aparelho.
+    do_aparelho: int
+    # De artigo sem vínculo nenhum: entram na busca de TODOS os aparelhos.
+    sem_vinculo: int
+
+
+def _filtros_da_busca() -> tuple[Any, ...]:
+    """Os filtros de `helo_base._consulta`, sem a distância. Se um mudar lá, muda aqui."""
+    return (
+        KBArticle.status == KBArticleStatus.published,
+        KBArticle.helo_pode_ler.is_(True),
+        HeloChunk.embedding.is_not(None),
+    )
+
+
+def _tem_vinculo() -> Any:
+    return exists().where(kb_article_products.c.article_id == KBArticle.id)
+
+
+async def conta_trechos(db: AsyncSession, produto_id: uuid.UUID) -> Trechos:
+    """Quantos trechos a busca do aparelho pode devolver, separados pela origem."""
     deste_produto = exists().where(
         kb_article_products.c.article_id == KBArticle.id,
         kb_article_products.c.product_id == produto_id,
     )
-    consulta = (
-        select(func.count())
-        .select_from(HeloChunk)
-        .join(KBArticle, KBArticle.id == HeloChunk.article_id)
-        .where(
-            KBArticle.status == KBArticleStatus.published,
-            KBArticle.helo_pode_ler.is_(True),
-            or_(~tem_vinculo, deste_produto),
-            HeloChunk.embedding.is_not(None),
+
+    async def _conta(origem: Any) -> int:
+        consulta = (
+            select(func.count())
+            .select_from(HeloChunk)
+            .join(KBArticle, KBArticle.id == HeloChunk.article_id)
+            .where(*_filtros_da_busca(), origem)
         )
+        return (await db.execute(consulta)).scalar_one()
+
+    return Trechos(
+        do_aparelho=await _conta(deste_produto), sem_vinculo=await _conta(~_tem_vinculo())
     )
-    return (await db.execute(consulta)).scalar_one()
+
+
+async def artigos_sem_vinculo(db: AsyncSession) -> list[str]:
+    """Os títulos dos artigos sem vínculo que a busca lê, em ordem alfabética."""
+    consulta = (
+        select(KBArticle.title)
+        .join(HeloChunk, HeloChunk.article_id == KBArticle.id)
+        .where(*_filtros_da_busca(), ~_tem_vinculo())
+        .distinct()
+        .order_by(KBArticle.title)
+    )
+    return list((await db.execute(consulta)).scalars().all())
 
 
 def _num(valor: float | None) -> str:
@@ -223,8 +255,17 @@ async def principal() -> int:
                 if produto_id is None:
                     quantos = "sem produto ativo com esse nome"
                 else:
-                    quantos = str(await conta_trechos(db, produto_id))
+                    t = await conta_trechos(db, produto_id)
+                    quantos = f"{t.do_aparelho} do aparelho + {t.sem_vinculo} sem aparelho"
                 print(f"  {aparelho.nome:<16} {quantos}")
+
+            # Artigo sem vínculo entra na busca de todos os aparelhos. Se um
+            # destes for manual de um aparelho só, ele precisa do vínculo antes
+            # da medição, ou responde dúvida de outro aparelho.
+            sem_vinculo = await artigos_sem_vinculo(db)
+            print("\nArtigos sem aparelho (entram na busca de TODOS):")
+            for titulo in sem_vinculo or ["nenhum"]:
+                print(f"  {titulo}")
 
             print(f"\nPergunta a pergunta (corte atual {TETO_DE_DISTANCIA:.3f})\n")
             for p in perguntas:
