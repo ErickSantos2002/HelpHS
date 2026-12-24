@@ -85,7 +85,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: "Usuários",    path: "/users",      icon: "users",  roles: ["admin", "technician"] },
       { label: "Produtos",    path: "/products",   icon: "box",    roles: ["admin", "technician"] },
       { label: "Etiquetas",   path: "/etiquetas",  icon: "tag",    roles: ["admin", "technician"] },
-      { label: "Configuração SLA", path: "/sla-config", icon: "clock",  roles: ["admin"] },
+      { label: "Configurações", path: "/configuracoes", icon: "settings", roles: ["admin"] },
       { label: "Audit Logs",  path: "/audit-logs", icon: "shield", roles: ["admin"] },
     ],
   },

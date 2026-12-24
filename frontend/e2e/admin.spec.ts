@@ -10,12 +10,24 @@ test.describe("Admin — páginas restritas", () => {
     });
   });
 
-  test("admin acessa /sla-config", async ({ page }) => {
+  test("admin acessa /sla-config e cai em Configurações, na seção SLA", async ({
+    page,
+  }) => {
     await login(page, "admin");
     await page.goto("/sla-config");
-    await expect(page.getByRole("heading", { name: /SLA/i })).toBeVisible({
+    await expect(page).toHaveURL(/\/configuracoes\?secao=sla$/, {
       timeout: 8_000,
     });
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Configurações" }),
+    ).toBeVisible();
+    await expect(page.getByRole("tab", { name: "SLA" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(
+      page.getByRole("heading", { level: 2, name: "SLA" }),
+    ).toBeVisible();
   });
 
   test("admin acessa /audit-logs", async ({ page }) => {

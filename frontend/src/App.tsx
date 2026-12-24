@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Routes, Route } from "react-router-dom";
+import { Navigate, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "./contexts/AuthContext";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { AppLayout } from "./components/layout/AppLayout";
@@ -28,7 +28,7 @@ const UsersPage = lazy(() => import("./pages/users/UsersPage"));
 const TicketFormPage = lazy(() => import("./pages/tickets/TicketFormPage"));
 const TicketDetailPage = lazy(() => import("./pages/tickets/TicketDetailPage"));
 const ProductsPage = lazy(() => import("./pages/products/ProductsPage"));
-const SlaConfigPage = lazy(() => import("./pages/sla/SlaConfigPage"));
+const ConfiguracoesPage = lazy(() => import("./pages/configuracoes/ConfiguracoesPage"));
 const NotificationsPage = lazy(
   () => import("./pages/notifications/NotificationsPage"),
 );
@@ -166,7 +166,13 @@ function App() {
 
                 {/* Admin only */}
                 <Route element={<RoleGuard roles={["admin"]} />}>
-                  <Route path="/sla-config" element={<SlaConfigPage />} />
+                  <Route path="/configuracoes" element={<ConfiguracoesPage />} />
+                  {/* A tela de SLA virou a seção SLA de Configurações em
+                      23/12/2026: link e favorito antigos continuam valendo. */}
+                  <Route
+                    path="/sla-config"
+                    element={<Navigate to="/configuracoes?secao=sla" replace />}
+                  />
                   <Route path="/audit-logs" element={<AuditLogsPage />} />
                 </Route>
               </Route>

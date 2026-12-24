@@ -185,7 +185,7 @@ describe("Sidebar — quem vê o quê", () => {
       "Usuários",
       "Produtos",
       "Etiquetas",
-      "Configuração SLA",
+      "Configurações",
       "Audit Logs",
     ]) {
       expect(screen.queryByRole("link", { name: proibido }), proibido).toBeNull();
@@ -198,7 +198,7 @@ describe("Sidebar — quem vê o quê", () => {
     montar({ papel: "technician" });
     expect(screen.getByRole("link", { name: "Relatórios" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Usuários" })).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Configuração SLA" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Configurações" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Audit Logs" })).toBeNull();
     // "Meus Equipamentos" é do cliente.
     expect(screen.queryByRole("link", { name: "Meus Equipamentos" })).toBeNull();
@@ -219,6 +219,16 @@ describe("Sidebar — quem vê o quê", () => {
       expect(within(gestao).getByRole("link", { name: "Grupos" })).toBeTruthy();
     },
   );
+
+  it("o item Configurações só aparece para o admin, e Configuração SLA não existe mais", () => {
+    montar({ papel: "admin" });
+    const admin = screen.getByRole("group", { name: "Administração" });
+    expect(within(admin).getByRole("link", { name: "Configurações" }).getAttribute("href")).toBe(
+      "/configuracoes",
+    );
+    expect(screen.queryByRole("link", { name: "Configuração SLA" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /sla/i })).toBeNull();
+  });
 
   it("um grupo que ficou sem item não é anunciado", () => {
     // O cliente não tem nenhum item de "Gestão"; o grupo vazio some inteiro,

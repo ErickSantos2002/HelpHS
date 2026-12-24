@@ -2,14 +2,14 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../services/slaService", () => ({
+vi.mock("../../../services/slaService", () => ({
   getSLAConfigs: vi.fn(),
   updateSLAConfig: vi.fn(),
 }));
 
-import SlaConfigPage from "../../pages/sla/SlaConfigPage";
-import * as slaService from "../../services/slaService";
-import type { SLAConfig } from "../../services/slaService";
+import { SecaoSla } from "../../../pages/configuracoes/SecaoSla";
+import * as slaService from "../../../services/slaService";
+import type { SLAConfig } from "../../../services/slaService";
 
 /**
  * O que esta tela tinha, e que estes casos prendem.
@@ -97,7 +97,7 @@ const DO_SERVIDOR = [
 
 async function montar(configs: SLAConfig[] = DO_SERVIDOR) {
   vi.mocked(slaService.getSLAConfigs).mockResolvedValue(configs);
-  render(<SlaConfigPage />);
+  render(<SecaoSla />);
   await waitFor(() =>
     expect(screen.getByText("Níveis de SLA")).toBeInTheDocument(),
   );
@@ -115,7 +115,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-describe("SlaConfigPage", () => {
+describe("SecaoSla", () => {
   it("a prioridade fala a língua do módulo, no feminino", async () => {
     // O mapa local dizia "Crítico/Alto/Médio/Baixo". A troca é de TEXTO
     // VISÍVEL: quem usa a tela vê palavra diferente depois desta fase.
@@ -216,7 +216,7 @@ describe("SlaConfigPage", () => {
     // região viva assertiva. Não conseguir carregar a configuração de SLA é
     // exatamente o caso que justifica cortar a fala do leitor de tela.
     vi.mocked(slaService.getSLAConfigs).mockRejectedValue(new Error("500"));
-    render(<SlaConfigPage />);
+    render(<SecaoSla />);
 
     const aviso = await screen.findByRole("alert");
     expect(aviso).toHaveTextContent(

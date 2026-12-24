@@ -257,9 +257,13 @@ function SlaEditModal({ config, onClose, onSaved }: {
   );
 }
 
-// ── SlaConfigPage ─────────────────────────────────────────────
+// ── SecaoSla ──────────────────────────────────────────────────
 
-export default function SlaConfigPage() {
+/**
+ * A seção SLA da tela de Configurações. Até 23/12/2026 era a tela "Configuração
+ * SLA" inteira; virou a primeira seção, sem mudar nada dentro dela.
+ */
+export function SecaoSla() {
   const [configs, setConfigs] = useState<SLAConfig[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -287,7 +291,7 @@ export default function SlaConfigPage() {
     <div className="space-y-5">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-bold text-conteudo-heading">Configurações de SLA</h1>
+        <h2 className="text-lg font-semibold text-conteudo-heading">SLA</h2>
         <p className="text-conteudo-muted text-sm mt-0.5">
           Tempos limite de resposta e resolução por nível de prioridade (seg–sex, 08h–17h)
         </p>
