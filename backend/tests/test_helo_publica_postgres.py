@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models.models import Base, HeloPublicaConversa, HeloPublicaMensagem, Product
 from app.services import helo_publica
-from app.services.helo_base import TrechoRecuperado
+from app.services.helo_base import NADA_ENCONTRADO, TrechoRecuperado
 from app.services.helo_publica import abertura, conversa, reserva, resolve_produto
 from app.services.helo_publica_regras import (
     DESFECHO_CHAMADO,
@@ -306,6 +306,70 @@ async def test_busca_vazia_nao_chama_o_modelo_e_vai_para_o_chamado(db, rede, tit
     c = await db.get(HeloPublicaConversa, conversa_id)
     assert (c.desfecho, c.motivo) == (DESFECHO_CHAMADO, MOTIVO_FORA_DA_BASE)
     assert (await _mensagens(db, conversa_id))[-1] == ("helo", "pronta", _texto(NAO_CONSIGO))
+
+
+@pytest.mark.asyncio
+async def test_seguimento_busca_pelo_assunto_e_nao_so_pela_ultima_frase(db, rede, titan):
+    """
+    "não funcionou" sozinho não acha trecho nenhum: a busca do seguimento leva
+    o assunto da conversa, não só a última frase.
+    """
+    conversa_id = await _com_titan_escolhido(db)
+    await conversa(db, conversa_id=conversa_id, acao=None, texto="como ligo o Titan", agora=_T0)
+
+    await conversa(
+        db,
+        conversa_id=conversa_id,
+        acao=None,
+        texto="não funcionou",
+        agora=_T0 + timedelta(minutes=1),
+    )
+
+    primeira, seguimento = (c.args[0] for c in rede.embute_um.await_args_list)
+    assert primeira == "como ligo o Titan"
+    assert "como ligo o Titan" in seguimento
+    assert "não funcionou" in seguimento
+
+
+def test_assunto_de_conversa_longa_fica_com_a_primeira_e_a_ultima_fala():
+    from types import SimpleNamespace
+
+    falas = [SimpleNamespace(autor="pessoa", via="texto", conteudo=letra * 900) for letra in "abc"]
+    falas.insert(1, SimpleNamespace(autor="helo", via="ia", conteudo="z" * 900))
+
+    assunto = helo_publica._assunto(falas)
+
+    assert len(assunto) <= 1500
+    assert assunto.startswith("a" * 600)
+    assert assunto.endswith("c" * 600)
+    assert "b" not in assunto
+    assert "z" not in assunto
+
+
+@pytest.mark.asyncio
+async def test_seguimento_com_busca_vazia_ainda_chama_o_modelo_e_fecha_resolvida(db, rede, titan):
+    """
+    "Funcionou, obrigada!" não é dúvida fora da base: o modelo é chamado, com a
+    base marcada NADA ENCONTRADO, e pode fechar como resolvida.
+    """
+    conversa_id = await _com_titan_escolhido(db)
+    await conversa(db, conversa_id=conversa_id, acao=None, texto="como ligo o Titan", agora=_T0)
+    rede.busca.return_value = []
+    rede.modelo.return_value = "Que bom que deu certo!\nRESOLVIDA:"
+
+    r = await conversa(
+        db,
+        conversa_id=conversa_id,
+        acao=None,
+        texto="Funcionou, obrigada!",
+        agora=_T0 + timedelta(minutes=1),
+    )
+
+    assert rede.modelo.await_count == 2
+    assert NADA_ENCONTRADO in rede.modelo.await_args.args[1]
+    assert r.fala.mensagens == ((Parte("Que bom que deu certo!"),),)
+    c = await db.get(HeloPublicaConversa, conversa_id)
+    assert (c.desfecho, c.motivo) == (DESFECHO_RESOLVIDA, MOTIVO_RESOLVIDA)
 
 
 @pytest.mark.asyncio

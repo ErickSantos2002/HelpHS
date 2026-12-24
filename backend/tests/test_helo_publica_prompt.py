@@ -35,6 +35,14 @@ def test_prompt_publico_nunca_oferece_whatsapp():
     assert "9118" not in SISTEMA_PUBLICA
 
 
+def test_base_vazia_ainda_deixa_fechar_quando_a_pessoa_so_confirma():
+    """Sem base não há procedimento, mas "deu certo, obrigada" fecha como resolvida."""
+    corrido = " ".join(SISTEMA_PUBLICA.split())
+    assert "a única saída é" not in corrido
+    assert "não dê procedimento nenhum" in corrido
+    assert "só estiver confirmando que deu certo ou agradecendo" in corrido
+
+
 def test_prompt_do_chamado_nao_mudou():
     assert "1. CADASTRO —" in SISTEMA
     assert "Trate o cliente pelo primeiro nome." in SISTEMA

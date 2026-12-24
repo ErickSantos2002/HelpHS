@@ -92,6 +92,8 @@ _PRONTAS: dict[str, tuple[Parte, ...]] = {
 }
 # Cabe na coluna `motivo`, String(200).
 _MOTIVO_MAXIMO = 200
+# O tamanho do assunto que a busca do seguimento leva.
+_ASSUNTO_MAXIMO = 1500
 
 
 @dataclass(frozen=True)
@@ -223,6 +225,22 @@ class _Desfecho:
     conta_troca: bool = False
 
 
+def _assunto(mensagens: Sequence[HeloPublicaMensagem]) -> str:
+    """
+    O que a busca do seguimento leva: tudo o que a pessoa escreveu, em ordem.
+
+    "não funcionou" ou "sim" sozinhos não acham trecho nenhum. Juntos com a
+    dúvida do começo, acham o mesmo assunto. Conversa longa fica com a primeira
+    e a última fala, cortadas, para o texto não crescer sem fim.
+    """
+    escritas = [m.conteudo for m in mensagens if m.autor == "pessoa" and m.via == "texto"]
+    junto = "\n".join(escritas)
+    if len(junto) <= _ASSUNTO_MAXIMO or len(escritas) < 2:
+        return junto[:_ASSUNTO_MAXIMO]
+    metade = _ASSUNTO_MAXIMO // 2 - 50
+    return f"{escritas[0][:metade]}\n{escritas[-1][:metade]}"
+
+
 def _nao_consigo(motivo: str, via: str = "pronta") -> _Desfecho:
     return _Desfecho(NAO_CONSIGO, via, DESFECHO_CHAMADO, motivo)
 
@@ -236,16 +254,6 @@ async def _pergunta_ao_modelo(
     if atual.aparelho is None or atual.produto_id is None:
         return _nao_consigo(MOTIVO_FORA_DA_BASE)
 
-    aparelho = AparelhoEscolhido(atual.aparelho, atual.produto_id)
-    vetor = await embute_um(pergunta)
-    if not vetor:
-        return _nao_consigo(MOTIVO_IA_FORA)
-    trechos = await _busca_sem_derrubar(db, aparelho, vetor)
-    if not trechos:
-        # Sem trecho não há o que o modelo possa dizer com segurança: ele nem é
-        # chamado, e a pergunta fica na lista do que falta nos manuais.
-        return _nao_consigo(MOTIVO_FORA_DA_BASE)
-
     mensagens = (
         (
             await db.execute(
@@ -257,6 +265,21 @@ async def _pergunta_ao_modelo(
         .scalars()
         .all()
     )
+    seguimento = atual.trocas > 0
+
+    aparelho = AparelhoEscolhido(atual.aparelho, atual.produto_id)
+    vetor = await embute_um(_assunto(mensagens) if seguimento else pergunta)
+    if not vetor:
+        return _nao_consigo(MOTIVO_IA_FORA)
+    trechos = await _busca_sem_derrubar(db, aparelho, vetor)
+    if not trechos and not seguimento:
+        # Na primeira dúvida, sem trecho não há o que o modelo possa dizer com
+        # segurança: ele nem é chamado, e a pergunta fica na lista do que falta
+        # nos manuais. No seguimento ele é chamado mesmo assim, com a base
+        # marcada NADA ENCONTRADO: "funcionou, obrigada!" não é dúvida fora da
+        # base, e só o modelo distingue isso de um "não funcionou".
+        return _nao_consigo(MOTIVO_FORA_DA_BASE)
+
     contexto = monta_prompt(
         monta_aparelho(_NOME_DO_APARELHO[atual.aparelho]),
         monta_base_tecnica(trechos, filtrados_por="pelo aparelho escolhido"),
