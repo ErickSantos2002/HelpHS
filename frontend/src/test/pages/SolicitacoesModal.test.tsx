@@ -123,7 +123,7 @@ const CLIENTE = { id: "c1", name: "Cliente Um", email: "um@x.com", phone: null, 
 
 const COM_EMPRESA: CompanySuggestion = {
   company_name: "RUMO MALHA NORTE",
-  cnpj: "24962466000217",
+  cnpj: "11444777000161",
   city: "Cuiabá",
   state: "MT",
   address: null,
@@ -162,7 +162,7 @@ const RESULTADO = {
     id: "e-rumo",
     group_id: "g-rumo",
     name: "Rumo Logística",
-    cnpj: "24962466000217",
+    cnpj: "11444777000161",
     phone: null,
     address: null,
     city: null,
