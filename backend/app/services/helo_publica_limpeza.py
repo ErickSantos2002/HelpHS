@@ -9,8 +9,9 @@ Duas regras do desenho de 23/12/2026, numa rodada só:
    motor faz o mesmo quando a pessoa volta depois do prazo; a limpeza pega as
    que nunca voltam.
 2. **12 meses de guarda.** O TEXTO some depois de `DIAS_DE_GUARDA`: as
-   mensagens e a pergunta que esperava o aparelho. A linha da conversa fica,
-   com as datas, o aparelho e a marca, para os números.
+   mensagens e a pergunta que esperava o aparelho. O motivo escrito pelo
+   modelo (texto livre da linha ESCALAR:) vira "o modelo escalou". A linha da
+   conversa fica, com as datas, o aparelho e a marca, para os números.
 
 O laço roda em todo worker, com trava no Redis (`SET NX EX`) para a rodada não
 repetir — o molde de `helo_indexacao.py`.
@@ -25,7 +26,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.models.models import HeloPublicaConversa, HeloPublicaMensagem
-from app.services.helo_publica_regras import DESFECHO_SEM_FIM, MINUTOS_SEM_FIM, MOTIVO_SEM_FIM
+from app.services.helo_publica_regras import (
+    DESFECHO_SEM_FIM,
+    MINUTOS_SEM_FIM,
+    MOTIVO_MODELO_ESCALOU,
+    MOTIVO_SEM_FIM,
+    MOTIVOS_FIXOS,
+)
 
 __all__ = ["DIAS_DE_GUARDA", "MINUTOS_SEM_FIM", "rodada", "start_helo_publica_limpeza_worker"]
 
@@ -64,6 +71,16 @@ async def rodada(db: AsyncSession, agora: datetime) -> dict[str, int]:
             HeloPublicaConversa.pergunta_pendente.is_not(None),
         )
         .values(pergunta_pendente=None)
+        .execution_options(synchronize_session=False)
+    )
+    await db.execute(
+        update(HeloPublicaConversa)
+        .where(
+            HeloPublicaConversa.ultima_mensagem_em < limite,
+            HeloPublicaConversa.motivo.is_not(None),
+            HeloPublicaConversa.motivo.not_in(MOTIVOS_FIXOS),
+        )
+        .values(motivo=MOTIVO_MODELO_ESCALOU)
         .execution_options(synchronize_session=False)
     )
     await db.commit()

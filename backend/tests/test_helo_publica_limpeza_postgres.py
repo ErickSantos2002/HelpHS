@@ -23,11 +23,13 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.models.models import Base, HeloPublicaConversa, HeloPublicaMensagem
 from app.services import helo_publica_limpeza
+from app.services import helo_publica_regras as regras
 from app.services.helo_publica_limpeza import rodada
 from app.services.helo_publica_regras import (
     DESFECHO_CHAMADO,
     DESFECHO_RESOLVIDA,
     DESFECHO_SEM_FIM,
+    MOTIVO_MODELO_ESCALOU,
     MOTIVO_SEM_FIM,
 )
 from tests.test_dashboard_postgres import _sobe_postgres
@@ -160,6 +162,35 @@ async def test_pergunta_pendente_antiga_e_apagada(db):
     await db.refresh(recente)
     assert velha.pergunta_pendente is None
     assert recente.pergunta_pendente == "o bocal não encaixa"
+
+
+@pytest.mark.asyncio
+async def test_motivo_escrito_pelo_modelo_vira_texto_fixo_depois_de_12_meses(db):
+    """
+    O motivo do ESCALAR: é texto livre do modelo e pode repetir o que a pessoa
+    contou. Passados os 12 meses, só sobra o fato de que o modelo escalou.
+    """
+    livre = "a pessoa contou que o aparelho caiu no pátio"
+    velha = await _conversa(db, ultima=_AGORA - timedelta(days=366), desfecho=DESFECHO_CHAMADO)
+    velha_fixa = await _conversa(db, ultima=_AGORA - timedelta(days=366), desfecho=DESFECHO_CHAMADO)
+    recente = await _conversa(db, ultima=_AGORA - timedelta(days=10), desfecho=DESFECHO_CHAMADO)
+    velha.motivo = livre
+    recente.motivo = livre
+    await db.flush()
+
+    await rodada(db, _AGORA)
+
+    for c in (velha, velha_fixa, recente):
+        await db.refresh(c)
+    assert velha.motivo == MOTIVO_MODELO_ESCALOU
+    assert velha_fixa.motivo == "como abrir chamado"
+    assert recente.motivo == livre
+
+
+def test_motivos_fixos_tem_todos_os_motivos_das_regras():
+    """Motivo novo nas regras que ficar fora da lista seria trocado na limpeza."""
+    constantes = {v for k, v in vars(regras).items() if k.startswith("MOTIVO_")}
+    assert regras.MOTIVOS_FIXOS == constantes
 
 
 @pytest.mark.asyncio

@@ -38,9 +38,34 @@ MOTIVO_FORA_DA_BASE = "fora da base"
 MOTIVO_IA_FORA = "IA fora"
 MOTIVO_IA_OCUPADA = "IA ocupada"
 MOTIVO_CONTATO_NA_RESPOSTA = "contato na resposta do modelo"
+MOTIVO_MODELO_ESCALOU = "o modelo escalou"
 MOTIVO_SEM_MOTIVO = "o modelo escalou sem dizer o motivo"
 MOTIVO_RESOLVIDA = "confirmou que resolveu"
 MOTIVO_SEM_FIM = "30 minutos sem mensagem"
+
+# Os motivos que o sistema escreve. Fora deles, o motivo é a linha ESCALAR: do
+# modelo, texto livre que pode repetir o que a pessoa contou: depois de
+# `DIAS_DE_GUARDA` a limpeza troca esse texto por MOTIVO_MODELO_ESCALOU.
+MOTIVOS_FIXOS = frozenset(
+    {
+        MOTIVO_CERTIFICADO,
+        MOTIVO_COMO_ABRIR,
+        MOTIVO_SERVICOS,
+        MOTIVO_OUTRO_APARELHO,
+        MOTIVO_PEDIU_PESSOA,
+        MOTIVO_TETO_DE_TROCAS,
+        MOTIVO_TETO_DE_MENSAGENS,
+        MOTIVO_TETO_DIARIO,
+        MOTIVO_FORA_DA_BASE,
+        MOTIVO_IA_FORA,
+        MOTIVO_IA_OCUPADA,
+        MOTIVO_CONTATO_NA_RESPOSTA,
+        MOTIVO_MODELO_ESCALOU,
+        MOTIVO_SEM_MOTIVO,
+        MOTIVO_RESOLVIDA,
+        MOTIVO_SEM_FIM,
+    }
+)
 
 # Mensagens da pessoa numa conversa. Uma conversa comum gasta de 4 a 8; passar
 # de 40 é alguém usando a janelinha para outra coisa.
