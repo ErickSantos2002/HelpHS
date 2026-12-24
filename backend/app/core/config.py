@@ -319,6 +319,14 @@ class Settings(BaseSettings):
     # a flag, desligar é reversível.
     llm_enabled: bool = True
 
+    # A classificação por IA na abertura do chamado (`classify_ticket`), com
+    # interruptor próprio. DESLIGADA por padrão (decidido em 24/12/2026): quem dá
+    # a prioridade é a triagem do técnico, e a classificação só gravava uma
+    # sugestão (`ai_classification`, `ai_summary`) que nenhuma tela mostra. Sem
+    # este interruptor, pôr a chave da DeepSeek para a Helô pública passaria a
+    # mandar o texto de todo chamado novo ao provedor, sem ninguém ter pedido.
+    llm_classifica_chamados: bool = False
+
     # Interruptor SÓ da Helô — o atendimento por IA que fala com o cliente.
     #
     # Separado do `llm_enabled` de propósito: desligar a Helô num dia ruim não

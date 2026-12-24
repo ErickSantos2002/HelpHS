@@ -798,7 +798,10 @@ async def create_ticket(
     # O interruptor do chamado vale aqui também: o botão diz "Desligar IA neste
     # chamado", e classificar assim mesmo mandaria o texto do cliente para o
     # provedor de LLM depois de alguém ter pedido para não mandar.
-    if ticket.ai_enabled:
+    #
+    # E a classificação tem interruptor próprio, desligado por padrão
+    # (`llm_classifica_chamados`): a prioridade é da triagem do técnico.
+    if settings.llm_classifica_chamados and ticket.ai_enabled:
         asyncio.create_task(
             _classify_ticket_async(ticket.id, body.title, body.description, body.category.value)
         )

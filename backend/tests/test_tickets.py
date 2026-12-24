@@ -1590,3 +1590,86 @@ async def test_a_mensagem_da_equipe_diz_protocolo_e_titulo(patch_redis):
     da_equipe = next(n for n in gravadas if n.user_id == tecnico.id)
     assert "Impressora sem conexao" in da_equipe.message
     assert da_equipe.data["protocol"] in da_equipe.message
+
+
+# ── Classificação por IA na abertura ──────────────────────────
+#
+# Desligada por padrão, com interruptor próprio (decidido em 24/12/2026). Quem
+# dá a prioridade é a triagem do técnico; a classificação só gravava uma
+# sugestão que nenhuma tela mostra. Pôr a chave da DeepSeek para a Helô
+# pública não pode, sozinho, passar a mandar o texto de todo chamado novo
+# para o provedor.
+
+
+async def _abre_chamado_espiando_a_classificacao(settings):
+    from app.core.config import get_settings
+    from app.core.database import get_db
+
+    creator = _mock_user(UserRole.client)
+    ticket = _mock_ticket(creator_id=creator.id)
+    db_session = _db_sequence(None)
+
+    async def _refresh(obj):
+        obj.id = ticket.id
+        obj.protocol = ticket.protocol
+        obj.status = TicketStatus.open
+        obj.priority = TicketPriority.medium
+        obj.category = TicketCategory.hardware
+        obj.creator_id = creator.id
+        obj.assignee_id = None
+        obj.product_id = None
+        obj.equipment_id = None
+        obj.sla_response_due_at = None
+        obj.sla_resolve_due_at = None
+        obj.sla_response_breach = False
+        obj.sla_resolve_breach = False
+        obj.closed_at = None
+        obj.created_at = _NOW
+        obj.updated_at = _NOW
+
+    db_session.refresh = _refresh
+
+    async def _gen():
+        yield db_session
+
+    app.dependency_overrides[get_db] = _gen
+    app.dependency_overrides[get_settings] = lambda: settings
+    _override_user(creator)
+
+    with patch("app.routers.tickets._classify_ticket_async", new=AsyncMock()) as classifica:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            resp = await c.post(
+                "/api/v1/tickets",
+                json={
+                    "title": "Equipamento com falha",
+                    "description": "O bafômetro não liga",
+                    "category": "hardware",
+                },
+            )
+    assert resp.status_code == 201, resp.text
+    return classifica
+
+
+@pytest.mark.asyncio
+async def test_classificacao_por_ia_fica_desligada_por_padrao_mesmo_com_a_chave(patch_redis):
+    from app.core.config import get_settings
+
+    settings = get_settings().model_copy(update={"deepseek_api_key": "sk-de-teste"})
+    assert settings.llm_enabled is True
+
+    classifica = await _abre_chamado_espiando_a_classificacao(settings)
+
+    classifica.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_classificacao_por_ia_liga_so_com_o_interruptor_proprio(patch_redis):
+    from app.core.config import get_settings
+
+    settings = get_settings().model_copy(
+        update={"deepseek_api_key": "sk-de-teste", "llm_classifica_chamados": True}
+    )
+
+    classifica = await _abre_chamado_espiando_a_classificacao(settings)
+
+    classifica.assert_called_once()
