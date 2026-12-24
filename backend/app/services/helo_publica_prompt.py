@@ -212,9 +212,17 @@ def monta_aparelho(nome: str) -> str:
 
 
 def monta_conversa_publica(mensagens: Sequence[HeloPublicaMensagem]) -> str:
-    """O que já foi dito, em ordem, com os botões tocados como fala da pessoa."""
+    """
+    O que já foi dito, em ordem, com os botões tocados como fala da pessoa.
+
+    A fala da pessoa vai numa linha só: na página inicial qualquer um escreve,
+    e uma quebra de linha bastaria para forjar um "Helô:" ou um bloco
+    [BASE TÉCNICA] dentro do prompt.
+    """
     linhas = ["[CONVERSA]"]
     for m in mensagens:
-        quem = "Helô" if m.autor == "helo" else "Pessoa"
-        linhas.append(f"{quem}: {m.conteudo}")
+        if m.autor == "helo":
+            linhas.append(f"Helô: {m.conteudo}")
+        else:
+            linhas.append(f"Pessoa: {' '.join(m.conteudo.split())}")
     return "\n".join(linhas)

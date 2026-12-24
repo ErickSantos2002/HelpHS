@@ -27,6 +27,7 @@ from app.services.helo_publica_regras import (
     decide,
     guarda_do_texto,
     normaliza,
+    tem_contato,
 )
 from app.services.helo_publica_textos import (
     ACOES_VALIDAS,
@@ -91,6 +92,29 @@ def test_normaliza_tira_acento_caixa_e_espaco_repetido():
 )
 def test_guarda_do_texto(frase, guarda):
     assert guarda_do_texto(frase) == guarda
+
+
+@pytest.mark.parametrize(
+    ("texto", "esperado"),
+    [
+        ("Liga no (11) 91234-5678 que a gente resolve.", True),
+        ("Liga no (11)3333-4444.", True),
+        ("o número é 91234-5678", True),
+        ("Ligue 0800 123 4567", True),
+        ("+55 11 3333 4444", True),
+        ("chama a gente no WhatsApp", True),
+        ("manda no whats app", True),
+        ("escreve para suporte@exemplo.com.br", True),
+        ("1. Segure o botão por três segundos.", False),
+        ("Configure o IP 192.168.0.10 na tela de rede.", False),
+        ("Fonte: Manual do Titan, seção 6.2", False),
+        ("A senha de configuração é 1234.", False),
+        ("Atualize para a versão 2.10.3 e reinicie.", False),
+        ("O teste leva de 3 a 5 segundos.", False),
+    ],
+)
+def test_tem_contato(texto, esperado):
+    assert tem_contato(texto) is esperado
 
 
 def test_pedido_de_pessoa_vence_as_outras_guardas():

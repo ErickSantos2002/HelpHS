@@ -30,6 +30,7 @@ from app.services.helo_publica_regras import (
     DESFECHO_RESOLVIDA,
     DESFECHO_SEM_FIM,
     MOTIVO_CERTIFICADO,
+    MOTIVO_CONTATO_NA_RESPOSTA,
     MOTIVO_FORA_DA_BASE,
     MOTIVO_IA_FORA,
     MOTIVO_IA_OCUPADA,
@@ -519,6 +520,33 @@ async def test_resolvida_pelo_modelo_fecha_e_devolve_os_tres_botoes(db, rede, ti
     assert r.conversa_id is None
     assert r.fala.mensagens == ((Parte("Que ótimo que funcionou!"),),)
     assert r.fala.botoes == BOTOES_INICIAIS
+    c = await db.get(HeloPublicaConversa, conversa_id)
+    assert (c.desfecho, c.motivo) == (DESFECHO_RESOLVIDA, MOTIVO_RESOLVIDA)
+
+
+@pytest.mark.asyncio
+async def test_resposta_do_modelo_com_telefone_vira_a_mensagem_fixa(db, rede, titan):
+    """O modelo não passa contato: telefone na fala vira a mensagem de abrir chamado."""
+    conversa_id = await _com_titan_escolhido(db)
+    rede.modelo.return_value = "Liga no (11) 91234-5678 que a gente resolve."
+
+    r = await conversa(db, conversa_id=conversa_id, acao=None, texto="como ligo", agora=_T0)
+
+    assert r.conversa_id is None
+    assert r.fala.mensagens == (NAO_CONSIGO,)
+    c = await db.get(HeloPublicaConversa, conversa_id)
+    assert (c.desfecho, c.motivo) == (DESFECHO_CHAMADO, MOTIVO_CONTATO_NA_RESPOSTA)
+    assert (await _mensagens(db, conversa_id))[-1] == ("helo", "ia", _texto(NAO_CONSIGO))
+
+
+@pytest.mark.asyncio
+async def test_resolvida_com_whatsapp_fecha_com_a_frase_padrao(db, rede, titan):
+    conversa_id = await _com_titan_escolhido(db)
+    rede.modelo.return_value = "Que bom! Qualquer coisa chama no WhatsApp.\nRESOLVIDA:"
+
+    r = await conversa(db, conversa_id=conversa_id, acao=None, texto="deu certo!", agora=_T0)
+
+    assert r.fala.mensagens == (RESOLVIDA_PADRAO,)
     c = await db.get(HeloPublicaConversa, conversa_id)
     assert (c.desfecho, c.motivo) == (DESFECHO_RESOLVIDA, MOTIVO_RESOLVIDA)
 

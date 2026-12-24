@@ -52,6 +52,7 @@ from app.services.helo_publica_regras import (
     DESFECHO_SERVICOS,
     MINUTOS_SEM_FIM,
     MOTIVO_CERTIFICADO,
+    MOTIVO_CONTATO_NA_RESPOSTA,
     MOTIVO_FORA_DA_BASE,
     MOTIVO_IA_FORA,
     MOTIVO_IA_OCUPADA,
@@ -63,6 +64,7 @@ from app.services.helo_publica_regras import (
     Estado,
     Passo,
     decide,
+    tem_contato,
 )
 from app.services.helo_publica_textos import (
     ABERTURA,
@@ -331,9 +333,15 @@ async def _com_a_vaga(
         return _Desfecho(SERVICOS, "ia", DESFECHO_SERVICOS, MOTIVO_SERVICOS)
     if resposta.fim == "certificado":
         return _Desfecho(CERTIFICADO, "ia", DESFECHO_RESOLVIDA, MOTIVO_CERTIFICADO)
+    contato = tem_contato(resposta.texto)
+    if contato:
+        # Só o fato vai ao log: o texto com o contato não é guardado em lugar nenhum.
+        logger.warning("modelo da Helô pública escreveu contato; trocado pelo texto fixo")
     if resposta.fim == "resolvida":
-        fala = (Parte(resposta.texto),) if resposta.texto else RESOLVIDA_PADRAO
+        fala = (Parte(resposta.texto),) if resposta.texto and not contato else RESOLVIDA_PADRAO
         return _Desfecho(fala, "ia", DESFECHO_RESOLVIDA, MOTIVO_RESOLVIDA)
+    if contato:
+        return _nao_consigo(MOTIVO_CONTATO_NA_RESPOSTA, via="ia")
     return _Desfecho((Parte(resposta.texto),), "ia", conta_troca=True)
 
 

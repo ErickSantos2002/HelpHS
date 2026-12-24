@@ -13,6 +13,7 @@ ordem importa: "não acho o certificado de calibração" é certificado, e não
 serviço, e quem pede um técnico vai ao chamado mesmo falando de calibração.
 """
 
+import re
 import unicodedata
 from dataclasses import dataclass
 from enum import StrEnum
@@ -36,6 +37,7 @@ MOTIVO_TETO_DIARIO = "teto diário da IA"
 MOTIVO_FORA_DA_BASE = "fora da base"
 MOTIVO_IA_FORA = "IA fora"
 MOTIVO_IA_OCUPADA = "IA ocupada"
+MOTIVO_CONTATO_NA_RESPOSTA = "contato na resposta do modelo"
 MOTIVO_SEM_MOTIVO = "o modelo escalou sem dizer o motivo"
 MOTIVO_RESOLVIDA = "confirmou que resolveu"
 MOTIVO_SEM_FIM = "30 minutos sem mensagem"
@@ -111,6 +113,29 @@ _TRECHOS: tuple[tuple[Guarda, tuple[str, ...]], ...] = (
         ),
     ),
 )
+
+
+# O que conta como contato na fala do modelo. Ponto não separa número aqui, de
+# propósito: IP (192.168.0.10), versão (2.10.3) e seção (6.2) são da base.
+_CONTATO_ESCRITO = ("whatsapp", "whats app", "wa.me")
+_CONTATO_EM_NUMERO = re.compile(
+    r"\(\d{2}\)\s*9?\s*\d{4,5}[\s-]?\d{4}"  # (11) 91234-5678, (11)3333-4444
+    r"|\b\d{4,5}-\d{4}\b"  # 91234-5678, 3333-4444
+    r"|\b0800[\s-]?\d{3}[\s-]?\d{4}\b"  # 0800 123 4567
+    r"|\+55"  # +55 11 ...
+    r"|[\w.+-]+@[\w-]+\.[\w.]+"  # e-mail
+)
+
+
+def tem_contato(texto: str) -> bool:
+    """
+    A fala do modelo traz telefone, WhatsApp ou e-mail?
+
+    O prompt já proíbe, mas proibição no prompt é pedido, não garantia. Quem
+    passa contato na página inicial é o sistema, com o texto fixo.
+    """
+    limpo = normaliza(texto)
+    return any(c in limpo for c in _CONTATO_ESCRITO) or bool(_CONTATO_EM_NUMERO.search(texto))
 
 
 def guarda_do_texto(texto: str) -> Guarda | None:
