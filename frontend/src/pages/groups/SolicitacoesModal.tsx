@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { getApiError } from "../../lib/apiError";
 import { formatCnpj, onlyDigits } from "../../lib/documents";
@@ -187,6 +187,8 @@ function FormularioDoGrupoNovo({
   const [salvando, setSalvando] = useState(false);
   // O estado só muda no próximo render; a ref barra o segundo clique na hora.
   const enviando = useRef(false);
+  const idTitulo = useId();
+  const idAviso = useId();
 
   const repetido = chaveDoNome(nome)
     ? grupos.find((g) => chaveDoNome(g.name) === chaveDoNome(nome))
@@ -234,10 +236,22 @@ function FormularioDoGrupoNovo({
     }
   };
 
+  // Formulário de verdade: o Enter no nome cria, e o leitor de tela anuncia
+  // "Grupo novo" ao entrar. O foco começa no nome (`autoFocus`).
   return (
-    <div className="space-y-3 rounded-lg border border-borda p-4">
-      <p className="text-sm font-medium text-conteudo-heading">Grupo novo</p>
+    <form
+      aria-labelledby={idTitulo}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void criar();
+      }}
+      className="space-y-3 rounded-lg border border-borda p-4"
+    >
+      <h3 id={idTitulo} className="text-sm font-medium text-conteudo-heading">
+        Grupo novo
+      </h3>
       <Input
+        autoFocus
         label="Nome do grupo"
         value={nome}
         onChange={(e) => {
@@ -257,22 +271,30 @@ function FormularioDoGrupoNovo({
         {`A empresa "${nomeDaEmpresaNova}" será criada neste grupo.`}
       </p>
       {repetido && (
-        <Alert variant="warning" title="Nome em uso.">
-          {`Já existe um grupo chamado "${repetido.name}". Volte e escolha-o na lista.`}
-        </Alert>
+        <div id={idAviso}>
+          <Alert variant="warning" title="Nome em uso.">
+            {`Já existe um grupo chamado "${repetido.name}". Volte e escolha-o na lista.`}
+          </Alert>
+        </div>
       )}
       {erro && (
         <Alert variant="danger" title="Não foi possível criar o grupo.">{erro}</Alert>
       )}
       <div className="flex justify-end gap-2">
-        <Button size="sm" variant="ghost" onClick={onVoltar} disabled={salvando}>
+        <Button type="button" size="sm" variant="ghost" onClick={onVoltar} disabled={salvando}>
           Voltar
         </Button>
-        <Button size="sm" loading={salvando} disabled={!!repetido} onClick={criar}>
+        <Button
+          type="submit"
+          size="sm"
+          loading={salvando}
+          disabled={!!repetido}
+          aria-describedby={repetido ? idAviso : undefined}
+        >
           Criar grupo e vincular
         </Button>
       </div>
-    </div>
+    </form>
   );
 }
 
@@ -300,6 +322,19 @@ function DetalheDaSolicitacao({
   // Sem grupo escolhido, o clique pergunta se é para criar um grupo novo, em
   // vez de dar erro: é a empresa que ainda não tem grupo nenhum.
   const [etapa, setEtapa] = useState<"escolha" | "pergunta" | "grupo-novo">("escolha");
+  // Trocar de etapa tira da tela o botão que tinha o foco. Ao voltar para a
+  // escolha, o foco vai para o seletor de grupo, e não se perde no <body>.
+  const seletor = useRef<HTMLDivElement>(null);
+  const voltando = useRef(false);
+  const voltaParaEscolha = () => {
+    voltando.current = true;
+    setEtapa("escolha");
+  };
+  useEffect(() => {
+    if (etapa !== "escolha" || !voltando.current) return;
+    voltando.current = false;
+    seletor.current?.querySelector<HTMLButtonElement>("button")?.focus();
+  }, [etapa]);
 
   const ids = solicitacao.clients.map((c) => c.id);
   const criandoNova = destino === NOVA;
@@ -421,18 +456,20 @@ function DetalheDaSolicitacao({
       )}
 
       {criandoNova && etapa === "escolha" && (
-        <Selector
-          variant="form"
-          label="Grupo da empresa nova"
-          value={grupo}
-          onChange={(v) => setGrupo(v)}
-          options={grupos.map((g) => ({ value: g.id, label: g.name }))}
-          // Com busca, o gatilho só mostra o nome que recebe aqui; sem isto ele
-          // dizia "Selecionado" e a equipe não via qual grupo estava escolhido.
-          selectedLabel={grupos.find((g) => g.id === grupo)?.name ?? null}
-          placeholder="Escolha o grupo"
-          searchable
-        />
+        <div ref={seletor}>
+          <Selector
+            variant="form"
+            label="Grupo da empresa nova"
+            value={grupo}
+            onChange={(v) => setGrupo(v)}
+            options={grupos.map((g) => ({ value: g.id, label: g.name }))}
+            // Com busca, o gatilho só mostra o nome que recebe aqui; sem isto ele
+            // dizia "Selecionado" e a equipe não via qual grupo estava escolhido.
+            selectedLabel={grupos.find((g) => g.id === grupo)?.name ?? null}
+            placeholder="Escolha o grupo"
+            searchable
+          />
+        </div>
       )}
 
       {etapa === "pergunta" && (
@@ -452,10 +489,10 @@ function DetalheDaSolicitacao({
               : "Quer criar um grupo novo para ela?"}
           </p>
           <div className="flex justify-end gap-2 mt-2">
-            <Button size="sm" variant="ghost" onClick={() => setEtapa("escolha")}>
+            <Button size="sm" variant="ghost" onClick={voltaParaEscolha}>
               Escolher na lista
             </Button>
-            <Button size="sm" onClick={() => setEtapa("grupo-novo")}>
+            <Button size="sm" autoFocus onClick={() => setEtapa("grupo-novo")}>
               Criar grupo novo
             </Button>
           </div>
@@ -468,7 +505,7 @@ function DetalheDaSolicitacao({
           grupos={grupos}
           sugestao={nomeSugeridoDoGrupo(receita, solicitacao)}
           nomeDaEmpresaNova={empresaNova.nome}
-          onVoltar={() => setEtapa("escolha")}
+          onVoltar={voltaParaEscolha}
           onConcluido={onConcluido}
           onRecusado={onRecarregarGrupos}
         />

@@ -539,6 +539,47 @@ describe("SolicitacoesModal", () => {
     expect(screen.getByText("Sugestão: nome informado pelo cliente.")).toBeTruthy();
   });
 
+  it("o foco acompanha as etapas: pergunta, nome do grupo e, ao voltar, o seletor de grupo", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Cadastrar e vincular" }));
+    await esperaReceita();
+    fireEvent.click(criarEVincular());
+    const criarNovo = await screen.findByRole("button", { name: "Criar grupo novo" });
+    expect(document.activeElement).toBe(criarNovo);
+    fireEvent.click(criarNovo);
+    expect(document.activeElement).toBe(nomeDoGrupo());
+    fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: /Grupo da empresa nova/ }),
+      ),
+    );
+  });
+
+  it("o grupo novo é um formulário com título, e o Enter no nome cria", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
+    vi.mocked(createGroupFromSuggestion).mockResolvedValue(RESULTADO_GRUPO);
+    montar();
+    await abrirGrupoNovo();
+    expect(screen.getByRole("heading", { name: "Grupo novo" })).toBeTruthy();
+    const formulario = screen.getByRole("form", { name: "Grupo novo" });
+    fireEvent.submit(formulario);
+    await waitFor(() => expect(createGroupFromSuggestion).toHaveBeenCalledTimes(1));
+  });
+
+  it("o botão travado pelo nome repetido aponta para o aviso que explica", async () => {
+    vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
+    montar();
+    await abrirGrupoNovo();
+    fireEvent.change(nomeDoGrupo(), { target: { value: "Clientes novos" } });
+    const descrito = criarGrupoEVincular().getAttribute("aria-describedby");
+    expect(descrito).toBeTruthy();
+    expect(document.getElementById(descrito!)?.textContent).toContain(
+      'Já existe um grupo chamado "Clientes novos".',
+    );
+  });
+
   it("nome vazio não cria nada", async () => {
     vi.mocked(getCompanySuggestions).mockResolvedValue([SEM_EMPRESA]);
     montar();
